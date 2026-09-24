@@ -1,5 +1,6 @@
 "use server";
 
+import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { assignUserRole, setManagedUserStatus } from "@/app/actions/authorization";
@@ -8,6 +9,7 @@ import { requireAdministrationAccess } from "@/lib/permissions";
 import { getPrisma } from "@/lib/prisma";
 import {
   countryInputSchema,
+  countryDeleteInputSchema,
   customerDeleteInputSchema,
   customerInputSchema,
   customerLocationInputSchema,
@@ -26,6 +28,7 @@ import {
   type CustomerLocationStatusInput,
   type CustomerLocationUpdateInput,
   type CountryInput,
+  type CountryDeleteInput,
   type TeamDeleteInput,
   type TeamInput,
   type TeamUpdateInput,
@@ -35,7 +38,13 @@ import {
 
 type AdministrationActionResult =
   | { success: true; countryId?: string; teamId?: string; customerId?: string }
-  | { success: false; errorCode: "UNAUTHORIZED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "UNEXPECTED" };
+  | { success: false; errorCode: "UNAUTHORIZED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "UNEXPECTED"; dependencyLabels?: string[] };
+
+class TerritoryDependencyError extends Error {
+  constructor(readonly dependencyLabels: string[]) {
+    super("CONFLICT");
+  }
+}
 
 function revalidateAdministration() {
   revalidatePath("/settings");
@@ -44,12 +53,39 @@ function revalidateAdministration() {
 }
 
 function toActionError(error: unknown): Extract<AdministrationActionResult, { success: false }> {
+  if (error instanceof TerritoryDependencyError) return { success: false, errorCode: "CONFLICT", dependencyLabels: error.dependencyLabels };
   if (error instanceof Error && error.message === "FORBIDDEN") return { success: false, errorCode: "FORBIDDEN" };
   if (error instanceof Error && error.message === "NOT_FOUND") return { success: false, errorCode: "NOT_FOUND" };
   if (error instanceof Error && error.message === "CONFLICT") return { success: false, errorCode: "CONFLICT" };
   if (typeof error === "object" && error && "code" in error && error.code === "P2025") return { success: false, errorCode: "NOT_FOUND" };
   if (typeof error === "object" && error && "code" in error && error.code === "P2002") return { success: false, errorCode: "CONFLICT" };
   return { success: false, errorCode: "UNEXPECTED" };
+}
+
+function dependencyLabel(count: number, singular: string, plural = `${singular}s`) {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+async function territoryDependencyLabels(
+  transaction: Prisma.TransactionClient,
+  where: { countryId?: string; teamId?: string; teamIds?: string[] },
+) {
+  const teamWhere = where.teamId ? { teamId: where.teamId } : where.teamIds?.length ? { teamId: { in: where.teamIds } } : undefined;
+  const countryWhere = where.countryId ? { countryId: where.countryId } : undefined;
+  const accessWhere = teamWhere && countryWhere ? { OR: [teamWhere, countryWhere] } : teamWhere ?? countryWhere;
+  const operationalWhere = countryWhere ?? teamWhere;
+  const [assignments, overrides, activities, workLogs] = await Promise.all([
+    transaction.userRoleAssignment.count({ where: accessWhere }),
+    transaction.userPermissionOverride.count({ where: accessWhere }),
+    transaction.activity.count({ where: operationalWhere }),
+    transaction.workLog.count({ where: operationalWhere }),
+  ]);
+  return [
+    assignments ? dependencyLabel(assignments, "asignación", "asignaciones") : null,
+    overrides ? dependencyLabel(overrides, "override", "overrides") : null,
+    activities ? dependencyLabel(activities, "actividad", "actividades") : null,
+    workLogs ? dependencyLabel(workLogs, "jornada", "jornadas") : null,
+  ].filter((value): value is string => Boolean(value));
 }
 
 async function getAdministrator() {
@@ -81,6 +117,37 @@ export async function createCountry(input: CountryInput): Promise<Administration
       return createdCountry;
     });
 
+    revalidateAdministration();
+    return { success: true, countryId: country.id };
+  } catch (error) {
+    return toActionError(error);
+  }
+}
+
+export async function deleteCountry(input: CountryDeleteInput): Promise<AdministrationActionResult> {
+  const parsedInput = countryDeleteInputSchema.safeParse(input);
+  if (!parsedInput.success) return { success: false, errorCode: "VALIDATION" };
+  try {
+    const administrator = await getAdministrator();
+    if (!administrator) return { success: false, errorCode: "UNAUTHORIZED" };
+    const country = await getPrisma().$transaction(async (transaction) => {
+      const existing = await transaction.country.findUnique({
+        where: { id: parsedInput.data.countryId },
+        select: { id: true, teams: { select: { id: true } } },
+      });
+      if (!existing) throw new Error("NOT_FOUND");
+      const dependencyLabels = await territoryDependencyLabels(transaction, {
+        countryId: existing.id,
+        teamIds: existing.teams.map((team) => team.id),
+      });
+      if (dependencyLabels.length) throw new TerritoryDependencyError(dependencyLabels);
+      await transaction.team.deleteMany({ where: { countryId: existing.id } });
+      const deleted = await transaction.country.delete({ where: { id: existing.id } });
+      await transaction.auditLog.create({
+        data: { actorId: administrator.id, entityType: "Country", entityId: deleted.id, action: "DELETE_COUNTRY", metadata: { teamCount: existing.teams.length } },
+      });
+      return deleted;
+    });
     revalidateAdministration();
     return { success: true, countryId: country.id };
   } catch (error) {
@@ -172,13 +239,8 @@ export async function deleteTeam(input: TeamDeleteInput): Promise<Administration
       });
       if (!existingTeam) throw new Error("NOT_FOUND");
 
-      // Remove access references and preserve historical activities without the deleted team.
-      await transaction.userRoleAssignment.deleteMany({ where: { teamId: parsedInput.data.teamId } });
-      await transaction.userPermissionOverride.deleteMany({ where: { teamId: parsedInput.data.teamId } });
-      await transaction.activity.updateMany({
-        where: { teamId: parsedInput.data.teamId },
-        data: { teamId: null },
-      });
+      const dependencyLabels = await territoryDependencyLabels(transaction, { teamId: existingTeam.id });
+      if (dependencyLabels.length) throw new TerritoryDependencyError(dependencyLabels);
       const deletedTeam = await transaction.team.delete({ where: { id: parsedInput.data.teamId } });
       await transaction.auditLog.create({
         data: {

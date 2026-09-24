@@ -9,6 +9,7 @@ import {
   MessageCircleOffIcon,
   MessageSquareTextIcon,
   PencilIcon,
+  RefreshCcwIcon,
   Repeat2Icon,
   ShieldCheckIcon,
   Trash2Icon,
@@ -23,16 +24,20 @@ import {
   addActivityComment,
   cancelActivity,
   changeActivityStatus,
+  resynchronizeActivityWithWorkLog,
 } from "@/app/actions/activities";
 import {
   DetailBadgeRow,
   DetailField,
   DetailSection,
 } from "@/components/product/details";
-import { ResponsiveSheet } from "@/components/product/forms";
+import {
+  ConfirmActionDialog,
+  ResponsiveSheet,
+} from "@/components/product/forms";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -67,6 +72,7 @@ import {
   formatActivityDate,
   formatActivityDateTime,
 } from "@/lib/dates/format-activity-date";
+import { cn } from "@/lib/utils";
 import { activityMessages } from "@/messages/common";
 
 type ActivityDetailPanelProps = {
@@ -109,6 +115,7 @@ export function ActivityDetailPanel({
   const router = useRouter();
   const [statusId, setStatusId] = useState(activity?.status.id ?? "");
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [resynchronizeOpen, setResynchronizeOpen] = useState(false);
   const [commentBody, setCommentBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -145,6 +152,22 @@ export function ActivityDetailPanel({
       toast.success(activityMessages.feedback.cancelled);
       setCancelOpen(false);
       onOpenChange(false);
+      router.refresh();
+    });
+  }
+
+  function confirmResynchronization() {
+    setError(null);
+    startTransition(async () => {
+      const result = await resynchronizeActivityWithWorkLog({ activityId });
+      if (!result.success) {
+        setError(activityMessages.feedback.unexpected);
+        return;
+      }
+      toast.success(
+        "La actividad volvió a sincronizarse con el Registro de tarea.",
+      );
+      setResynchronizeOpen(false);
       router.refresh();
     });
   }
@@ -189,6 +212,11 @@ export function ActivityDetailPanel({
                   {activity.status.name}
                 </Badge>
                 <Badge variant="outline">{activity.priority.name}</Badge>
+                {activity.workLog?.sync.isOutOfSync ? (
+                  <Badge className="status-danger" variant="outline">
+                    Desincronizada
+                  </Badge>
+                ) : null}
               </>
             }
             secondary={
@@ -246,15 +274,56 @@ export function ActivityDetailPanel({
                 <DetailSection icon={Clock3Icon} title="Registro de tarea">
                   {activity.workLog && activity.capabilities.canOpenWorkLog ? (
                     <div className="space-y-2">
-                      <p className="text-sm text-muted-foreground">Esta actividad tiene un registro de trabajo enlazado: <span className="font-medium text-foreground">{activity.workLog.status === "COMPLETED" ? "completado" : activity.workLog.status === "COMPLETION_PENDING" ? "finalización marcada" : "en curso"}.</span></p>
-                      <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm font-medium" href={`/work-logs?workLog=${activity.workLog.id}`}>Abrir registro</Link>
+                      <p className="text-sm text-muted-foreground">
+                        Esta actividad tiene un registro de trabajo enlazado:{" "}
+                        <span className="font-medium text-foreground">
+                          {activity.workLog.status === "COMPLETED"
+                            ? "completado"
+                            : activity.workLog.status === "COMPLETION_PENDING"
+                              ? "finalización marcada"
+                              : activity.workLog.status === "CANCELLED"
+                                ? "cancelado"
+                                : "en curso"}
+                          .
+                        </span>
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <Link
+                          className={cn(buttonVariants({ variant: "outline" }))}
+                          href={`/work-logs?workLog=${activity.workLog.id}`}
+                        >
+                          Abrir registro
+                        </Link>
+                        {activity.workLog.sync.gateActive &&
+                        activity.capabilities.canResynchronizeWorkLog ? (
+                          <Button
+                            disabled={pending}
+                            onClick={() => setResynchronizeOpen(true)}
+                            variant="outline"
+                          >
+                            <RefreshCcwIcon /> Resincronizar
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
                   ) : activity.capabilities.canCreateWorkLog ? (
                     <div className="space-y-2">
-                      <p className="text-sm text-muted-foreground">Puedes iniciar el control horario para el trabajo ejecutado de esta actividad.</p>
-                      <Link className="inline-flex min-h-11 items-center rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground" href={`/work-logs?activity=${activity.id}`}>Crear registro</Link>
+                      <p className="text-sm text-muted-foreground">
+                        Puedes iniciar el control horario para el trabajo
+                        ejecutado de esta actividad.
+                      </p>
+                      <Link
+                        className={cn(buttonVariants())}
+                        href={`/work-logs?activity=${activity.id}`}
+                      >
+                        Crear registro
+                      </Link>
                     </div>
-                  ) : <p className="text-sm text-muted-foreground">No hay un registro de tarea enlazado.</p>}
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      No hay un registro de tarea enlazado.
+                    </p>
+                  )}
                 </DetailSection>
 
                 <DetailSection
@@ -422,7 +491,12 @@ export function ActivityDetailPanel({
                         </Button>
                         <DropdownMenu>
                           <DropdownMenuTrigger
-                            render={<Button className="w-full min-[420px]:w-auto" variant="outline" />}
+                            render={
+                              <Button
+                                className="w-full min-[420px]:w-auto"
+                                variant="outline"
+                              />
+                            }
                           >
                             <EllipsisIcon /> Más acciones
                           </DropdownMenuTrigger>
@@ -550,6 +624,14 @@ export function ActivityDetailPanel({
           </div>
         </ScrollArea>
       </ResponsiveSheet>
+      <ConfirmActionDialog
+        confirmLabel="Resincronizar"
+        description="Se quitará el override manual persistente y la actividad adoptará el estado actual de su Registro de tarea."
+        onConfirm={confirmResynchronization}
+        onOpenChange={setResynchronizeOpen}
+        open={resynchronizeOpen}
+        title="¿Resincronizar actividad?"
+      />
       <Dialog onOpenChange={setCancelOpen} open={cancelOpen}>
         <DialogContent>
           <DialogHeader>

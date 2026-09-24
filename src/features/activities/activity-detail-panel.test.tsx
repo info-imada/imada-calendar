@@ -1,11 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   addActivityComment: vi.fn(),
   cancelActivity: vi.fn(),
   changeActivityStatus: vi.fn(),
+  resynchronizeActivityWithWorkLog: vi.fn(),
   onEdit: vi.fn(),
   onOpenChange: vi.fn(),
   refresh: vi.fn(),
@@ -17,14 +18,19 @@ vi.mock("@/app/actions/activities", () => ({
   addActivityComment: mocks.addActivityComment,
   cancelActivity: mocks.cancelActivity,
   changeActivityStatus: mocks.changeActivityStatus,
+  resynchronizeActivityWithWorkLog: mocks.resynchronizeActivityWithWorkLog,
 }));
 vi.mock("@/components/product/forms", () => ({
+  ConfirmActionDialog: () => null,
   ResponsiveSheet: ({ children, title }: { children: ReactNode; title: string }) => (
     <section aria-label={title}>{children}</section>
   ),
 }));
 
 import { ActivityDetailPanel } from "@/features/activities/activity-detail-panel";
+import type { ActivityPresentation } from "@/features/activities/activity-types";
+
+afterEach(() => cleanup());
 
 const activity = {
   id: "cmrl0x4sa000180o3h9q67awx",
@@ -60,6 +66,19 @@ const model = {
   priorities: [activity.priority],
 };
 
+const linkedActivity: ActivityPresentation = {
+  ...activity,
+  workLog: {
+    id: "work-log-1",
+    status: "COMPLETED",
+    sync: { gateActive: false, isOutOfSync: false },
+  },
+  capabilities: {
+    ...activity.capabilities,
+    canOpenWorkLog: true,
+  },
+};
+
 describe("ActivityDetailPanel", () => {
   it("keeps editing as a visible primary action", () => {
     render(
@@ -78,5 +97,24 @@ describe("ActivityDetailPanel", () => {
 
     expect(mocks.onOpenChange).toHaveBeenCalledWith(false);
     expect(mocks.onEdit).toHaveBeenCalledWith(activity);
+  });
+
+  it("renders the work-log shortcut as a semantic link without a Base UI warning", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    render(
+      <ActivityDetailPanel
+        activity={linkedActivity}
+        model={model}
+        onEdit={mocks.onEdit}
+        onOpenChange={mocks.onOpenChange}
+        open
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: "Abrir registro" })).toHaveAttribute("href", "/work-logs?workLog=work-log-1");
+    expect(error).not.toHaveBeenCalledWith(expect.stringContaining("Base UI: A component that acts as a button expected a native <button>"));
+
+    error.mockRestore();
   });
 });

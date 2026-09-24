@@ -103,9 +103,7 @@ export const authenticationMessages = {
   login: {
     eyebrow: "Acceso seguro",
     title: "Inicia sesión en Calendar",
-    description: "Accede con tu cuenta corporativa o con las credenciales asignadas por Administración.",
-    zoho: "Continuar con Zoho",
-    divider: "o utiliza tus credenciales",
+    description: "Accede con las credenciales asignadas por Administración.",
     email: "Correo electrónico",
     password: "Contraseña",
     submit: "Iniciar sesión",

@@ -10,19 +10,24 @@ const recurrenceInputSchema = z.object({
   timezone: z.string().trim().min(1).max(64).default("America/Panama"),
 });
 
+// Calendar's bootstrap catalogs intentionally use stable, readable keys while
+// records created at runtime use CUIDs. Referential integrity is checked in
+// the Server Action, so validation must accept either safe internal format.
+const referenceIdSchema = z.string().trim().min(1).max(191).regex(/^[a-zA-Z0-9_-]+$/);
+
 const activityFields = {
   title: z.string().trim().min(3).max(160),
   description: z.string().trim().max(4000).optional(),
   startsAt: z.coerce.date(),
   endsAt: z.coerce.date(),
   allDay: z.boolean().default(false),
-  countryId: z.string().cuid(),
-  teamId: z.string().cuid().optional(),
-  customerId: z.string().cuid().optional(),
-  typeId: z.string().cuid(),
-  statusId: z.string().cuid(),
-  priorityId: z.string().cuid(),
-  assignedToId: z.string().cuid().optional(),
+  countryId: referenceIdSchema,
+  teamId: referenceIdSchema.optional(),
+  customerId: referenceIdSchema.optional(),
+  typeId: referenceIdSchema,
+  statusId: referenceIdSchema,
+  priorityId: referenceIdSchema,
+  assignedToId: referenceIdSchema.optional(),
   partNumber: z.string().trim().max(120).optional(),
   partUrl: z.string().trim().url().max(2048).optional(),
 } as const;
@@ -61,7 +66,11 @@ export const activityUpdateInputSchema = z
 
 export const activityStatusInputSchema = z.object({
   activityId: z.string().cuid(),
-  statusId: z.string().cuid(),
+  statusId: referenceIdSchema,
+});
+
+export const resynchronizeActivityWorkLogInputSchema = z.object({
+  activityId: z.string().cuid(),
 });
 
 export const activityCancelInputSchema = z.object({
@@ -76,5 +85,8 @@ export const activityCommentInputSchema = z.object({
 export type ActivityInput = z.infer<typeof activityInputSchema>;
 export type ActivityUpdateInput = z.infer<typeof activityUpdateInputSchema>;
 export type ActivityStatusInput = z.infer<typeof activityStatusInputSchema>;
+export type ResynchronizeActivityWorkLogInput = z.infer<
+  typeof resynchronizeActivityWorkLogInputSchema
+>;
 export type ActivityCancelInput = z.infer<typeof activityCancelInputSchema>;
 export type ActivityCommentInput = z.infer<typeof activityCommentInputSchema>;

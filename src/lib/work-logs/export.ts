@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import type { WorkLogPresentation } from "@/features/work-logs/work-log-types";
 
 export const workLogExportColumns = [
-  "Tipo",
+  "Origen",
   "Estado",
   "ID",
   "Técnico",
@@ -27,7 +27,7 @@ export async function buildWorkLogExcel(items: WorkLogPresentation[]): Promise<U
   worksheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
   worksheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF679436" } };
   items.forEach((item) => worksheet.addRow({
-    Tipo: "Registro de tarea",
+    Origen: item.source === "CONTROL_HORARIO" ? "Control Horario" : "Calendar",
     Estado: item.status,
     ID: item.id,
     Técnico: item.technician.name ?? item.technician.email ?? "",

@@ -13,14 +13,12 @@ describe("managed user validation", () => {
   it("normalizes identity fields for a global local account", () => {
     expect(managedUserCreateInputSchema.parse({
       accessStatus: "ACTIVE",
-      authMethod: "LOCAL",
       email: " ANA@EXAMPLE.COM ",
       name: " Ana Torres ",
       roleId,
       scopeType: "GLOBAL",
     })).toEqual({
       accessStatus: "ACTIVE",
-      authMethod: "LOCAL",
       email: "ana@example.com",
       name: "Ana Torres",
       roleId,
@@ -31,7 +29,6 @@ describe("managed user validation", () => {
   it("requires the identifier that belongs to the selected scope", () => {
     expect(managedUserCreateInputSchema.safeParse({
       accessStatus: "ACTIVE",
-      authMethod: "ZOHO",
       email: "ana@example.com",
       name: "Ana Torres",
       roleId,
@@ -40,7 +37,6 @@ describe("managed user validation", () => {
 
     expect(managedUserCreateInputSchema.safeParse({
       accessStatus: "PENDING",
-      authMethod: "ZOHO",
       email: "ana@example.com",
       name: "Ana Torres",
       roleId,

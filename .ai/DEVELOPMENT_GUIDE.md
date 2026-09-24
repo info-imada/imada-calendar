@@ -29,8 +29,7 @@ Copia `.env.example` a `.env` y proporciona valores locales seguros. Las variabl
 | `DIRECT_DATABASE_URL` | Conexión directa para tareas que la requieran. |
 | `NEXTAUTH_URL` | URL base de NextAuth. |
 | `NEXTAUTH_SECRET` | Firma/cifrado de sesión. |
-| `ZOHO_CLIENT_ID` | Cliente OAuth Zoho. |
-| `ZOHO_CLIENT_SECRET` | Secreto OAuth Zoho. |
+| `SHADOW_DATABASE_URL` | Base vacía y desechable, exclusiva para generar migraciones locales. Nunca la base compartida. |
 | `SEED_ADMIN_PASSWORD` | Contraseña local opcional del administrador sembrado. |
 
 Nunca escribas valores reales en documentación, commits, logs, capturas o mensajes de error. Verifica que `.env` permanezca ignorado.
@@ -175,7 +174,7 @@ Los stages `dependencies` y `production-dependencies` deben copiar siempre `pack
 
 El stage `runner` conserva `USER node` y trata `/app` como contenido inmutable. Su `CMD` invoca `./node_modules/.bin/prisma migrate deploy` y `./node_modules/.bin/next start` directamente desde las dependencias incluidas en la imagen. No uses `pnpm exec` en este comando: pnpm puede activar `verifyDepsBeforeRun`, intentar `pnpm install --production` y fallar con `EACCES` porque el usuario no-root no debe escribir archivos temporales en `/app`.
 
-El contenedor no instala, repara ni actualiza dependencias durante el arranque. No cambies a `USER root` ni concedas permisos amplios para permitirlo. Las migraciones deben completarse antes de iniciar Next.js mediante los binarios ya construidos. El runtime no ejecuta seed. Configura `DATABASE_URL`, `DIRECT_DATABASE_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET` y las variables opcionales de Zoho en Dokploy, nunca como build args o archivos versionados.
+El contenedor no instala, repara ni actualiza dependencias durante el arranque. No cambies a `USER root` ni concedas permisos amplios para permitirlo. Las migraciones deben completarse antes de iniciar Next.js mediante los binarios ya construidos. El runtime no ejecuta seed. Configura `DATABASE_URL`, `DIRECT_DATABASE_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET` y las variables R2 necesarias en el proveedor de despliegue, nunca como build args o archivos versionados.
 
 Consulta `docs/deployment/dokploy.md` antes del primer deploy, cambio de dominio, rollback o escalado.
 

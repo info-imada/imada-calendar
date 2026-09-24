@@ -49,7 +49,7 @@ Evidencia: commits `72d1ba9`, `5964579`, `06671dc`, `6374469`, `docs/testing/202
 - El reporte histórico registró discrepancias encontradas en aquella corrida. Varias fueron corregidas posteriormente en el código; no trates el reporte como estado presente sin reproducirlo.
 - El flujo de autenticación local pasó a contemplar ACTIVE, PENDING, SUSPENDED y `mustChangePassword`.
 - La sesión JWT revalida el usuario persistido y las páginas de estado aplican redirecciones según decisión de acceso.
-- Se mantuvo Zoho como proveedor corporativo opcional y credenciales locales para cuentas administradas.
+- En aquella versión coexistían un proveedor OAuth corporativo opcional y credenciales locales. El proveedor OAuth fue retirado posteriormente; el estado vigente usa solo credenciales locales.
 
 Contexto vigente: la suspensión debe surtir efecto en la siguiente revalidación; PENDING solo obtiene una sesión limitada para llegar a `/access-pending`; una contraseña temporal obliga el cambio.
 
@@ -75,7 +75,7 @@ Evidencia: commits `453d2c6`, `b866558` y `348bda5`; construcción local fresca 
 - Aunque el build terminaba correctamente, el contenedor entraba en reinicio con `EACCES` sobre `/app/_tmp_...`: `pnpm exec` activaba una comprobación previa e intentaba `pnpm install --production` como el usuario no-root `node`.
 - `348bda5` sustituyó `pnpm exec` por los binarios ya empaquetados `./node_modules/.bin/prisma` y `./node_modules/.bin/next`. Se mantuvieron `USER node`, la migración previa al servidor y el runtime inmutable.
 - La comunicación administrativa de Dokploy con el Remote Server permanece en la red privada, mientras que el DNS público apunta al punto de entrada público del nodo. La advertencia de validación basada en la IP privada no fue la causa del `502`; Traefik recibía la solicitud, pero el backend no estaba disponible por el reinicio del contenedor.
-- La evidencia final confirma deployment exitoso y renderizado de la pantalla de login por HTTPS. No se ejecutó una verificación completa de login local, OAuth Zoho ni del resto de los flujos autenticados.
+- La evidencia final confirma deployment exitoso y renderizado de la pantalla de login por HTTPS. No se ejecutó una verificación completa de autenticación ni del resto de los flujos autenticados.
 
 Contexto vigente: `pnpm-workspace.yaml` y `allowBuilds` forman parte del contrato reproducible de instalación; el runtime no ejecuta pnpm ni instala dependencias, y arranca Prisma/Next.js mediante sus binarios locales como usuario `node`.
 

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ getCsrfToken: vi.fn(), signIn: vi.fn() }));
@@ -18,13 +18,9 @@ describe("LoginForm", () => {
     mocks.getCsrfToken.mockResolvedValue("test-csrf-token");
   });
 
-  it("prioritizes Zoho and progressively discloses local authentication", () => {
-    render(<LoginForm zohoEnabled />);
+  it("shows local credentials immediately", () => {
+    render(<LoginForm />);
 
-    expect(screen.getByRole("button", { name: "Continuar con Zoho" })).toBeVisible();
-    expect(document.querySelector('img[src*="zoho-svgrepo-com.svg"]')).toBeInTheDocument();
-    expect(screen.queryByLabelText("Correo electrónico")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Usar cuenta local" }));
     expect(screen.getByLabelText("Correo electrónico")).toBeVisible();
     expect(screen.getByLabelText("Contraseña")).toBeVisible();
     expect(screen.getByPlaceholderText("nombre@empresa.com")).toBeVisible();
@@ -32,8 +28,7 @@ describe("LoginForm", () => {
   });
 
   it("posts credentials through the CSRF-protected NextAuth callback", async () => {
-    render(<LoginForm zohoEnabled />);
-    fireEvent.click(screen.getByRole("button", { name: "Usar cuenta local" }));
+    render(<LoginForm />);
 
     const submit = screen.getByRole("button", { name: "Iniciar sesión" });
     await waitFor(() => expect(submit).toBeEnabled());
@@ -46,7 +41,7 @@ describe("LoginForm", () => {
 
   it("shows an accessible Alert after NextAuth rejects local credentials", async () => {
     window.history.replaceState({}, "", "/login?error=CredentialsSignin");
-    render(<LoginForm authenticationError zohoEnabled />);
+    render(<LoginForm authenticationError />);
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("El correo o la contraseña no son válidos."));
     expect(screen.getByRole("alert")).toHaveAttribute("data-slot", "alert");

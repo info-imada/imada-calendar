@@ -39,7 +39,6 @@ function createManagedUserHarness({
   actorPriority = 500,
   canManageCatalog = true,
   rolePriority = 200,
-  linkedZoho = false,
   country = null as { id: string; name: string } | null,
 } = {}) {
   const auditCreate = vi.fn().mockResolvedValue({ id: "audit" });
@@ -74,7 +73,6 @@ function createManagedUserHarness({
         id: userId,
         name: "Ana Torres",
         email: "ana@example.com",
-        accounts: linkedZoho ? [{ provider: "zoho" }] : [],
         accessStatus: "ACTIVE",
         roleAssignments: [{
           id: "cmrl0x4sa001480o3h9q67aac",
@@ -152,7 +150,6 @@ describe("managed user mutations", () => {
 
     const result = await createManagedUser({
       accessStatus: "ACTIVE",
-      authMethod: "LOCAL",
       email: "ana@example.com",
       name: "Ana Torres",
       roleId,
@@ -188,19 +185,18 @@ describe("managed user mutations", () => {
     }));
   });
 
-  it("pre-registers a Zoho account without creating a local credential", async () => {
+  it("creates credentials for every managed account", async () => {
     const harness = createManagedUserHarness();
 
     await expect(createManagedUser({
       accessStatus: "PENDING",
-      authMethod: "ZOHO",
-      email: "zoho@example.com",
-      name: "Usuario Zoho",
+      email: "tecnico@example.com",
+      name: "Usuario técnico",
       roleId,
       scopeType: "GLOBAL",
-    })).resolves.toEqual({ success: true, entityId: userId, emailStatus: "SENT" });
+    })).resolves.toMatchObject({ success: true, entityId: userId, emailStatus: "SENT" });
 
-    expect(harness.credentialCreate).not.toHaveBeenCalled();
+    expect(harness.credentialCreate).toHaveBeenCalledOnce();
   });
 
   it("allows a global administrator to create an equal-priority administrator", async () => {
@@ -208,12 +204,11 @@ describe("managed user mutations", () => {
 
     await expect(createManagedUser({
       accessStatus: "ACTIVE",
-      authMethod: "ZOHO",
       email: "peer@example.com",
       name: "Peer Admin",
       roleId,
       scopeType: "GLOBAL",
-    })).resolves.toEqual({ success: true, entityId: userId, emailStatus: "SENT" });
+    })).resolves.toMatchObject({ success: true, entityId: userId, emailStatus: "SENT" });
 
     expect(harness.assignmentCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -234,7 +229,6 @@ describe("managed user mutations", () => {
 
     await expect(createManagedUser({
       accessStatus: "ACTIVE",
-      authMethod: "ZOHO",
       email: "peer@example.com",
       name: "Peer Admin",
       roleId,
@@ -250,7 +244,6 @@ describe("managed user mutations", () => {
 
     await expect(createManagedUser({
       accessStatus: "ACTIVE",
-      authMethod: "ZOHO",
       email: "existing@example.com",
       name: "Existing User",
       roleId,
@@ -358,14 +351,4 @@ describe("managed user mutations", () => {
     });
   });
 
-  it("does not change the email of an identity already linked to Zoho", async () => {
-    const harness = createManagedUserHarness({ linkedZoho: true });
-
-    await expect(updateManagedUser({
-      email: "changed@example.com",
-      name: "Ana Torres",
-      userId,
-    })).resolves.toEqual({ success: false, errorCode: "FORBIDDEN" });
-    expect(harness.userUpdate).not.toHaveBeenCalled();
-  });
 });

@@ -4,12 +4,13 @@ import { AccessStatus, Prisma, ScopeType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { getCurrentUser } from "@/lib/auth";
+import { synchronizeActivityFromWorkLog } from "@/lib/activities/work-log-activity-sync";
 import {
   buildOccurrenceWindows,
   hasInternalScheduleOverlap,
   type OccurrenceWindow,
 } from "@/lib/activities/schedule";
-import { requirePermission } from "@/lib/permissions";
+import { getEffectivePermissions, requirePermission } from "@/lib/permissions";
 import { getPrisma } from "@/lib/prisma";
 import {
   queueActivityNotification,
@@ -22,11 +23,13 @@ import {
   activityInputSchema,
   activityStatusInputSchema,
   activityUpdateInputSchema,
+  resynchronizeActivityWorkLogInputSchema,
   type ActivityCancelInput,
   type ActivityCommentInput,
   type ActivityInput,
   type ActivityStatusInput,
   type ActivityUpdateInput,
+  type ResynchronizeActivityWorkLogInput,
 } from "@/lib/validations/activity";
 
 type ActivityErrorCode =
@@ -68,6 +71,7 @@ function revalidateActivityRoutes() {
   revalidatePath("/activities");
   revalidatePath("/dashboard");
   revalidatePath("/calendar");
+  revalidatePath("/work-logs");
 }
 
 async function dispatchBestEffort(ids: string[]) {
@@ -317,6 +321,7 @@ export async function updateActivity(
         assignedToId: true,
         statusId: true,
         status: { select: { name: true } },
+        workLog: { select: { id: true } },
       },
     });
     if (!existing) throw new ActivityDomainError("NOT_FOUND");
@@ -345,6 +350,9 @@ export async function updateActivity(
           partNumber: activityData.partNumber || null,
           partUrl: activityData.partUrl || null,
           assignedToId: activityData.assignedToId || null,
+          ...(existing.statusId !== activityData.statusId && existing.workLog
+            ? { workLogStatusOverrideAt: new Date() }
+            : {}),
         },
       });
       const audit = await transaction.auditLog.create({
@@ -374,6 +382,12 @@ export async function updateActivity(
             entityType: "Activity",
             entityId: activityId,
             action: "CHANGE_ACTIVITY_STATUS",
+            metadata: existing.workLog
+              ? {
+                  workLogId: existing.workLog.id,
+                  automaticWorkLogSyncBlocked: true,
+                }
+              : undefined,
           },
         });
       }
@@ -430,6 +444,7 @@ export async function changeActivityStatus(
         teamId: true,
         statusId: true,
         status: { select: { name: true } },
+        workLog: { select: { id: true } },
       },
     });
     if (!existing) throw new ActivityDomainError("NOT_FOUND");
@@ -446,7 +461,10 @@ export async function changeActivityStatus(
     const notificationIds = await getPrisma().$transaction(async (transaction) => {
       await transaction.activity.update({
         where: { id: existing.id },
-        data: { statusId: status.id },
+        data: {
+          statusId: status.id,
+          ...(existing.workLog ? { workLogStatusOverrideAt: new Date() } : {}),
+        },
       });
       const audit = await transaction.auditLog.create({
         data: {
@@ -454,7 +472,16 @@ export async function changeActivityStatus(
           entityType: "Activity",
           entityId: existing.id,
           action: "CHANGE_ACTIVITY_STATUS",
-          metadata: { from: existing.statusId, to: status.id },
+          metadata: {
+            from: existing.statusId,
+            to: status.id,
+            ...(existing.workLog
+              ? {
+                  workLogId: existing.workLog.id,
+                  automaticWorkLogSyncBlocked: true,
+                }
+              : {}),
+          },
         },
         select: { id: true },
       });
@@ -486,6 +513,68 @@ export async function changeActivityStatus(
   }
 }
 
+export async function resynchronizeActivityWithWorkLog(
+  input: ResynchronizeActivityWorkLogInput,
+): Promise<ActivityActionResult> {
+  const user = await getCurrentUser();
+  if (!user) return { success: false, errorCode: "UNAUTHORIZED" };
+  const parsedInput = resynchronizeActivityWorkLogInputSchema.safeParse(input);
+  if (!parsedInput.success)
+    return validationFailure(parsedInput.error.flatten().fieldErrors);
+
+  try {
+    const existing = await getPrisma().activity.findUnique({
+      where: { id: parsedInput.data.activityId },
+      select: {
+        id: true,
+        countryId: true,
+        teamId: true,
+        workLog: { select: { id: true, status: true } },
+      },
+    });
+    if (!existing?.workLog) throw new ActivityDomainError("NOT_FOUND");
+    const workLog = existing.workLog;
+    await requirePermission(user.id, "activity:update", existing);
+    const permissions = await getEffectivePermissions(user.id, {
+      countryId: existing.countryId,
+      teamId: existing.teamId,
+    });
+    if (!permissions.roles.includes("ADMIN") || !permissions.can("worklog:admin-update")) {
+      throw new Error("FORBIDDEN");
+    }
+
+    const notificationIds = await getPrisma().$transaction(async (transaction) => {
+      await transaction.activity.update({
+        where: { id: existing.id },
+        data: { workLogStatusOverrideAt: null },
+      });
+      await transaction.auditLog.create({
+        data: {
+          actorId: user.id,
+          entityType: "Activity",
+          entityId: existing.id,
+          action: "RESYNCHRONIZE_ACTIVITY_WITH_WORK_LOG",
+          metadata: { workLogId: workLog.id },
+        },
+      });
+      const synchronization = await synchronizeActivityFromWorkLog({
+        transaction,
+        activityId: existing.id,
+        workLogId: workLog.id,
+        actorId: user.id,
+        workLogStatus: workLog.status,
+        queueActivityNotification,
+      });
+      return synchronization?.notificationIds ?? [];
+    });
+    await dispatchBestEffort(notificationIds);
+    revalidateActivityRoutes();
+    return { success: true, activityId: existing.id };
+  } catch (error) {
+    return toActionFailure(error);
+  }
+}
+
 export async function cancelActivity(
   input: ActivityCancelInput,
 ): Promise<ActivityActionResult> {
@@ -503,6 +592,7 @@ export async function cancelActivity(
         countryId: true,
         teamId: true,
         status: { select: { name: true } },
+        workLog: { select: { id: true } },
       },
     });
     if (!existing) throw new ActivityDomainError("NOT_FOUND");
@@ -515,7 +605,10 @@ export async function cancelActivity(
     const notificationIds = await getPrisma().$transaction(async (transaction) => {
       await transaction.activity.update({
         where: { id: existing.id },
-        data: { statusId: status.id },
+        data: {
+          statusId: status.id,
+          ...(existing.workLog ? { workLogStatusOverrideAt: new Date() } : {}),
+        },
       });
       const audit = await transaction.auditLog.create({
         data: {
@@ -523,6 +616,12 @@ export async function cancelActivity(
           entityType: "Activity",
           entityId: existing.id,
           action: "CANCEL_ACTIVITY",
+          metadata: existing.workLog
+            ? {
+                workLogId: existing.workLog.id,
+                automaticWorkLogSyncBlocked: true,
+              }
+            : undefined,
         },
         select: { id: true },
       });

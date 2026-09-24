@@ -188,4 +188,4 @@ Ocultar un botón mejora UX, pero no reemplaza la autorización de servidor.
 
 ## Registro de tarea
 
-La pantalla es mobile-first: CTA de jornada en ancho completo, `FormActions` sticky, filtros en Drawer móvil, tarjetas hasta 639 px y tabla densa desde escritorio. Se usan controles nativos accesibles para fechas/selects, foco visible, estados de carga y mensajes en español. Adjuntos muestran imágenes con `object-fit: contain` y videos como enlaces reproducibles. Revisar manualmente 320 px, ambos temas, teclado y ausencia de overflow horizontal antes de liberar.
+La pantalla es mobile-first: CTA de jornada en ancho completo, `FormActions` sticky, filtros en Drawer móvil, tarjetas hasta 639 px y tabla densa desde escritorio. Usa componentes ShadCN/Base UI: `Select`, `Input`, `Textarea`, `Dialog`, `Tabs`, `Table` y `Popover` + `Command` para la actividad opcional; el formulario se controla con React Hook Form y Zod. Adjuntos muestran imágenes con `object-fit: contain` y videos como enlaces reproducibles. Revisar manualmente 320 px, ambos temas, teclado y ausencia de overflow horizontal antes de liberar.

@@ -15,6 +15,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   CalendarDaysIcon,
+  ClipboardCheckIcon,
   ClipboardListIcon,
   EllipsisIcon,
   FilterXIcon,
@@ -48,6 +49,7 @@ import {
 } from "@/components/product/page";
 import { EmptyState } from "@/components/product/states";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   DropdownMenu,
@@ -67,6 +69,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ActivityDetailPanel } from "@/features/activities/activity-detail-panel";
 import { ActivityFormPanel } from "@/features/activities/activity-form-panel";
 import type {
@@ -143,6 +146,33 @@ function formatDuration(activity: ActivityPresentation) {
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;
   return remainder ? `${hours} h ${remainder} min` : `${hours} h`;
+}
+
+function WorkLogIndicator({ activity }: { activity: ActivityPresentation }) {
+  if (!activity.workLog) return null;
+  const completed = activity.workLog.status === "COMPLETED";
+  const label = activity.workLog.sync.isOutOfSync
+    ? "Registro desincronizado"
+    : completed
+      ? "Registro completado"
+      : "Registro en curso";
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Badge
+            aria-label={label}
+            className={activity.workLog.sync.isOutOfSync ? "status-danger" : completed ? "status-success" : "status-warning"}
+            variant="outline"
+          >
+            <ClipboardCheckIcon aria-hidden="true" className="size-3" />
+            <span className="sr-only">{label}</span>
+          </Badge>
+        }
+      />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 function ActivityActions({
@@ -234,6 +264,7 @@ function ActivityCard({
             label={activity.priority.name}
             tone={priorityTone(activity.priority.code)}
           />
+          <WorkLogIndicator activity={activity} />
           <div className="flex items-center">
             {activity.capabilities.canUpdate ? (
               <Button
@@ -255,10 +286,11 @@ function ActivityCard({
             />
           </div>
         </div>
-        <button
-          className="block w-full text-left"
+        <Button
+          className="h-auto w-full justify-start px-0 py-0 text-left hover:bg-transparent"
           onClick={() => onOpen(activity)}
           type="button"
+          variant="ghost"
         >
           <span className="line-clamp-2 font-medium leading-snug">
             {activity.title}
@@ -267,7 +299,7 @@ function ActivityCard({
             {formatActivityDateTime(activity.startsAt)} ·{" "}
             {formatDuration(activity)}
           </span>
-        </button>
+        </Button>
         <div className="flex items-center gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
           <UserAvatar className="size-7" name={technicianName(activity)} />
           <span className="min-w-0 flex-1 truncate">
@@ -427,15 +459,16 @@ function ActivityList({
           <div className="divide-y rounded-xl border bg-card">
             {groupedActivities.map((activity) => (
               <article className={cn("flex min-h-20 items-center gap-3 p-3 sm:p-4", activity.status.code === "CANCELLED" && "opacity-60")} key={activity.id}>
-                <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(activity)} type="button">
+                <Button className="h-auto min-w-0 flex-1 justify-start p-0 text-left hover:bg-transparent" onClick={() => onOpen(activity)} type="button" variant="ghost">
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{activity.title}</span>
                     <StatusBadge label={activity.status.name} tone={statusTone(activity.status.code)} />
+                    <WorkLogIndicator activity={activity} />
                   </span>
                   <span className="mt-1 block text-sm text-muted-foreground">
                     {formatActivityDateTime(activity.startsAt)} · {technicianName(activity)}{activity.customer ? ` · ${activity.customer.name}` : ""}
                   </span>
-                </button>
+                </Button>
                 <ActivityActions activity={activity} onMove={onMove} onOpen={onOpen} statuses={statuses} />
               </article>
             ))}

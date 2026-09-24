@@ -1,0 +1,68 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { ActivityCombobox } from "@/features/work-logs/activity-combobox";
+
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+
+beforeAll(() => {
+  vi.stubGlobal("ResizeObserver", ResizeObserverStub);
+  vi.stubGlobal("scrollIntoView", vi.fn());
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+});
+afterAll(() => vi.unstubAllGlobals());
+afterAll(() => {
+  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+});
+
+const activities = [
+  {
+    id: "activity-1",
+    title: "Revisión de montacargas",
+    startsAt: "2026-09-03T10:00:00.000Z",
+    endsAt: "2026-09-03T12:00:00.000Z",
+    country: { id: "country-1", code: "PA", name: "Panamá" },
+    team: { id: "team-1", name: "Taller" },
+    customer: { id: "customer-1", name: "IMADA", code: null, isActive: true },
+    assignedTo: { id: "technician-1", name: "Técnico", email: "tech@example.com" },
+    status: { code: "PLANNED", name: "Planificada", color: "#2563eb" },
+    priority: { code: "HIGH", name: "Alta", color: "#f59e0b", level: 3 },
+    partNumber: "IMADA-12345",
+  },
+  {
+    id: "activity-2",
+    title: "Diagnóstico eléctrico",
+    startsAt: "2026-09-04T10:00:00.000Z",
+    endsAt: "2026-09-04T12:00:00.000Z",
+    country: { id: "country-2", code: "ES", name: "España" },
+    team: null,
+    customer: null,
+    assignedTo: { id: "technician-1", name: "Técnico", email: "tech@example.com" },
+    status: { code: "IN_PROGRESS", name: "En progreso", color: "#d97706" },
+    priority: { code: "MEDIUM", name: "Media", color: "#64748b", level: 2 },
+    partNumber: null,
+  },
+];
+
+describe("ActivityCombobox", () => {
+  it("filters rich assigned activity options through the accessible combobox", () => {
+    const onValueChange = vi.fn();
+    render(<ActivityCombobox activities={activities} onValueChange={onValueChange} value="" />);
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Actividad para registrar" }));
+    fireEvent.change(screen.getByPlaceholderText("Buscar por actividad, cliente o país"), {
+      target: { value: "eléctrico" },
+    });
+    expect(screen.getByText("Diagnóstico eléctrico")).toBeInTheDocument();
+    expect(screen.queryByText("Revisión de montacargas")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Diagnóstico eléctrico"));
+
+    expect(onValueChange).toHaveBeenCalledWith("activity-2");
+  });
+});

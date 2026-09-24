@@ -8,10 +8,10 @@
 | UI | React `19.2.3`, TypeScript `5.9.3` estricto |
 | Estilos | Tailwind CSS 4, `tw-animate-css`, variables CSS |
 | Componentes | ShadCN UI sobre Radix UI y Base UI; Lucide React |
-| Formularios/validación | Estado React y Zod 4 |
+| Formularios/validación | React Hook Form y Zod 4 |
 | Calendario | React Big Calendar |
 | Tablas | TanStack React Table donde aplica |
-| Autenticación | NextAuth 4, Zoho OAuth y Credentials Provider |
+| Autenticación | NextAuth 4 y Credentials Provider local |
 | Persistencia | Prisma 7, MySQL/MariaDB y `@prisma/adapter-mariadb` |
 | Base alojada | MySQL legacy de Control Horario IMADA; Calendar crea tablas con prefijo `calendar_` |
 | Feedback | Sonner, Alert, Skeleton y estados compartidos |
@@ -30,7 +30,7 @@ El gestor canónico es **pnpm**, porque `pnpm-lock.yaml` es el único lockfile v
 │   ├── schema.prisma       Modelo persistente
 │   ├── seed-data.ts        Catálogos y matriz seed
 │   └── seed.ts             Seed idempotente
-├── public/                 Activos estáticos, incluido logo Zoho
+├── public/                 Activos estáticos
 └── src/
     ├── app/                Rutas, layouts, Route Handlers y Server Actions
     ├── components/
@@ -121,7 +121,7 @@ Consulta [`PERMISSIONS.md`](PERMISSIONS.md) para autorización por recurso.
 
 ## Acceso a datos
 
-`src/lib/prisma.ts` crea un `Pool` de `pg` con máximo 1 conexión por instancia y lo adapta mediante `PrismaPg`. En desarrollo reutiliza el cliente a través de `globalThis`.
+`src/lib/prisma.ts` crea el adaptador MariaDB de Prisma a partir de `DATABASE_URL`. En desarrollo reutiliza el cliente a través de `globalThis`.
 
 Los read models deben aplicar scopes antes de devolver registros. `src/lib/activities/read-model.ts` es el patrón principal: obtiene asignaciones, construye filtros territoriales, carga actividades y calcula capacidades por recurso.
 
@@ -139,7 +139,7 @@ Los read models deben aplicar scopes antes de devolver registros. `src/lib/activ
 - `tsconfig.json`: `strict`, `noEmit`, alias `@/* → ./src/*`.
 - `components.json`: estilo `base-nova`, RSC, TypeScript, base neutral y variables CSS.
 - `src/app/globals.css`: tokens, temas y adaptación de React Big Calendar.
-- `prisma.config.ts`: usa `DIRECT_DATABASE_URL`, luego `DATABASE_URL`, para migraciones.
+- `prisma.config.ts`: usa `DIRECT_DATABASE_URL`, luego `DATABASE_URL`, para migraciones. `SHADOW_DATABASE_URL`, si se configura, debe ser una base vacía exclusiva para generar migraciones locales; jamás la base compartida.
 - `src/app/layout.tsx`: fuentes Manrope, DM Sans y JetBrains Mono; tema oscuro por defecto sin seguir sistema.
 
 ## Patrones de error y carga
@@ -159,21 +159,21 @@ Los read models deben aplicar scopes antes de devolver registros. `src/lib/activ
 
 ## Despliegue de producción
 
-El destino confirmado es una Dokploy Application construida desde el `Dockerfile` raíz:
+El despliegue puede ejecutarse en Vercel o desde una imagen Docker; ambos consumen las mismas variables de entorno y ejecutan las migraciones por separado antes de publicar la aplicación:
 
 ```text
 GitHub master
-    ↓ Docker build multi-stage (Node 22 + pnpm 11.9)
-Imagen de aplicación no-root
-    ↓ prisma migrate deploy mediante DIRECT_DATABASE_URL
-Next.js en 0.0.0.0:3000
-    ↓ Traefik/Dokploy HTTPS
+    ↓ build de Next.js (Node 22 + pnpm 11.9)
+entorno de despliegue
+    ↓ prisma migrate deploy mediante DIRECT_DATABASE_URL, en una tarea controlada
+Next.js
+    ↓ HTTPS
 Dominio público
 ```
 
 La base MySQL de Control Horario IMADA se configura mediante `DATABASE_URL` y `DIRECT_DATABASE_URL`. La imagen no contiene base, volumen persistente ni secretos.
 
-`GET /api/health` valida Next.js y conectividad con MySQL. El contenedor ejecuta una única réplica inicialmente; antes de escalar deben separarse las migraciones y coordinarse caché/Server Actions. Consulta `docs/deployment/dokploy.md`.
+`GET /api/health` valida Next.js y conectividad con MySQL. Antes de escalar deben separarse las migraciones y coordinarse caché/Server Actions. Consulta la guía de despliegue correspondiente al proveedor.
 
 ## Archivos que debes leer
 
@@ -198,3 +198,5 @@ La base MySQL de Control Horario IMADA se configura mediante `DATABASE_URL` y `D
 ## Registro de tarea
 
 `Activity` representa trabajo planificado y `WorkLog` trabajo ejecutado. La relación `Activity.workLog` es opcional, única e idempotente; eliminar una actividad deja el registro histórico sin vínculo. El alcance territorial se copia al iniciar y se vuelve a evaluar en cada lectura o mutación. R2 almacena binarios y `EmailNotification` conserva únicamente payloads pequeños y deduplicables.
+
+Al iniciar o finalizar una jornada enlazada, el estado operativo se sincroniza en la misma transacción. `Activity.workLogStatusOverrideAt` es un gate persistente: un cambio manual de estado bloquea toda sincronización automática hasta que un administrador use **Resincronizar**. El badge de desincronización puede ocultarse cuando los estados coinciden, pero el gate sigue activo hasta esa acción explícita.

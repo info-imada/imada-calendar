@@ -52,6 +52,10 @@ describe("dynamic authorization Prisma contract", () => {
     expect(schema).toContain("@@unique([customerId, name])");
     expect(schema).toContain("model Activity {");
     expect(schema).toMatch(/model Activity \{[\s\S]*workLog\s+WorkLog\?/);
+    expect(schema).toMatch(/model Activity \{[\s\S]*controlHorarioWorkLogLink\s+ControlHorarioWorkLogLink\?/);
+    expect(schema).toMatch(/model ControlHorarioWorkLogLink \{[\s\S]*activityId\s+String\s+@unique/);
+    expect(schema).toMatch(/model ControlHorarioWorkLogLink \{[\s\S]*workLogId\s+BigInt\s+@unique/);
+    expect(schema).toContain('@@map("calendar_control_horario_work_log_links")');
   });
 
   it("registers work log permissions in the application catalog", async () => {

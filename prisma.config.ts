@@ -14,5 +14,8 @@ export default defineConfig({
   },
   datasource: {
     url: migrationDatabaseUrl,
+    // Solo para generar migraciones: debe apuntar a una base vacía y desechable.
+    // Nunca debe ser la base compartida de Calendar/Control Horario.
+    shadowDatabaseUrl: process.env.SHADOW_DATABASE_URL,
   },
 });

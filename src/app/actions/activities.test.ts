@@ -21,10 +21,18 @@ const mocks = vi.hoisted(() => ({
   queueActivityNotification: vi.fn(),
   reconcileActivityEmailReminders: vi.fn(),
   dispatchNotificationIds: vi.fn(),
+  getEffectivePermissions: vi.fn(),
+  synchronizeActivityFromWorkLog: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ getCurrentUser: mocks.getCurrentUser }));
-vi.mock("@/lib/permissions", () => ({ requirePermission: mocks.requirePermission }));
+vi.mock("@/lib/permissions", () => ({
+  requirePermission: mocks.requirePermission,
+  getEffectivePermissions: mocks.getEffectivePermissions,
+}));
+vi.mock("@/lib/activities/work-log-activity-sync", () => ({
+  synchronizeActivityFromWorkLog: mocks.synchronizeActivityFromWorkLog,
+}));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/notifications/activity-notifications", () => ({
   queueActivityNotification: mocks.queueActivityNotification,
@@ -58,7 +66,12 @@ vi.mock("@/lib/prisma", () => ({
   }),
 }));
 
-import { changeActivityStatus, createActivity, updateActivity } from "@/app/actions/activities";
+import {
+  changeActivityStatus,
+  createActivity,
+  resynchronizeActivityWithWorkLog,
+  updateActivity,
+} from "@/app/actions/activities";
 
 const input = {
   title: "Mantenimiento preventivo",
@@ -97,6 +110,15 @@ describe("activity actions", () => {
     mocks.auditCreate.mockResolvedValue({ id: "audit-1" });
     mocks.queueActivityNotification.mockResolvedValue(["notification-1"]);
     mocks.dispatchNotificationIds.mockResolvedValue({ claimed: 1, sent: 1, failed: 0, skipped: 0 });
+    mocks.getEffectivePermissions.mockResolvedValue({
+      roles: ["ADMIN"],
+      can: () => true,
+    });
+    mocks.synchronizeActivityFromWorkLog.mockResolvedValue({
+      notificationIds: ["notification-1"],
+      statusChanged: true,
+      hasPersistentOverride: false,
+    });
     mocks.seriesCreate.mockResolvedValue({ id: "cmrl0x4sa001080o3h9q67awx" });
     mocks.activityCreate
       .mockResolvedValueOnce({ id: "cmrl0x4sa001180o3h9q67awx" })
@@ -150,8 +172,16 @@ describe("activity actions", () => {
     );
   });
 
-  it("persists and audits a Kanban status change through the shared action", async () => {
+  it("persists a manual status override as a persistent gate for a linked work log", async () => {
     mocks.statusFindFirst.mockResolvedValue({ id: "cmrl0x4sa001480o3h9q67awx" });
+    mocks.activityFindUnique.mockResolvedValue({
+      id: "cmrl0x4sa001180o3h9q67awx",
+      countryId: input.countryId,
+      teamId: input.teamId,
+      statusId: input.statusId,
+      status: { name: "Planificada" },
+      workLog: { id: "work-log-1" },
+    });
 
     const result = await changeActivityStatus({
       activityId: "cmrl0x4sa001180o3h9q67awx",
@@ -159,10 +189,13 @@ describe("activity actions", () => {
     });
 
     expect(result).toEqual({ success: true, activityId: "cmrl0x4sa001180o3h9q67awx" });
-    expect(mocks.activityUpdate).toHaveBeenCalledWith({
+    expect(mocks.activityUpdate).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: "cmrl0x4sa001180o3h9q67awx" },
-      data: { statusId: "cmrl0x4sa001480o3h9q67awx" },
-    });
+      data: expect.objectContaining({
+        statusId: "cmrl0x4sa001480o3h9q67awx",
+        workLogStatusOverrideAt: expect.any(Date),
+      }),
+    }));
     expect(mocks.auditCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         action: "CHANGE_ACTIVITY_STATUS",
@@ -170,5 +203,28 @@ describe("activity actions", () => {
       }),
     }));
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/");
+  });
+
+  it("clears the override only through the explicit administrator resynchronization", async () => {
+    mocks.activityFindUnique.mockResolvedValue({
+      id: "cmrl0x4sa001180o3h9q67awx",
+      countryId: input.countryId,
+      teamId: input.teamId,
+      workLog: { id: "work-log-1", status: "COMPLETED" },
+    });
+
+    await expect(resynchronizeActivityWithWorkLog({
+      activityId: "cmrl0x4sa001180o3h9q67awx",
+    })).resolves.toEqual({ success: true, activityId: "cmrl0x4sa001180o3h9q67awx" });
+
+    expect(mocks.activityUpdate).toHaveBeenCalledWith({
+      where: { id: "cmrl0x4sa001180o3h9q67awx" },
+      data: { workLogStatusOverrideAt: null },
+    });
+    expect(mocks.synchronizeActivityFromWorkLog).toHaveBeenCalledWith(expect.objectContaining({
+      activityId: "cmrl0x4sa001180o3h9q67awx",
+      workLogId: "work-log-1",
+      workLogStatus: "COMPLETED",
+    }));
   });
 });

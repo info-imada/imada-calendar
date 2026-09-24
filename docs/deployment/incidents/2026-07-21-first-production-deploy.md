@@ -106,7 +106,7 @@ El validador de dominio comparó el DNS con la dirección administrativa privada
 
 ## Evidencia y límites de verificación
 
-La evidencia conservada confirma que Dokploy completó el deployment del commit `348bda5` y que la pantalla de login se renderizó mediante HTTPS en el dominio de producción. Esta verificación no demuestra que el login local, Zoho OAuth ni todos los flujos autenticados hayan sido probados.
+La evidencia conservada confirma que Dokploy completó el deployment del commit `348bda5` y que la pantalla de login se renderizó mediante HTTPS en el dominio de producción. Esta verificación no demuestra que el login local ni todos los flujos autenticados hayan sido probados.
 
 Este documento no contiene credenciales, URLs de conexión, identificadores internos de infraestructura ni direcciones IP concretas.
 

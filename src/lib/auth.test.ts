@@ -1,26 +1,13 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { buildAuthenticationState, createAuthOptions } from "@/lib/auth";
 import { AccessStatus } from "@prisma/client";
 
-const originalZohoClientId = process.env.ZOHO_CLIENT_ID;
-const originalZohoClientSecret = process.env.ZOHO_CLIENT_SECRET;
-
-afterEach(() => {
-  process.env.ZOHO_CLIENT_ID = originalZohoClientId;
-  process.env.ZOHO_CLIENT_SECRET = originalZohoClientSecret;
-});
-
-describe("Zoho auth callback", () => {
-  it("enables adapter-owned linking for an eligible Zoho identity", () => {
-    process.env.ZOHO_CLIENT_ID = "test-client-id";
-    process.env.ZOHO_CLIENT_SECRET = "test-client-secret";
-
-    const zohoProvider = createAuthOptions().providers?.find((provider) => provider.id === "zoho");
-
-    expect(zohoProvider).toMatchObject({
-      options: { allowDangerousEmailAccountLinking: true },
-    });
+describe("local authentication", () => {
+  it("offers credentials as the only sign-in provider", () => {
+    expect(createAuthOptions().providers?.map((provider) => provider.id)).toEqual([
+      "credentials",
+    ]);
   });
 });
 
@@ -45,5 +32,15 @@ describe("fresh authentication state", () => {
       credential: null,
       roleAssignments: [],
     }, "pending@example.com").accessDecision).toBe("PENDING");
+  });
+
+  it("allows an activated legacy technician to enter history-only mode without an operational scope", () => {
+    expect(buildAuthenticationState({
+      email: "legacy@example.com",
+      accessStatus: AccessStatus.ACTIVE,
+      credential: { mustChangePassword: false },
+      roleAssignments: [],
+      legacyIdentity: { id: "legacy-identity-1" },
+    }, "legacy@example.com").accessDecision).toBe("ACTIVE");
   });
 });

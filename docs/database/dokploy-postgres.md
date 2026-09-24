@@ -20,7 +20,7 @@ Prisma CLI lee `DIRECT_DATABASE_URL` primero mediante `prisma.config.ts` y cae a
 
 Una base nueva de Dokploy se inicializa con `prisma migrate deploy`. Las migraciones versionadas crean el esquema y los catálogos mínimos de sistema: roles, permisos, países, equipos, tipos, estados y prioridades.
 
-El bootstrap de migraciones no crea usuarios demo, credenciales ni actividades. Los usuarios deben entrar por Zoho o ser creados por un administrador autorizado.
+El bootstrap de migraciones no crea usuarios demo, credenciales ni actividades. Un administrador autorizado crea cada cuenta con credenciales locales.
 
 ## Seguridad local
 

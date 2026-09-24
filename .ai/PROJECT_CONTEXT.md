@@ -16,7 +16,7 @@ El sistema busca evitar que la coordinación operativa dependa de agendas disper
 - creación de series recurrentes;
 - comentarios internos y auditoría asociada a actividades;
 - control de acceso por roles dinámicos, permisos y alcance;
-- administración de usuarios locales o vinculables con Zoho.
+- administración de usuarios con credenciales locales.
 
 ## Usuarios principales
 
@@ -54,7 +54,7 @@ El seed actual crea Panamá, México y Costa Rica con equipos técnicos de ejemp
 | `/calendar` | Calendario | Vistas mensual, semanal y por técnico sobre actividades reales. |
 | `/team` | Equipo y accesos | Usuarios, estado, roles, alcance, permisos efectivos y overrides. |
 | `/settings` | Administración | Países, equipos, usuarios resumidos y matriz de roles/permisos. |
-| `/login` | Autenticación | Inicio con Zoho o credenciales locales. |
+| `/login` | Autenticación | Inicio con credenciales locales. |
 | `/access-pending` | Estado de acceso | Espera de activación o asignación válida. |
 | `/change-password` | Seguridad local | Cambio obligatorio de contraseña temporal. |
 
@@ -64,7 +64,6 @@ El seed actual crea Panamá, México y Costa Rica con equipos técnicos de ejemp
 
 ```text
 /login
-  ├─ Zoho OAuth
   └─ Credenciales locales
         ↓
 NextAuth emite JWT y consulta estado persistido
@@ -81,7 +80,7 @@ Mutaciones usan Server Actions + Zod + autorización + Prisma + AuditLog
 
 ## Módulos transversales
 
-- **Autenticación y sesión:** NextAuth con JWT, Zoho y credenciales.
+- **Autenticación y sesión:** NextAuth con JWT y credenciales locales.
 - **Autorización:** roles persistidos, permisos, scopes y overrides.
 - **Auditoría:** `AuditLog` append-only; hay una pestaña de auditoría en el detalle de actividad.
 - **Diseño:** tokens neutros, marca `#34B27B`, temas claro/oscuro y componentes ShadCN/Base UI.

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   createCountry: vi.fn(),
   createTeam: vi.fn(),
+  deleteCountry: vi.fn(),
   deleteCustomer: vi.fn(),
   deleteTeam: vi.fn(),
   refresh: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/app/actions/administration", () => ({
   createCountry: mocks.createCountry,
   createTeam: mocks.createTeam,
+  deleteCountry: mocks.deleteCountry,
   deleteCustomer: mocks.deleteCustomer,
   deleteTeam: mocks.deleteTeam,
   setCustomerStatus: vi.fn(),
@@ -133,5 +135,20 @@ describe("AdministrationPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Eliminar cliente" }));
 
     await waitFor(() => expect(mocks.deleteCustomer).toHaveBeenCalledWith({ customerId: "customer-1" }));
+  });
+
+  it("confirms permanent deletion of a country before calling the protected action", async () => {
+    mocks.deleteCountry.mockResolvedValue({ success: true, countryId: "country-pa" });
+    render(<AdministrationPage model={{
+      countries: [{ id: "country-pa", code: "PA", name: "Panamá", teams: [] }],
+      roles: [],
+      users: [],
+    }} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar país Panamá" }));
+    expect(screen.getByRole("alertdialog", { name: "Eliminar país" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar país" }));
+
+    await waitFor(() => expect(mocks.deleteCountry).toHaveBeenCalledWith({ countryId: "country-pa" }));
   });
 });

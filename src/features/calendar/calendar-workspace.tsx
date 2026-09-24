@@ -15,6 +15,7 @@ import {
 import { es } from "date-fns/locale";
 import {
   CalendarDaysIcon,
+  ClipboardCheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   Clock3Icon,
@@ -45,6 +46,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ActivityFormPanel } from "@/features/activities/activity-form-panel";
 import { ActivityDetailPanel } from "@/features/activities/activity-detail-panel";
 import type {
@@ -126,9 +128,18 @@ function getMobileRange(date: Date, mode: CalendarMode) {
 }
 
 function CalendarEventContent({ event }: EventProps<CalendarEvent>) {
+  const workLog = event.activity.workLog;
+  const workLogLabel = workLog?.sync.isOutOfSync
+    ? "Registro desincronizado"
+    : workLog?.status === "COMPLETED"
+      ? "Registro completado"
+      : "Registro en curso";
   return (
     <div className="min-w-0 leading-tight">
-      <p className="truncate font-medium">{event.title}</p>
+      <div className="flex min-w-0 items-center gap-1">
+        <p className="min-w-0 flex-1 truncate font-medium">{event.title}</p>
+        {workLog ? <Tooltip><TooltipTrigger render={<span aria-label={workLogLabel} className={workLog.sync.isOutOfSync ? "text-destructive" : workLog.status === "COMPLETED" ? "text-[var(--success)]" : "text-[var(--warning)]"}><ClipboardCheckIcon aria-hidden="true" className="size-3" /></span>} /><TooltipContent>{workLogLabel}</TooltipContent></Tooltip> : null}
+      </div>
       <p className="mt-0.5 hidden truncate text-[10px] opacity-80 sm:block">
         {event.activity.assignedTo?.name
           || event.activity.assignedTo?.email

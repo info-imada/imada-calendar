@@ -29,6 +29,8 @@ describe("notification job", () => {
   it("rejects an invalid bearer token", async () => {
     const response = await POST(new Request("https://calendar.example.com/api/jobs/notifications", { method: "POST", headers: { authorization: "Bearer incorrect" } }));
     expect(response.status).toBe(401);
+    expect(mocks.queueDueActivityReminders).not.toHaveBeenCalled();
+    expect(mocks.dispatchPendingNotifications).not.toHaveBeenCalled();
   });
 
   it("queues reminders and returns sanitized counts", async () => {

@@ -28,6 +28,7 @@ describe("WorkLogFilters", () => {
     expect(document.querySelectorAll("select")).toHaveLength(0);
     expect(screen.getByRole("combobox", { name: /estado/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /desde/i })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /origen/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /hasta/i })).toBeInTheDocument();
   });
 });

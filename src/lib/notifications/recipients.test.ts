@@ -4,10 +4,40 @@ const mockedGetEffectivePermissions = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/permissions", () => ({ getEffectivePermissions: mockedGetEffectivePermissions }));
 
-import { composeEmailRecipients, notificationDedupeKey, resolveActivitySupervisors } from "@/lib/notifications/recipients";
+import {
+  composeEmailRecipients,
+  notificationDedupeKey,
+  resolveActivitySupervisors,
+  resolveEffectiveEmailRecipients,
+} from "@/lib/notifications/recipients";
 
 describe("notification recipients", () => {
-  beforeEach(() => mockedGetEffectivePermissions.mockReset());
+  beforeEach(() => {
+    mockedGetEffectivePermissions.mockReset();
+    delete process.env.E2E_EMAIL_RECIPIENT_OVERRIDE;
+  });
+
+  it("preserves calculated recipients while the E2E override is disabled", () => {
+    expect(resolveEffectiveEmailRecipients({
+      to: ["tech@example.com"],
+      cc: ["admin@example.com"],
+    })).toEqual({
+      to: ["tech@example.com"],
+      cc: ["admin@example.com"],
+    });
+  });
+
+  it("contains every outbound E2E message at the server-side override recipient", () => {
+    process.env.E2E_EMAIL_RECIPIENT_OVERRIDE = "it1@combilift.es";
+
+    expect(resolveEffectiveEmailRecipients({
+      to: ["tech@example.com"],
+      cc: ["admin@example.com", "leader@example.com"],
+    })).toEqual({
+      to: ["it1@combilift.es"],
+      cc: [],
+    });
+  });
 
   it("uses one primary recipient and deduplicates supervisors into cc", () => {
     expect(

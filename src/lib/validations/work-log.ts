@@ -3,13 +3,13 @@ import { z } from "zod";
 import { workLogAttachmentIdsSchema } from "@/lib/validations/work-log-attachments";
 
 const cuid = z.string().cuid();
+// Calendar transition records use CUIDs; shared Control Horario records use
+// unsigned bigint IDs serialized as decimal strings. Source is resolved server-side.
+const workLogIdentifier = z.union([cuid, z.string().regex(/^\d+$/)]);
 const optionalText = (max: number) => z.string().trim().max(max).optional();
 const requiredText = (max: number) => z.string().trim().min(1).max(max);
 
-export const startWorkLogInputSchema = z.union([
-  z.object({ activityId: cuid }),
-  z.object({ countryId: cuid, teamId: cuid.optional() }),
-]);
+export const startWorkLogInputSchema = z.object({ activityId: cuid });
 
 const workLogFields = {
   customerId: cuid.optional(),
@@ -21,12 +21,12 @@ const workLogFields = {
 };
 
 export const draftWorkLogInputSchema = z.object({
-  workLogId: cuid,
+  workLogId: workLogIdentifier,
   ...workLogFields,
 });
 
 export const completeWorkLogInputSchema = z.object({
-  workLogId: cuid,
+  workLogId: workLogIdentifier,
   customerId: cuid,
   customerLocationId: cuid.optional(),
   machineReference: requiredText(255),
@@ -43,9 +43,14 @@ export const completeWorkLogInputSchema = z.object({
   }
 });
 
-export const finishWorkLogInputSchema = z.object({ workLogId: cuid });
-export const resetWorkLogStartInputSchema = z.object({ workLogId: cuid });
-export const deleteWorkLogInputSchema = z.object({ workLogId: cuid });
+export const finishWorkLogInputSchema = z.object({ workLogId: workLogIdentifier });
+export const resetWorkLogStartInputSchema = z.object({ workLogId: workLogIdentifier });
+export const deleteWorkLogInputSchema = z.object({ workLogId: workLogIdentifier });
+export const unlinkWorkLogInputSchema = z.object({ workLogId: workLogIdentifier });
+export const cancelWorkLogInputSchema = z.object({
+  workLogId: workLogIdentifier,
+  reason: z.string().trim().min(2).max(1_000),
+});
 
 export const adminUpdateWorkLogInputSchema = draftWorkLogInputSchema;
 
@@ -55,4 +60,6 @@ export type CompleteWorkLogInput = z.infer<typeof completeWorkLogInputSchema>;
 export type FinishWorkLogInput = z.infer<typeof finishWorkLogInputSchema>;
 export type ResetWorkLogStartInput = z.infer<typeof resetWorkLogStartInputSchema>;
 export type DeleteWorkLogInput = z.infer<typeof deleteWorkLogInputSchema>;
+export type UnlinkWorkLogInput = z.infer<typeof unlinkWorkLogInputSchema>;
+export type CancelWorkLogInput = z.infer<typeof cancelWorkLogInputSchema>;
 export type AdminUpdateWorkLogInput = z.infer<typeof adminUpdateWorkLogInputSchema>;

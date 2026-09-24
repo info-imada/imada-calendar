@@ -10,12 +10,13 @@
 | Calendario | `/calendar` | `src/features/calendar/` | modelo compartido de actividades |
 | Equipo | `/team` | `src/features/team/` | acciones de autorización y usuarios |
 | Administración | `/settings` | `src/features/administration/` | territorios, clientes, roles y permisos |
+| Registro de tarea | `/work-logs` | `src/features/work-logs/` | read model y acciones `work-logs` |
 
 ## Autenticación
 
 ### Propósito
 
-Establecer sesión por Zoho o credenciales locales y dirigir al usuario según acceso y obligación de cambio de contraseña.
+Establecer sesión solo mediante credenciales locales y dirigir al usuario según acceso y obligación de cambio de contraseña.
 
 ### Archivos relacionados
 
@@ -24,7 +25,6 @@ Establecer sesión por Zoho o credenciales locales y dirigir al usuario según a
 - `src/app/(auth)/change-password/page.tsx`
 - `src/features/authentication/`
 - `src/lib/auth.ts`
-- `src/lib/auth-adapter.ts`
 - `src/lib/access-policy.ts`
 - `src/lib/login-attempts.ts`
 - `src/proxy.ts`
@@ -32,7 +32,6 @@ Establecer sesión por Zoho o credenciales locales y dirigir al usuario según a
 
 ### Funcionalidades
 
-- Zoho OAuth opcional según entorno.
 - Login local mediante POST nativo de NextAuth y CSRF.
 - Mostrar/ocultar contraseña y feedback de error.
 - Sesión limitada PENDING.
@@ -41,7 +40,7 @@ Establecer sesión por Zoho o credenciales locales y dirigir al usuario según a
 
 ### Consideraciones
 
-- No enlaces automáticamente una cuenta local con Zoho.
+- `UserCredential` es la única fuente de autenticación interactiva.
 - Mantén las guardas bidireccionales de páginas de estado.
 - `getCurrentUser()` exige ACTIVE y una asignación; no lo sustituyas por confiar solo en el token.
 
@@ -254,4 +253,6 @@ No son rutas independientes. Viven como pestañas de `ActivityDetailPanel`:
 
 ## Registro de tarea
 
-El módulo vive en `src/features/work-logs/`, `src/app/(app)/work-logs/`, `src/lib/work-logs/` y `src/app/actions/work-logs.ts`. Incluye registro de jornada, historial, detalle, adjuntos, exportación y catálogo de ubicaciones dentro de Administración. La integración con actividad usa enlaces explícitos y nunca cambia estados automáticamente.
+El formulario usa componentes ShadCN/Base UI y React Hook Form con Zod. La selección opcional de actividad usa Popover + Command y muestra exclusivamente las actividades disponibles del técnico, con búsqueda por actividad, cliente o país. Los estados de una actividad enlazada se actualizan automáticamente desde la jornada, salvo que exista un override manual persistente; el detalle permite abrir el registro y, a administración global, resincronizarlo de forma explícita.
+
+El módulo vive en `src/features/work-logs/`, `src/app/(app)/work-logs/`, `src/lib/work-logs/` y `src/app/actions/work-logs.ts`. Incluye registro de jornada, historial, detalle, adjuntos, exportación y catálogo de ubicaciones dentro de Administración. La integración con actividad mantiene enlaces explícitos y sincroniza los estados derivados de la jornada dentro de la misma transacción, salvo que un override manual persistente bloquee esa automatización.

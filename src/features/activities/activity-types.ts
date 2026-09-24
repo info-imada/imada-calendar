@@ -65,7 +65,14 @@ export type ActivityPresentation = {
       timezone: string;
     } | null;
   } | null;
-  workLog?: { id: string; status: "IN_PROGRESS" | "COMPLETION_PENDING" | "COMPLETED" } | null;
+  workLog?: {
+    id: string;
+    status: "IN_PROGRESS" | "COMPLETION_PENDING" | "COMPLETED" | "CANCELLED";
+    sync: {
+      gateActive: boolean;
+      isOutOfSync: boolean;
+    };
+  } | null;
   comments: readonly ActivityCommentPresentation[];
   audit: readonly ActivityAuditPresentation[];
   createdAt: string;
@@ -76,6 +83,7 @@ export type ActivityPresentation = {
     canUpdate: boolean;
     canCreateWorkLog?: boolean;
     canOpenWorkLog?: boolean;
+    canResynchronizeWorkLog?: boolean;
   };
 };
 

@@ -3,6 +3,7 @@ import "server-only";
 import { AccessStatus, Prisma, ScopeType } from "@prisma/client";
 
 import type { ActivityWorkspaceModel } from "@/features/activities/activity-types";
+import { getActivityStatusSyncDecision } from "@/lib/activities/work-log-status-sync";
 import { getEffectivePermissions, type PermissionResource } from "@/lib/permissions";
 import { getPrisma } from "@/lib/prisma";
 
@@ -172,8 +173,27 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
         canUpdate: activityPermissions[index].can("activity:update"),
         canCreateWorkLog: activityPermissions[index].can("worklog:create") && !activity.workLog,
         canOpenWorkLog: Boolean(activity.workLog) && (activity.workLog?.userId === userId || activityPermissions[index].can("worklog:read")),
+        canResynchronizeWorkLog: Boolean(activity.workLog)
+          && Boolean(activity.workLogStatusOverrideAt)
+          && activityPermissions[index].roles.includes("ADMIN")
+          && activityPermissions[index].can("worklog:admin-update"),
       },
-      workLog: activity.workLog ? { id: activity.workLog.id, status: activity.workLog.status } : null,
+      workLog: activity.workLog ? {
+        id: activity.workLog.id,
+        status: activity.workLog.status,
+        sync: {
+          gateActive: Boolean(activity.workLogStatusOverrideAt),
+          isOutOfSync: (() => {
+            if (!activity.workLogStatusOverrideAt) return false;
+            const decision = getActivityStatusSyncDecision({
+              activityStatusCode: activity.status.code,
+              workLogStatus: activity.workLog.status,
+              hasPersistentOverride: false,
+            });
+            return decision.kind === "UPDATE";
+          })(),
+        },
+      } : null,
     })),
   };
 }

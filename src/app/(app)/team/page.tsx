@@ -142,7 +142,6 @@ export default async function TeamPage() {
           email: true,
           accessStatus: true,
           credential: { select: { userId: true } },
-          accounts: { select: { provider: true } },
           assignedActivities: {
             where: { startsAt: { gte: new Date() } },
             select: { id: true },
@@ -286,7 +285,6 @@ export default async function TeamPage() {
       email: user.email ?? "Sin correo",
       accessStatus: user.accessStatus,
       hasLocalCredential: Boolean(user.credential),
-      hasZohoAccount: user.accounts.some((account) => account.provider === "zoho"),
       activities: user.assignedActivities.length,
       nextAbsence: user.availability[0]
         ? user.availability[0].startsAt.toLocaleDateString("es-PA", {

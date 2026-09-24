@@ -6,7 +6,6 @@ describe("proxy matcher", () => {
   const matcher = new RegExp(`^${config.matcher[0]}$`);
 
   it("does not intercept public static assets used by the login screen", () => {
-    expect(matcher.test("/zoho-svgrepo-com.svg")).toBe(false);
     expect(matcher.test("/brand/logo.png")).toBe(false);
     expect(matcher.test("/fonts/inter.woff2")).toBe(false);
   });

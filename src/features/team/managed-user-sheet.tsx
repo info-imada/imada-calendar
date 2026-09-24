@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition, type FormEvent } from "react";
-import { CopyIcon, KeyRoundIcon, ShieldCheckIcon } from "lucide-react";
+import { CopyIcon, KeyRoundIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -28,7 +28,6 @@ import {
 } from "@/components/ui/select";
 
 type ScopeType = "GLOBAL" | "COUNTRY" | "TEAM";
-type AuthMethod = "ZOHO" | "LOCAL";
 
 export type ManagedUserFormModel = {
   actorPriority: number;
@@ -45,7 +44,6 @@ export type EditableManagedUser = {
   id: string;
   name: string;
   email: string;
-  hasZohoAccount: boolean;
   assignments?: {
     id: string;
     roleId: string;
@@ -109,7 +107,6 @@ export function ManagedUserSheet({
   );
   const [name, setName] = useState(member?.name ?? "");
   const [email, setEmail] = useState(member?.email ?? "");
-  const [authMethod, setAuthMethod] = useState<AuthMethod>("ZOHO");
   const [accessStatus, setAccessStatus] = useState<"PENDING" | "ACTIVE">(
     "ACTIVE",
   );
@@ -177,7 +174,7 @@ export function ManagedUserSheet({
       return;
     }
     setError(null);
-    setStep((current) => Math.min(current + 1, 4));
+    setStep((current) => Math.min(current + 1, 3));
   }
 
   function scopeInput() {
@@ -191,7 +188,6 @@ export function ManagedUserSheet({
     startTransition(async () => {
       const result = await createManagedUser({
         accessStatus,
-        authMethod,
         email,
         name,
         roleId,
@@ -247,7 +243,7 @@ export function ManagedUserSheet({
     event.preventDefault();
     // Keep keyboard/native submits from persisting a partially completed
     // wizard. Creation is only valid from the explicit final CTA.
-    if (!isEditing && step < 4) {
+    if (!isEditing && step < 3) {
       goToNextStep();
       return;
     }
@@ -330,9 +326,9 @@ export function ManagedUserSheet({
           >
             {!isEditing ? (
               <div className="space-y-2">
-                <p className="text-sm font-medium">Paso {step} de 4</p>
-                <div aria-hidden="true" className="grid grid-cols-4 gap-1">
-                  {[1, 2, 3, 4].map((item) => (
+                <p className="text-sm font-medium">Paso {step} de 3</p>
+                <div aria-hidden="true" className="grid grid-cols-3 gap-1">
+                  {[1, 2, 3].map((item) => (
                     <span
                       className={
                         item <= step
@@ -378,7 +374,6 @@ export function ManagedUserSheet({
                     }
                     aria-invalid={Boolean(fieldErrors.email)}
                     autoComplete="email"
-                    disabled={Boolean(member?.hasZohoAccount)}
                     id="managed-user-email"
                     onChange={(event) => {
                       setEmail(event.target.value);
@@ -390,65 +385,11 @@ export function ManagedUserSheet({
                     value={email}
                   />
                   <FieldError error={fieldErrors.email} />
-                  {member?.hasZohoAccount ? (
-                    <p className="text-xs leading-5 text-muted-foreground">
-                      El correo está vinculado a Zoho y debe mantenerse
-                      sincronizado con el proveedor.
-                    </p>
-                  ) : null}
                 </div>
               </FormSection>
             ) : null}
 
-            {!isEditing && step === 2 ? (
-              <>
-                <FormSection
-                  density="compact"
-                  description="Zoho vincula la cuenta corporativa; local genera una contraseña temporal."
-                  title="Método de acceso"
-                >
-                  <div className="space-y-2">
-                    <Label>Método de acceso</Label>
-                    <Select
-                      onValueChange={(value) =>
-                        setAuthMethod((value ?? "ZOHO") as AuthMethod)
-                      }
-                      value={authMethod}
-                    >
-                      <SelectTrigger
-                        aria-label="Método de acceso"
-                        className="w-full"
-                      >
-                        <SelectValue>
-                          {authMethod === "ZOHO"
-                            ? "Cuenta Zoho"
-                            : "Cuenta local"}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="ZOHO">Cuenta Zoho</SelectItem>
-                        <SelectItem value="LOCAL">Cuenta local</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <Alert>
-                    <ShieldCheckIcon />
-                    <AlertTitle>
-                      {authMethod === "ZOHO"
-                        ? "Acceso corporativo"
-                        : "Credenciales por correo"}
-                    </AlertTitle>
-                    <AlertDescription>
-                      {authMethod === "ZOHO"
-                        ? "El usuario recibirá la bienvenida y entrará con el mismo correo desde Zoho."
-                        : "El usuario recibirá una contraseña temporal y también podrás copiarla una sola vez."}
-                    </AlertDescription>
-                  </Alert>
-                </FormSection>
-              </>
-            ) : null}
-
-            {isEditing || step === 3 ? (
+            {isEditing || step === 2 ? (
               <FormSection
                 density="compact"
                 description="El rol y el territorio se validan contra tu prioridad administrativa."
@@ -582,7 +523,7 @@ export function ManagedUserSheet({
               </FormSection>
             ) : null}
 
-            {!isEditing && step === 4 ? (
+            {!isEditing && step === 3 ? (
               <>
                 <FormSection
                   density="compact"
@@ -625,9 +566,7 @@ export function ManagedUserSheet({
                     </div>
                     <div>
                       <dt className="text-muted-foreground">Acceso</dt>
-                      <dd className="font-medium">
-                        {authMethod === "ZOHO" ? "Cuenta Zoho" : "Cuenta local"}
-                      </dd>
+                      <dd className="font-medium">Cuenta local</dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground">Rol</dt>
@@ -659,7 +598,7 @@ export function ManagedUserSheet({
               >
                 {!isEditing && step > 1 ? "Atrás" : "Cancelar"}
               </Button>
-              {!isEditing && step < 4 ? (
+              {!isEditing && step < 3 ? (
                 <Button onClick={goToNextStep} type="button">
                   Siguiente
                 </Button>

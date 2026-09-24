@@ -7,12 +7,17 @@ import type {
   WorkLogFilters,
   WorkLogHistoryModel,
   WorkLogPresentation,
-  WorkLogScope,
   WorkLogWorkspaceModel,
 } from "@/features/work-logs/work-log-types";
 import { canDeleteWorkLog, canReadWorkLog } from "@/lib/work-logs/policy";
 import { getEffectivePermissions } from "@/lib/permissions";
 import { getPrisma } from "@/lib/prisma";
+import {
+  CONTROL_HORARIO_SOURCE,
+  readLegacyActiveWorkLog,
+  readLegacyHistory,
+  type LegacyWorkLog,
+} from "@/lib/legacy-control-horario/reader";
 
 type ScopeAssignment = {
   scopeType: ScopeType | "GLOBAL" | "COUNTRY" | "TEAM";
@@ -63,9 +68,10 @@ type WorkLogReadRecord = {
   startedAt: Date;
   endedAt: Date | null;
   durationMinutes: number | null;
-  status: "IN_PROGRESS" | "COMPLETION_PENDING" | "COMPLETED";
+  status: "IN_PROGRESS" | "COMPLETION_PENDING" | "COMPLETED" | "CANCELLED";
   startResetUsedAt: Date | null;
   completedAt: Date | null;
+  cancelledAt: Date | null;
   draftNotifiedAt: Date | null;
   machineReference: string | null;
   location: string | null;
@@ -94,6 +100,8 @@ type WorkLogCapabilitySet = {
   canComplete: boolean;
   canAdminUpdate: boolean;
   canDelete: boolean;
+  canCancel: boolean;
+  canUnlink: boolean;
 };
 
 export function serializeWorkLog(
@@ -102,6 +110,8 @@ export function serializeWorkLog(
 ): WorkLogPresentation {
   return {
     id: workLog.id,
+    historyId: `calendar:${workLog.id}`,
+    source: "CALENDAR",
     userId: workLog.userId,
     technician: workLog.user,
     activityId: workLog.activityId,
@@ -118,6 +128,7 @@ export function serializeWorkLog(
     status: workLog.status,
     startResetUsedAt: workLog.startResetUsedAt?.toISOString() ?? null,
     completedAt: workLog.completedAt?.toISOString() ?? null,
+    cancelledAt: workLog.cancelledAt?.toISOString() ?? null,
     draftNotifiedAt: workLog.draftNotifiedAt?.toISOString() ?? null,
     machineReference: workLog.machineReference,
     location: workLog.location,
@@ -126,6 +137,96 @@ export function serializeWorkLog(
     createdAt: workLog.createdAt.toISOString(),
     updatedAt: workLog.updatedAt.toISOString(),
     capabilities,
+  };
+}
+
+function serializeLegacyWorkLog(workLog: LegacyWorkLog): WorkLogPresentation {
+  return {
+    id: workLog.id,
+    historyId: `${CONTROL_HORARIO_SOURCE}:${workLog.id}`,
+    source: "CONTROL_HORARIO",
+    userId: `legacy:${workLog.legacyUserId}`,
+    technician: { id: `legacy:${workLog.legacyUserId}`, ...workLog.technician },
+    activityId: null,
+    activity: null,
+    country: { id: "legacy", code: "LEGACY", name: "Sin alcance asignado" },
+    team: null,
+    customer: workLog.customer ? { ...workLog.customer, code: null, isActive: true } : null,
+    customerLocation: workLog.customerLocation ? { ...workLog.customerLocation, isActive: true } : null,
+    workDate: workLog.workDate,
+    timezone: workLog.timezone,
+    startedAt: workLog.startedAt,
+    endedAt: workLog.endedAt,
+    durationMinutes: workLog.durationMinutes,
+    status: workLog.status,
+    startResetUsedAt: null,
+    completedAt: workLog.completedAt,
+    cancelledAt: null,
+    draftNotifiedAt: null,
+    machineReference: workLog.machineReference,
+    location: workLog.location,
+    description: workLog.description,
+    attachments: workLog.attachments.map((attachment) => ({
+      id: attachment.id,
+      uploadUuid: `legacy:${attachment.id}`,
+      originalName: attachment.originalName,
+      mimeType: attachment.mimeType,
+      sizeBytes: attachment.sizeBytes,
+      referenceUrl: attachment.referenceUrl,
+    })),
+    createdAt: workLog.createdAt,
+    updatedAt: workLog.updatedAt,
+    capabilities: {
+      canUpdate: false,
+      canFinish: false,
+      canComplete: false,
+      canAdminUpdate: false,
+      canDelete: false,
+      canCancel: false,
+      canUnlink: false,
+    },
+  };
+}
+
+async function serializeLinkedSharedActiveWorkLog(
+  userId: string,
+  workLog: LegacyWorkLog,
+  link: {
+    activityId: string;
+    activity: {
+      id: string;
+      title: string;
+      country: { id: string; code: string; name: string };
+      team: { id: string; name: string } | null;
+      customer: { id: string; name: string; code: string | null; isActive: boolean } | null;
+    };
+  },
+): Promise<WorkLogPresentation> {
+  const permissions = await getEffectivePermissions(userId, {
+    countryId: link.activity.country.id,
+    teamId: link.activity.team?.id,
+  });
+  const status = workLog.status;
+  const isInProgress = status === "IN_PROGRESS";
+  const isCompletionPending = status === "COMPLETION_PENDING";
+  return {
+    ...serializeLegacyWorkLog(workLog),
+    activityId: link.activityId,
+    activity: { id: link.activity.id, title: link.activity.title },
+    country: link.activity.country,
+    team: link.activity.team,
+    customer: link.activity.customer,
+    capabilities: {
+      canUpdate: permissions.can("worklog:update") && (isInProgress || isCompletionPending),
+      canFinish: permissions.can("worklog:finish") && isInProgress,
+      canComplete: permissions.can("worklog:complete") && isCompletionPending,
+      canAdminUpdate: false,
+      canDelete: false,
+      // The Laravel work_logs cancellation contract has not been confirmed;
+      // do not expose a Calendar-only cancellation for a shared row.
+      canCancel: false,
+      canUnlink: false,
+    },
   };
 }
 
@@ -170,8 +271,10 @@ async function getWorkLogCapabilities(userId: string, workLog: WorkLogReadRecord
     canUpdate: isOwner && permissions.can("worklog:update") && workLog.status !== "COMPLETED",
     canFinish: isOwner && permissions.can("worklog:finish") && workLog.status === "IN_PROGRESS",
     canComplete: isOwner && permissions.can("worklog:complete") && workLog.status === "COMPLETION_PENDING",
-    canAdminUpdate: permissions.can("worklog:admin-update") && workLog.status === "IN_PROGRESS" && Boolean(workLog.draftNotifiedAt),
-    canDelete: canDeleteWorkLog({ hasDeletePermission: permissions.can("worklog:delete"), isGlobalAdministrator }),
+  canAdminUpdate: permissions.can("worklog:admin-update") && workLog.status === "IN_PROGRESS" && Boolean(workLog.draftNotifiedAt),
+  canDelete: canDeleteWorkLog({ hasDeletePermission: permissions.can("worklog:delete"), isGlobalAdministrator }),
+  canCancel: isOwner && permissions.can("worklog:update") && ["IN_PROGRESS", "COMPLETION_PENDING"].includes(workLog.status),
+  canUnlink: isOwner && permissions.can("worklog:update") && Boolean(workLog.activityId) && ["IN_PROGRESS", "COMPLETION_PENDING"].includes(workLog.status),
   };
 }
 
@@ -179,55 +282,21 @@ async function serializeWorkLogRecord(userId: string, workLog: WorkLogWithRelati
   return serializeWorkLog(workLog, await getWorkLogCapabilities(userId, workLog));
 }
 
-function uniqueScopes(scopes: WorkLogScope[]) {
-  const seen = new Set<string>();
-  return scopes.filter((scope) => {
-    const key = `${scope.country.id}:${scope.team?.id ?? "country"}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-export async function getWorkLogWorkspaceModel(userId: string): Promise<WorkLogWorkspaceModel> {
+export async function getWorkLogWorkspaceModel(
+  userId: string,
+  options: { initialActivityId?: string } = {},
+): Promise<WorkLogWorkspaceModel> {
   const prisma = getPrisma();
-  const [user, assignments, countries, activeWorkLog] = await Promise.all([
+  const [user, activeWorkLog, legacyIdentity] = await Promise.all([
     prisma.user.findUnique({ select: { id: true, name: true, email: true, timezone: true }, where: { id: userId } }),
-    getUserAssignments(userId),
-    prisma.country.findMany({
-      select: { id: true, code: true, name: true, teams: { select: { id: true, name: true }, orderBy: { name: "asc" } } },
-      orderBy: { name: "asc" },
-    }),
     prisma.workLog.findFirst({ where: { userId, activeKey: { not: null } }, include: workLogInclude, orderBy: { startedAt: "desc" } }),
+    prisma.legacyIdentity.findUnique({ where: { userId }, select: { legacyUserId: true } }),
   ]);
   if (!user) throw new Error("NOT_FOUND");
 
   const globalPermissions = await getEffectivePermissions(userId);
-  const hasGlobalScope = assignments.some((assignment) => assignment.scopeType === "GLOBAL");
-  const candidates: Array<{ country: { id: string; code: string; name: string }; team: { id: string; name: string } | null; scopeType: "GLOBAL" | "COUNTRY" | "TEAM" }> = [];
-  for (const country of countries) {
-    if (hasGlobalScope) {
-      candidates.push({ country, team: null, scopeType: "GLOBAL" });
-      country.teams.forEach((team) => candidates.push({ country, team, scopeType: "GLOBAL" }));
-      continue;
-    }
-    if (assignments.some((assignment) => assignment.scopeType === "COUNTRY" && assignment.countryId === country.id)) {
-      candidates.push({ country, team: null, scopeType: "COUNTRY" });
-      country.teams.forEach((team) => candidates.push({ country, team, scopeType: "COUNTRY" }));
-    }
-    country.teams.forEach((team) => {
-      if (assignments.some((assignment) => assignment.scopeType === "TEAM" && assignment.teamId === team.id)) {
-        candidates.push({ country, team, scopeType: "TEAM" });
-      }
-    });
-  }
-  const scopes = uniqueScopes((await Promise.all(candidates.map(async (candidate) => {
-    const permissions = candidate.scopeType === "GLOBAL"
-      ? globalPermissions
-      : await getEffectivePermissions(userId, { countryId: candidate.country.id, teamId: candidate.team?.id });
-    return permissions.can("worklog:create") ? { ...candidate, canStart: true } : null;
-  }))).filter((scope): scope is WorkLogScope => Boolean(scope)));
 
+  const now = new Date();
   const [customers, activities] = await Promise.all([
     prisma.customer.findMany({
       where: { isActive: true },
@@ -243,14 +312,10 @@ export async function getWorkLogWorkspaceModel(userId: string): Promise<WorkLogW
     prisma.activity.findMany({
       where: {
         workLog: null,
-        OR: hasGlobalScope
-          ? undefined
-          : [
-              { countryId: { in: assignments.flatMap((assignment) => assignment.countryId ? [assignment.countryId] : []) } },
-              { teamId: { in: assignments.flatMap((assignment) => assignment.teamId ? [assignment.teamId] : []) } },
-              { assignedToId: userId },
-              { createdById: userId },
-            ],
+        controlHorarioWorkLogLink: null,
+        assignedToId: userId,
+        endsAt: { gte: now },
+        status: { code: { notIn: ["COMPLETED", "CANCELLED", "BLOCKED"] } },
       },
       select: {
         id: true,
@@ -261,8 +326,11 @@ export async function getWorkLogWorkspaceModel(userId: string): Promise<WorkLogW
         team: { select: { id: true, name: true } },
         customer: { select: { id: true, name: true, code: true, isActive: true } },
         assignedTo: { select: { id: true, name: true, email: true } },
+        status: { select: { code: true, name: true, color: true } },
+        priority: { select: { code: true, name: true, color: true, level: true } },
+        partNumber: true,
       },
-      orderBy: [{ startsAt: "desc" }, { createdAt: "desc" }],
+      orderBy: { startsAt: "asc" },
       take: 250,
     }),
   ]);
@@ -276,17 +344,85 @@ export async function getWorkLogWorkspaceModel(userId: string): Promise<WorkLogW
       endsAt: activity.endsAt.toISOString(),
     } satisfies WorkLogActivityOption;
   }))).filter((activity): activity is WorkLogActivityOption => Boolean(activity));
-  const activePresentation = activeWorkLog ? await serializeWorkLogRecord(userId, activeWorkLog) : null;
+
+  if (options.initialActivityId && !permittedActivities.some((activity) => activity.id === options.initialActivityId)) {
+    const initialActivity = await prisma.activity.findUnique({
+      where: { id: options.initialActivityId },
+      select: {
+        id: true,
+        title: true,
+        startsAt: true,
+        endsAt: true,
+        partNumber: true,
+        country: { select: { id: true, code: true, name: true } },
+        team: { select: { id: true, name: true } },
+        customer: { select: { id: true, name: true, code: true, isActive: true } },
+        assignedTo: { select: { id: true, name: true, email: true } },
+        status: { select: { code: true, name: true, color: true } },
+        priority: { select: { code: true, name: true, color: true, level: true } },
+        workLog: { select: { id: true } },
+        controlHorarioWorkLogLink: { select: { id: true } },
+      },
+    });
+    if (
+      initialActivity &&
+      !initialActivity.workLog &&
+      !initialActivity.controlHorarioWorkLogLink &&
+      !["COMPLETED", "CANCELLED", "BLOCKED"].includes(initialActivity.status.code)
+    ) {
+      const permissions = await getEffectivePermissions(userId, {
+        countryId: initialActivity.country.id,
+        teamId: initialActivity.team?.id,
+      });
+      if (permissions.can("worklog:create")) {
+        permittedActivities.push({
+          ...initialActivity,
+          startsAt: initialActivity.startsAt.toISOString(),
+          endsAt: initialActivity.endsAt.toISOString(),
+        });
+      }
+    }
+  }
+  permittedActivities.sort(
+    (left, right) =>
+      Math.abs(new Date(left.startsAt).getTime() - now.getTime()) -
+      Math.abs(new Date(right.startsAt).getTime() - now.getTime()),
+  );
+  let activePresentation = activeWorkLog ? await serializeWorkLogRecord(userId, activeWorkLog) : null;
+  if (!activePresentation && legacyIdentity?.legacyUserId && /^\d+$/.test(legacyIdentity.legacyUserId)) {
+    const legacyActive = await readLegacyActiveWorkLog(legacyIdentity.legacyUserId).catch((error: unknown) => {
+      if (error instanceof Error && error.message === "LEGACY_DATABASE_URL_REQUIRED") return null;
+      throw error;
+    });
+    if (legacyActive) {
+      const link = await prisma.controlHorarioWorkLogLink.findUnique({
+        where: { workLogId: BigInt(legacyActive.id) },
+        select: {
+          activityId: true,
+          activity: {
+            select: {
+              id: true,
+              title: true,
+              country: { select: { id: true, code: true, name: true } },
+              team: { select: { id: true, name: true } },
+              customer: { select: { id: true, name: true, code: true, isActive: true } },
+            },
+          },
+        },
+      });
+      if (link) activePresentation = await serializeLinkedSharedActiveWorkLog(userId, legacyActive, link);
+    }
+  }
 
   return {
+    serverNow: now.toISOString(),
     currentUser: user,
     activeWorkLog: activePresentation,
-    scopes,
     customers,
     activities: permittedActivities,
     capabilities: {
       canRead: globalPermissions.can("worklog:read"),
-      canCreate: scopes.length > 0,
+      canCreate: permittedActivities.length > 0,
       canUpdate: globalPermissions.can("worklog:update"),
       canFinish: globalPermissions.can("worklog:finish"),
       canComplete: globalPermissions.can("worklog:complete"),
@@ -299,12 +435,13 @@ export async function getWorkLogWorkspaceModel(userId: string): Promise<WorkLogW
 export async function getWorkLogHistoryModel(
   userId: string,
   filters: WorkLogFilters = {},
-  options: { page?: number; pageSize?: number } = {},
+  options: { page?: number; pageSize?: number; highlightedWorkLogId?: string } = {},
 ): Promise<WorkLogHistoryModel> {
   const prisma = getPrisma();
-  const [assignments, globalPermissions] = await Promise.all([
+  const [assignments, globalPermissions, legacyIdentity] = await Promise.all([
     getUserAssignments(userId),
     getEffectivePermissions(userId),
+    prisma.legacyIdentity.findUnique({ where: { userId }, select: { legacyUserId: true } }),
   ]);
   const isAdministrator = globalPermissions.roles.includes("ADMIN");
   const baseScope = isAdministrator ? buildWorkLogScopeWhere(userId, assignments) : { OR: [{ userId }] };
@@ -314,17 +451,45 @@ export async function getWorkLogHistoryModel(
   }, baseScope);
   const page = Math.max(1, options.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 50));
-  const [records, total] = await Promise.all([
-    prisma.workLog.findMany({
+  const windowSize = Math.min(page * pageSize, 1_000);
+  const includeCalendar = true;
+  const includeLegacy = !filters.customerId
+    && filters.status !== "CANCELLED"
+    && (isAdministrator || Boolean(legacyIdentity));
+  const [records, total, highlightedRecord, legacyResult] = await Promise.all([
+    includeCalendar ? prisma.workLog.findMany({
       where,
       include: workLogInclude,
       orderBy: [{ workDate: "desc" }, { startedAt: "desc" }],
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-    }),
-    prisma.workLog.count({ where }),
+      take: windowSize,
+    }) : Promise.resolve([]),
+    includeCalendar ? prisma.workLog.count({ where }) : Promise.resolve(0),
+    includeCalendar && options.highlightedWorkLogId
+      ? prisma.workLog.findFirst({
+          where: { AND: [baseScope, { id: options.highlightedWorkLogId }] },
+          include: workLogInclude,
+        })
+      : Promise.resolve(null),
+    includeLegacy
+      ? readLegacyHistory({
+          legacyUserId: isAdministrator ? undefined : legacyIdentity?.legacyUserId,
+          dateFrom: filters.dateFrom?.toISOString().slice(0, 10),
+          dateTo: filters.dateTo?.toISOString().slice(0, 10),
+          reference: filters.reference,
+          status: filters.status === "CANCELLED" ? undefined : filters.status,
+          take: windowSize,
+        }).catch((error: unknown) => {
+          if (error instanceof Error && error.message === "LEGACY_DATABASE_URL_REQUIRED") {
+            return { items: [], total: 0 };
+          }
+          throw error;
+        })
+      : Promise.resolve({ items: [], total: 0 }),
   ]);
-  const visibleRecords = (await Promise.all(records.map(async (record) => {
+  const distinctRecords = highlightedRecord && !records.some((record) => record.id === highlightedRecord.id)
+    ? [highlightedRecord, ...records]
+    : records;
+  const visibleRecords = (await Promise.all(distinctRecords.map(async (record) => {
     const resourcePermissions = await getEffectivePermissions(userId, { countryId: record.country.id, teamId: record.team?.id });
     const canRead = canReadWorkLog({
       actorUserId: userId,
@@ -335,11 +500,20 @@ export async function getWorkLogHistoryModel(
     return canRead ? record : null;
   }))).filter((record): record is WorkLogWithRelations => Boolean(record));
 
+  const calendarItems = await Promise.all(visibleRecords.map((record) => serializeWorkLogRecord(userId, record)));
+  const legacyItems = legacyResult.items.map(serializeLegacyWorkLog);
+  const merged = [...calendarItems, ...legacyItems]
+    .sort((left, right) => new Date(right.startedAt).getTime() - new Date(left.startedAt).getTime());
+  const items = merged.slice((page - 1) * pageSize, page * pageSize);
+
   return {
-    items: await Promise.all(visibleRecords.map((record) => serializeWorkLogRecord(userId, record))),
+    items,
+    highlightedWorkLogId: visibleRecords.some((record) => record.id === options.highlightedWorkLogId)
+      ? options.highlightedWorkLogId ?? null
+      : null,
     page,
     pageSize,
-    total,
-    hasNextPage: page * pageSize < total,
+    total: total + legacyResult.total,
+    hasNextPage: page * pageSize < total + legacyResult.total,
   };
 }

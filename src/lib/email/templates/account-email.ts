@@ -1,5 +1,6 @@
 import { buildBaseEmail, type EmailContent } from "@/lib/email/templates/base-email";
 import type { AccountNotificationPayload } from "@/lib/notifications/types";
+import { IMADA_BRAND } from "@/lib/brand/imada";
 
 export function buildAccountEmail(
   payload: AccountNotificationPayload,
@@ -21,7 +22,7 @@ export function buildAccountEmail(
     details: [
       { label: "Correo", value: payload.user.email },
       { label: "Contraseña temporal", value: payload.temporaryPassword },
-      { label: "Método de acceso", value: payload.authMethod === "ZOHO" ? "Continuar con Zoho" : payload.authMethod === "LOCAL" ? "Cuenta local" : null },
+      { label: "Método de acceso", value: "Cuenta local" },
       { label: "Rol", value: payload.roleName },
       { label: "Alcance", value: payload.scopeLabel },
       { label: "Estado", value: payload.accessStatus },
@@ -32,6 +33,7 @@ export function buildAccountEmail(
     note: payload.temporaryPassword
       ? "Por seguridad, cambia esta contraseña al iniciar sesión por primera vez."
       : undefined,
+    logoUrl: IMADA_BRAND.absoluteLogoUrl(appUrl),
   });
   return { subject: title, ...base };
 }

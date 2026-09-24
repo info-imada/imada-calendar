@@ -102,6 +102,17 @@ export async function headR2Object(objectKey: string) {
   return getR2Client(config).send(new HeadObjectCommand({ Bucket: config.bucket, Key: objectKey }));
 }
 
+export async function getR2ObjectBytes(objectKey: string, maximumBytes = 3 * 1024 * 1024) {
+  const config = getR2Config();
+  const response = await getR2Client(config).send(new GetObjectCommand({ Bucket: config.bucket, Key: objectKey }));
+  if (!response.Body || (response.ContentLength ?? 0) > maximumBytes) throw new Error("R2_OBJECT_TOO_LARGE_OR_UNAVAILABLE");
+  const body = response.Body as { transformToByteArray?: () => Promise<Uint8Array> };
+  if (!body.transformToByteArray) throw new Error("R2_OBJECT_BODY_UNSUPPORTED");
+  const bytes = await body.transformToByteArray();
+  if (bytes.byteLength > maximumBytes) throw new Error("R2_OBJECT_TOO_LARGE_OR_UNAVAILABLE");
+  return bytes;
+}
+
 export async function deleteR2Objects(objectKeys: string[]) {
   if (!objectKeys.length) return;
   const config = getR2Config();

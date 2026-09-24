@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth";
+import { selectControlHorario } from "@/lib/control-horario/connection";
+import { resolveControlHorarioIdentity } from "@/lib/control-horario/identity-resolver";
+import { findControlHorarioWorkLogAttachment } from "@/lib/control-horario/work-log-writer";
 import { getEffectivePermissions } from "@/lib/permissions";
 import { getPrisma } from "@/lib/prisma";
 import { getWorkLogAttachmentDownloadUrl, headR2Object } from "@/lib/storage/r2";
@@ -11,6 +14,41 @@ export async function GET(_request: Request, context: RouteContext) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ errorCode: "UNAUTHORIZED" }, { status: 401 });
   const { workLogId, attachmentId } = await context.params;
+  const source = new URL(_request.url).searchParams.get("source") ?? "CALENDAR";
+  if (source !== "CALENDAR" && source !== "CONTROL_HORARIO") {
+    return NextResponse.json({ errorCode: "VALIDATION" }, { status: 400 });
+  }
+  if (source === "CONTROL_HORARIO") {
+    if (!/^\d+$/.test(workLogId) || !/^\d+$/.test(attachmentId)) {
+      return NextResponse.json({ errorCode: "VALIDATION" }, { status: 400 });
+    }
+    const link = await getPrisma().controlHorarioWorkLogLink.findUnique({
+      where: { workLogId: BigInt(workLogId) },
+      select: { activity: { select: { countryId: true, teamId: true } } },
+    });
+    if (!link) return NextResponse.json({ errorCode: "NOT_FOUND" }, { status: 404 });
+    const identity = await resolveControlHorarioIdentity(user.id);
+    const rows = await selectControlHorario<{ userId: string | number | bigint }>(
+      "SELECT user_id AS userId FROM work_logs WHERE id = ? LIMIT 1",
+      [workLogId],
+    );
+    if (!rows[0]) return NextResponse.json({ errorCode: "NOT_FOUND" }, { status: 404 });
+    const permissions = await getEffectivePermissions(user.id, { countryId: link.activity.countryId, teamId: link.activity.teamId });
+    if (BigInt(rows[0].userId) !== identity.legacyUserId && !permissions.can("worklog:read")) {
+      return NextResponse.json({ errorCode: "FORBIDDEN" }, { status: 403 });
+    }
+    const attachment = await findControlHorarioWorkLogAttachment({ query: selectControlHorario }, {
+      workLogId: BigInt(workLogId), attachmentId: BigInt(attachmentId),
+    });
+    if (!attachment) return NextResponse.json({ errorCode: "NOT_FOUND" }, { status: 404 });
+    try {
+      const metadata = await headR2Object(attachment.objectKey);
+      const url = await getWorkLogAttachmentDownloadUrl(attachment.objectKey);
+      return NextResponse.redirect(url, { headers: { "Content-Type": attachment.mimeType, "Content-Length": String(metadata.ContentLength ?? 0), "Cache-Control": "private, max-age=60" } });
+    } catch {
+      return NextResponse.json({ errorCode: "ATTACHMENT_UNAVAILABLE", name: attachment.originalName }, { status: 404 });
+    }
+  }
   const attachment = await getPrisma().workLogAttachment.findFirst({
     where: { id: attachmentId, workLogId },
     select: { objectKey: true, mimeType: true, originalName: true, workLog: { select: { userId: true, countryId: true, teamId: true } } },

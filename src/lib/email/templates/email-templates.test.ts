@@ -23,14 +23,18 @@ describe("email templates", () => {
     expect(content.html).toContain("min-height:44px");
     expect(content.html).toContain("Revisión &lt;urgente&gt;");
     expect(content.text).toContain("https://calendar.example.com/dashboard?activity=act-1");
+    expect(content.html).toContain('src="https://calendar.example.com/imada-logo.jpg"');
+    expect(content.html).toContain('alt="IMADA"');
+    expect(content.html).toContain("© 2026 IMADA. Todos los derechos reservados.");
+    expect(content.html).not.toContain("© 2026 Combilift. Todos los derechos reservados.");
+    expect(content.html).not.toContain("res.cloudinary.com");
   });
 
-  it("renders local credentials only when explicitly provided", () => {
-    const content = buildAccountEmail({ kind: "USER_WELCOME", user: { id: "u1", email: "ana@example.com", name: "Ana" }, authMethod: "LOCAL", temporaryPassword: "Combi-temporal9!" }, "https://calendar.example.com");
+  it("renders local credentials when a temporary password is provided", () => {
+    const content = buildAccountEmail({ kind: "USER_WELCOME", user: { id: "u1", email: "ana@example.com", name: "Ana" }, temporaryPassword: "Combi-temporal9!" }, "https://calendar.example.com");
     expect(content.text).toContain("Combi-temporal9!");
-
-    const zoho = buildAccountEmail({ kind: "USER_WELCOME", user: { id: "u2", email: "zoho@example.com", name: "Zoho" }, authMethod: "ZOHO" }, "https://calendar.example.com");
-    expect(zoho.text).not.toContain("Contraseña temporal");
-    expect(zoho.text).toContain("Continuar con Zoho");
+    expect(content.text).toContain("Cuenta local");
+    expect(content.html).toContain('src="https://calendar.example.com/imada-logo.jpg"');
+    expect(content.html).toContain('alt="IMADA"');
   });
 });

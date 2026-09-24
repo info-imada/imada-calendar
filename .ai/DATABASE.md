@@ -10,6 +10,8 @@ Las URLs no viven en `schema.prisma`. `prisma.config.ts` selecciona:
 2. `DATABASE_URL` como fallback;
 3. una URL placeholder solo para permitir cargar configuración sin revelar credenciales.
 
+`SHADOW_DATABASE_URL` es opcional y solo se usa para generar migraciones mediante `prisma migrate dev --create-only`. Debe señalar una base vacía y desechable del mismo motor; Prisma la reinicia durante la comparación. Nunca puede apuntar a la base compartida ni a tablas de Control Horario.
+
 No copies, registres ni documentes valores reales de conexión.
 
 ## Enums
@@ -194,3 +196,5 @@ pnpm db:seed
 ## Registro de tarea
 
 Se añadieron `WorkLog`, `WorkLogAttachment` y `CustomerLocation`, además de `User.timezone` y la relación opcional única desde `Activity`. `activeKey` nullable y único evita dos jornadas activas del mismo técnico. Los instantes se almacenan como UTC; `workDate` es la fecha local calculada con la zona capturada. Las migraciones nuevas son `20260831170000_add_work_logs`, `20260831180000_add_work_log_notifications` y `20260831181500_add_customer_location_order`.
+
+La siguiente migración aditiva pendiente incorpora `CANCELLED` a `WorkLogStatus`, `WorkLog.activityStatusBeforeStartId`, `WorkLog.cancelledAt`, `Activity.workLogStatusOverrideAt` y el índice `[assignedToId, statusId, startsAt]`. Solo puede tocar tablas `calendar_*`; requiere revisión del SQL generado antes de aplicarse en la base compartida.

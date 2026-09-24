@@ -3,26 +3,26 @@ import "server-only";
 import { AccessStatus } from "@prisma/client";
 import { getServerSession, type NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
-import ZohoProvider from "next-auth/providers/zoho";
 
+import { getAccessDecision } from "@/lib/access-policy";
 import { assertLoginAllowed, recordLoginAttempt } from "@/lib/login-attempts";
-import { getPrisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
+import { getPrisma } from "@/lib/prisma";
 import { credentialsInputSchema } from "@/lib/validations/authentication";
-import { canSignInWithZoho, getOAuthAccessDecision } from "@/lib/access-policy";
-import { createAuthAdapter } from "@/lib/auth-adapter";
-import { dispatchNotificationIds } from "@/lib/notifications/dispatcher";
-import { provisionZohoUser } from "@/lib/zoho-provisioning";
 
 async function findAuthorizedUser(email: string) {
   return getPrisma().user.findUnique({
     where: { email },
-    include: { credential: true, roleAssignments: { select: { id: true } } },
+    include: { credential: true, legacyIdentity: true, roleAssignments: { select: { id: true } } },
   });
 }
 
 function hasActiveAccess(user: Awaited<ReturnType<typeof findAuthorizedUser>>): boolean {
-  return Boolean(user && user.accessStatus === AccessStatus.ACTIVE && user.roleAssignments.length > 0);
+  return Boolean(
+    user
+    && user.accessStatus === AccessStatus.ACTIVE
+    && (user.roleAssignments.length > 0 || user.legacyIdentity),
+  );
 }
 
 function canEstablishCredentialsSession(
@@ -38,6 +38,7 @@ type AuthenticationStateUser = {
   accessStatus: AccessStatus;
   credential: { mustChangePassword: boolean } | null;
   roleAssignments: { id: string }[];
+  legacyIdentity?: { id: string } | null;
 };
 
 export function buildAuthenticationState(
@@ -45,24 +46,23 @@ export function buildAuthenticationState(
   fallbackEmail: string,
 ) {
   return {
-    accessDecision: getOAuthAccessDecision(user.accessStatus, user.roleAssignments.length > 0),
+    accessDecision: getAccessDecision(
+      user.accessStatus,
+      user.roleAssignments.length > 0 || Boolean(user.legacyIdentity),
+    ),
     email: user.email ?? fallbackEmail,
     mustChangePassword: user.credential?.mustChangePassword ?? false,
   };
 }
 
 export function createAuthOptions(): NextAuthOptions {
-  const clientId = process.env.ZOHO_CLIENT_ID;
-  const clientSecret = process.env.ZOHO_CLIENT_SECRET;
   const secret = process.env.NEXTAUTH_SECRET;
 
   return {
-    adapter: process.env.DATABASE_URL ? createAuthAdapter() : undefined,
     secret: secret ?? "local-development-secret-not-for-production",
     session: { strategy: "jwt" },
     pages: { signIn: "/login" },
     providers: [
-      ...(clientId && clientSecret ? [ZohoProvider({ clientId, clientSecret, allowDangerousEmailAccountLinking: true })] : []),
       CredentialsProvider({
         name: "Credenciales",
         credentials: {
@@ -101,44 +101,17 @@ export function createAuthOptions(): NextAuthOptions {
       }),
     ],
     callbacks: {
-      async signIn({ user, account }) {
-        if (account?.provider === "credentials") return true;
-
-        const databaseUser = user.email ? await findAuthorizedUser(user.email) : null;
-        return canSignInWithZoho(
-          { email: user.email },
-          databaseUser
-            ? { accessStatus: databaseUser.accessStatus, hasCredential: Boolean(databaseUser.credential) }
-            : null,
-        );
-      },
-      async jwt({ token, user, account }) {
+      async jwt({ token, user }) {
         if (user) token.sub = user.id;
-
-        if (account?.provider === "zoho" && user?.id && user.email) {
-          try {
-            const provisioned = await provisionZohoUser({
-              userId: user.id,
-              email: user.email,
-              name: user.name,
-            });
-            if (provisioned?.notificationIds.length) {
-              try {
-                await dispatchNotificationIds(provisioned.notificationIds);
-              } catch (error) {
-                console.error("Zoho welcome notification failed", error);
-              }
-            }
-          } catch (error) {
-            console.error("Zoho provisioning failed", error);
-          }
-        }
 
         const email = user?.email ?? token.email;
         const databaseUser = email ? await findAuthorizedUser(email) : null;
         token.mustChangePassword = databaseUser?.credential?.mustChangePassword ?? false;
         token.accessDecision = databaseUser
-          ? getOAuthAccessDecision(databaseUser.accessStatus, databaseUser.roleAssignments.length > 0)
+          ? getAccessDecision(
+              databaseUser.accessStatus,
+              databaseUser.roleAssignments.length > 0 || Boolean(databaseUser.legacyIdentity),
+            )
           : "DENIED";
         return token;
       },

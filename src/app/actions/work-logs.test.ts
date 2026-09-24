@@ -1,11 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
   const transaction = {
     country: { findUnique: vi.fn() },
     team: { findFirst: vi.fn() },
-    activity: { findUnique: vi.fn() },
+    activity: { findUnique: vi.fn(), update: vi.fn() },
+    activityStatus: { findUnique: vi.fn() },
+    activityReminder: { deleteMany: vi.fn(), createMany: vi.fn() },
     workLog: { findFirst: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
+    controlHorarioWorkLogLink: { create: vi.fn(), findUnique: vi.fn() },
     customer: { findFirst: vi.fn() },
     customerLocation: { findFirst: vi.fn() },
     auditLog: { create: vi.fn() },
@@ -17,7 +20,26 @@ const mocks = vi.hoisted(() => {
     requirePermission: vi.fn(),
     getEffectivePermissions: vi.fn(),
     queueWorkLogNotification: vi.fn().mockResolvedValue([]),
+    queueActivityNotification: vi.fn().mockResolvedValue([]),
+    synchronizeActivityFromWorkLog: vi.fn().mockResolvedValue({
+      statusChanged: false,
+      hasPersistentOverride: false,
+      notificationIds: [],
+      createdById: null,
+    }),
     revalidatePath: vi.fn(),
+    getControlHorarioConfig: vi.fn(),
+    assertControlHorarioTransactionCompatible: vi.fn(),
+    assertControlHorarioWriteContract: vi.fn(),
+    resolveControlHorarioIdentity: vi.fn(),
+    resolveControlHorarioCustomer: vi.fn(),
+    resolveControlHorarioLocation: vi.fn(),
+    createControlHorarioWorkLog: vi.fn(),
+    createPrismaControlHorarioExecutor: vi.fn(),
+    readControlHorarioWorkLogForOwner: vi.fn(),
+    updateControlHorarioWorkLog: vi.fn(),
+    finishControlHorarioWorkLog: vi.fn(),
+    completeControlHorarioWorkLog: vi.fn(),
   };
 });
 
@@ -25,35 +47,101 @@ vi.mock("@/lib/auth", () => ({ getCurrentUser: mocks.getCurrentUser }));
 vi.mock("@/lib/permissions", () => ({ requirePermission: mocks.requirePermission, getEffectivePermissions: mocks.getEffectivePermissions }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => mocks.prisma }));
 vi.mock("@/lib/notifications/work-log-notifications", () => ({ queueWorkLogNotification: mocks.queueWorkLogNotification }));
+vi.mock("@/lib/notifications/activity-notifications", () => ({ queueActivityNotification: mocks.queueActivityNotification }));
+vi.mock("@/lib/activities/work-log-activity-sync", () => ({ synchronizeActivityFromWorkLog: mocks.synchronizeActivityFromWorkLog }));
+vi.mock("@/lib/control-horario/connection", () => ({
+  getControlHorarioConfig: mocks.getControlHorarioConfig,
+  assertControlHorarioTransactionCompatible: mocks.assertControlHorarioTransactionCompatible,
+}));
+vi.mock("@/lib/control-horario/schema-guard", () => ({ assertControlHorarioWriteContract: mocks.assertControlHorarioWriteContract }));
+vi.mock("@/lib/control-horario/identity-resolver", () => ({ resolveControlHorarioIdentity: mocks.resolveControlHorarioIdentity }));
+vi.mock("@/lib/control-horario/customer-resolver", () => ({
+  resolveControlHorarioCustomer: mocks.resolveControlHorarioCustomer,
+  resolveControlHorarioLocation: mocks.resolveControlHorarioLocation,
+}));
+vi.mock("@/lib/control-horario/work-log-writer", () => ({
+  createControlHorarioWorkLog: mocks.createControlHorarioWorkLog,
+  createPrismaControlHorarioExecutor: mocks.createPrismaControlHorarioExecutor,
+  readControlHorarioWorkLogForOwner: mocks.readControlHorarioWorkLogForOwner,
+  updateControlHorarioWorkLog: mocks.updateControlHorarioWorkLog,
+  finishControlHorarioWorkLog: mocks.finishControlHorarioWorkLog,
+  completeControlHorarioWorkLog: mocks.completeControlHorarioWorkLog,
+}));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 
 import {
+  cancelWorkLog,
   completeWorkLog,
   finishWorkLog,
+  saveWorkLogDraft,
   startWorkLog,
+  unlinkWorkLog,
 } from "@/app/actions/work-logs";
 
 const user = { id: "cmrl0x4sa000980o3h9q67awx", timezone: "America/Panama" };
 const countryId = "cmrl0x4sa000280o3h9q67aaa";
 const teamId = "cmrl0x4sa001480o3h9q67aaa";
 const workLogId = "cmrl0x4sa001480o3h9q67aab";
+const activityId = "cmrl0x4sa001480o3h9q67aac";
 
 describe("work log lifecycle actions", () => {
   beforeEach(() => {
+    vi.stubEnv("CONTROL_HORARIO_WORK_LOG_WRITES_ENABLED", "false");
     vi.clearAllMocks();
     mocks.getCurrentUser.mockResolvedValue(user);
+    mocks.getControlHorarioConfig.mockReturnValue({ writesEnabled: false, databaseUrl: "" });
     mocks.requirePermission.mockResolvedValue(undefined);
     mocks.transaction.country.findUnique.mockResolvedValue({ id: countryId });
     mocks.transaction.team.findFirst.mockResolvedValue({ id: teamId });
     mocks.transaction.workLog.findFirst.mockResolvedValue(null);
-    mocks.transaction.workLog.create.mockResolvedValue({ id: workLogId, status: "IN_PROGRESS", activityId: null });
+    mocks.transaction.activity.findUnique.mockResolvedValue({
+      id: activityId,
+      countryId,
+      teamId,
+      customerId: null,
+      partNumber: null,
+      statusId: "planned-status",
+      status: { code: "PLANNED" },
+      workLog: null,
+    });
+    mocks.transaction.workLog.create.mockResolvedValue({ id: workLogId, status: "IN_PROGRESS", activityId });
     mocks.transaction.auditLog.create.mockResolvedValue({ id: "audit-1" });
+    mocks.transaction.controlHorarioWorkLogLink.create.mockResolvedValue({ id: "link-1" });
+    mocks.transaction.controlHorarioWorkLogLink.findUnique.mockResolvedValue({
+      activityId,
+      activity: { countryId, teamId },
+    });
+    mocks.createPrismaControlHorarioExecutor.mockReturnValue({});
+    mocks.resolveControlHorarioIdentity.mockResolvedValue({ legacyUserId: 42n, legacyEmail: "it1@example.com" });
+    mocks.resolveControlHorarioCustomer.mockResolvedValue({ legacyCustomerId: 71n });
+    mocks.resolveControlHorarioLocation.mockResolvedValue({ legacyLocationId: 72n });
+    mocks.readControlHorarioWorkLogForOwner.mockResolvedValue({
+      workLogId: 901n,
+      legacyUserId: 42n,
+      legacyCustomerId: 71n,
+      legacyLocationId: 72n,
+      workDate: "2026-09-24",
+      timezone: "America/Panama",
+      startedAt: new Date(Date.now() - 61_000),
+      endedAt: null,
+      durationMinutes: null,
+      status: "in_progress",
+      activeKey: "user:42",
+      draftNotifiedAt: null,
+      machineReference: null,
+      location: null,
+      description: null,
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("uses the authenticated server time and creates one active jornada", async () => {
-    const result = await startWorkLog({ countryId, teamId });
+    const result = await startWorkLog({ activityId });
 
-    expect(result).toMatchObject({ success: true, workLogId, status: "IN_PROGRESS", activityId: null });
+    expect(result).toMatchObject({ success: true, workLogId, status: "IN_PROGRESS", activityId });
     expect(mocks.transaction.workLog.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         userId: user.id,
@@ -66,10 +154,73 @@ describe("work log lifecycle actions", () => {
     expect(mocks.transaction.auditLog.create).toHaveBeenCalled();
   });
 
+  it("never falls back to calendar_work_logs when shared writes are enabled", async () => {
+    mocks.getControlHorarioConfig.mockReturnValue({ writesEnabled: true, databaseUrl: "mysql://shared.example/control" });
+    mocks.resolveControlHorarioIdentity.mockResolvedValue({ legacyUserId: 42n, legacyEmail: "it1@example.com" });
+    mocks.createControlHorarioWorkLog.mockResolvedValue({ workLogId: 901n });
+
+    await expect(startWorkLog({ activityId })).resolves.toMatchObject({
+      success: true,
+      workLogId: "901",
+      status: "IN_PROGRESS",
+      activityId,
+    });
+
+    expect(mocks.transaction.workLog.create).not.toHaveBeenCalled();
+    expect(mocks.transaction.controlHorarioWorkLogLink.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ activityId, workLogId: 901n }),
+    });
+  });
+
+  it("allows enough time for an atomic remote start and its outbox write", async () => {
+    await startWorkLog({ activityId });
+
+    expect(mocks.prisma.$transaction).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.objectContaining({ maxWait: 10_000, timeout: 20_000 }),
+    );
+  });
+
   it("rejects a second active jornada as a conflict", async () => {
     mocks.transaction.workLog.findFirst.mockResolvedValue({ id: "already-active" });
 
-    await expect(startWorkLog({ countryId })).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
+    await expect(startWorkLog({ activityId })).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
+  });
+
+  it("copies context and synchronizes the linked activity when the jornada begins", async () => {
+    mocks.transaction.activity.findUnique.mockResolvedValue({
+      id: activityId,
+      countryId,
+      teamId,
+      customerId: "cmrl0x4sa001480o3h9q67aad",
+      partNumber: "IMADA-12345",
+      statusId: "planned-status",
+      status: { code: "PLANNED" },
+      workLog: null,
+    });
+    mocks.transaction.workLog.create.mockResolvedValue({
+      id: workLogId,
+      status: "IN_PROGRESS",
+      activityId,
+    });
+
+    await expect(startWorkLog({ activityId })).resolves.toMatchObject({
+      success: true,
+      activityId,
+    });
+
+    expect(mocks.transaction.workLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        activityStatusBeforeStartId: "planned-status",
+        customerId: "cmrl0x4sa001480o3h9q67aad",
+        machineReference: "IMADA-12345",
+      }),
+    }));
+    expect(mocks.synchronizeActivityFromWorkLog).toHaveBeenCalledWith(expect.objectContaining({
+      activityId,
+      workLogId,
+      workLogStatus: "IN_PROGRESS",
+    }));
   });
 
   it("freezes the server end time and calculates duration", async () => {
@@ -93,10 +244,177 @@ describe("work log lifecycle actions", () => {
     }));
   });
 
+  it("uses one linked Control Horario row for save, finish, and complete when shared writes are enabled", async () => {
+    mocks.getControlHorarioConfig.mockReturnValue({ writesEnabled: true, databaseUrl: "mysql://shared.example/control" });
+    mocks.transaction.customer.findFirst.mockResolvedValue({ id: "cmrl0x4sa001480o3h9q67aad" });
+    mocks.transaction.customerLocation.findFirst.mockResolvedValue({ id: "cmrl0x4sa001480o3h9q67aae" });
+    const sharedId = "901";
+
+    await expect(saveWorkLogDraft({
+      workLogId: sharedId,
+      customerId: "cmrl0x4sa001480o3h9q67aad",
+      customerLocationId: "cmrl0x4sa001480o3h9q67aae",
+      machineReference: "PRUEBA-901",
+      location: "FINCA",
+      description: "PRUEBA CONTROLADA — borrador",
+      attachmentIds: [],
+    })).resolves.toMatchObject({ success: true, workLogId: sharedId, status: "IN_PROGRESS" });
+
+    mocks.readControlHorarioWorkLogForOwner.mockResolvedValueOnce({
+      workLogId: 901n,
+      legacyUserId: 42n,
+      legacyCustomerId: 71n,
+      legacyLocationId: 72n,
+      workDate: "2026-09-24",
+      timezone: "America/Panama",
+      status: "in_progress",
+      activeKey: "user:42",
+      startedAt: new Date(Date.now() - 61_000),
+      durationMinutes: null,
+      endedAt: null,
+      draftNotifiedAt: new Date(),
+      machineReference: "PRUEBA-901",
+      location: "FINCA",
+      description: "PRUEBA CONTROLADA — borrador",
+    });
+    await expect(finishWorkLog({ workLogId: sharedId })).resolves.toMatchObject({
+      success: true, workLogId: sharedId, status: "COMPLETION_PENDING",
+    });
+
+    mocks.readControlHorarioWorkLogForOwner.mockResolvedValueOnce({
+      workLogId: 901n,
+      legacyUserId: 42n,
+      legacyCustomerId: 71n,
+      legacyLocationId: 72n,
+      workDate: "2026-09-24",
+      timezone: "America/Panama",
+      startedAt: new Date(Date.now() - 61_000),
+      endedAt: new Date(),
+      durationMinutes: 1,
+      status: "completion_pending",
+      activeKey: "user:42",
+      draftNotifiedAt: new Date(),
+      machineReference: "PRUEBA-901",
+      location: "FINCA",
+      description: "PRUEBA CONTROLADA — borrador",
+    });
+    await expect(completeWorkLog({
+      workLogId: sharedId,
+      customerId: "cmrl0x4sa001480o3h9q67aad",
+      customerLocationId: "cmrl0x4sa001480o3h9q67aae",
+      machineReference: "PRUEBA-901",
+      location: "FINCA",
+      description: "PRUEBA CONTROLADA — completada",
+      attachmentIds: [],
+    })).resolves.toMatchObject({ success: true, workLogId: sharedId, status: "COMPLETED" });
+
+    expect(mocks.transaction.workLog.create).not.toHaveBeenCalled();
+    expect(mocks.updateControlHorarioWorkLog).toHaveBeenCalledTimes(1);
+    expect(mocks.finishControlHorarioWorkLog).toHaveBeenCalledTimes(1);
+    expect(mocks.completeControlHorarioWorkLog).toHaveBeenCalledTimes(1);
+    expect(mocks.queueWorkLogNotification).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        kind: "WORK_LOG_DRAFT",
+        sharedWorkLog: expect.objectContaining({ source: "CONTROL_HORARIO", id: sharedId }),
+      }),
+    );
+    expect(mocks.queueWorkLogNotification).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        kind: "WORK_LOG_COMPLETED",
+        sharedWorkLog: expect.objectContaining({ source: "CONTROL_HORARIO", id: sharedId }),
+      }),
+    );
+  });
+
   it("does not reach the database when completion fields are missing", async () => {
     const result = await completeWorkLog({ workLogId, attachmentIds: [] } as never);
 
     expect(result).toMatchObject({ success: false, errorCode: "VALIDATION" });
     expect(mocks.prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("cancels a non-completed jornada, releases the active lock and restores its linked activity", async () => {
+    mocks.transaction.workLog.findUnique.mockResolvedValue({
+      id: workLogId,
+      userId: user.id,
+      countryId,
+      teamId,
+      status: "IN_PROGRESS",
+      startedAt: new Date("2026-09-03T12:00:00.000Z"),
+      activeKey: user.id,
+      activityId: "cmrl0x4sa001480o3h9q67aac",
+      activityStatusBeforeStartId: "planned-status",
+      timezone: "America/Panama",
+      endedAt: null,
+      startResetUsedAt: null,
+      draftNotifiedAt: null,
+      cancelledAt: null,
+    });
+    mocks.transaction.activity.findUnique.mockResolvedValue({
+      id: "cmrl0x4sa001480o3h9q67aac",
+      workLogStatusOverrideAt: null,
+      startsAt: new Date("2026-09-03T12:00:00.000Z"),
+    });
+    mocks.transaction.workLog.update.mockResolvedValue({
+      id: workLogId,
+      status: "CANCELLED",
+      activityId: null,
+    });
+
+    await expect(cancelWorkLog({ workLogId, reason: "Registro iniciado por error" })).resolves.toMatchObject({
+      success: true,
+      status: "CANCELLED",
+      activityId: null,
+    });
+
+    expect(mocks.transaction.workLog.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: "CANCELLED", activeKey: null, activityId: null }),
+    }));
+    expect(mocks.transaction.activity.update).toHaveBeenCalledWith({
+      where: { id: "cmrl0x4sa001480o3h9q67aac" },
+      data: { statusId: "planned-status" },
+    });
+  });
+
+  it("allows the owner to detach an unfinished jornada without discarding its evidence", async () => {
+    mocks.transaction.workLog.findUnique.mockResolvedValue({
+      id: workLogId,
+      userId: user.id,
+      countryId,
+      teamId,
+      status: "IN_PROGRESS",
+      startedAt: new Date("2026-09-03T12:00:00.000Z"),
+      activeKey: user.id,
+      activityId: "cmrl0x4sa001480o3h9q67aac",
+      activityStatusBeforeStartId: "planned-status",
+      timezone: "America/Panama",
+      endedAt: null,
+      startResetUsedAt: null,
+      draftNotifiedAt: null,
+      cancelledAt: null,
+    });
+    mocks.transaction.activity.findUnique.mockResolvedValue({
+      id: "cmrl0x4sa001480o3h9q67aac",
+      workLogStatusOverrideAt: null,
+    });
+    mocks.transaction.workLog.update.mockResolvedValue({
+      id: workLogId,
+      status: "IN_PROGRESS",
+      activityId: null,
+    });
+
+    await expect(unlinkWorkLog({ workLogId })).resolves.toMatchObject({
+      success: true,
+      status: "IN_PROGRESS",
+      activityId: null,
+    });
+
+    expect(mocks.transaction.workLog.update).toHaveBeenCalledWith({
+      where: { id: workLogId },
+      data: { activityId: null },
+      select: { id: true, status: true, activityId: true },
+    });
   });
 });

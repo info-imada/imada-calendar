@@ -1,0 +1,150 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  cancelWorkLog: vi.fn(),
+  completeWorkLog: vi.fn(),
+  finishWorkLog: vi.fn(),
+  refresh: vi.fn(),
+  resetWorkLogStart: vi.fn(),
+  saveWorkLogDraft: vi.fn(),
+  startWorkLog: vi.fn(),
+  unlinkWorkLog: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("@/app/actions/work-logs", () => mocks);
+vi.mock("@/features/work-logs/work-log-attachments", () => ({
+  WorkLogAttachments: () => <div>Adjuntos listos</div>,
+}));
+
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+
+beforeAll(() => {
+  vi.stubGlobal("ResizeObserver", ResizeObserverStub);
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+});
+
+afterEach(cleanup);
+
+import { WorkLogForm } from "@/features/work-logs/work-log-form";
+import type { WorkLogWorkspaceModel } from "@/features/work-logs/work-log-types";
+
+const activity = {
+  id: "cmrl0x4sa000180o3h9q67awx",
+  title: "Mantenimiento preventivo",
+  startsAt: "2026-09-03T10:00:00.000Z",
+  endsAt: "2026-09-03T12:00:00.000Z",
+  country: { id: "cmrl0x4sa000280o3h9q67awx", code: "PA", name: "Panamá" },
+  team: null,
+  customer: { id: "cmrl0x4sa000380o3h9q67awx", name: "IMADA", code: null, isActive: true },
+  assignedTo: { id: "cmrl0x4sa000480o3h9q67awx", name: "Ana", email: "ana@example.com" },
+  status: { code: "PLANNED", name: "Planificada", color: "#2563eb" },
+  priority: { code: "HIGH", name: "Alta", color: "#f59e0b", level: 3 },
+  partNumber: "IMADA-12345",
+};
+
+const workspace: WorkLogWorkspaceModel = {
+  serverNow: "2026-09-03T10:00:00.000Z",
+  currentUser: { id: "cmrl0x4sa000480o3h9q67awx", name: "Ana", email: "ana@example.com", timezone: "America/Panama" },
+  activeWorkLog: null,
+  customers: [{ ...activity.customer, locations: [{ id: "cmrl0x4sa000580o3h9q67awx", name: "Taller", isActive: true }] }],
+  activities: [activity],
+  capabilities: { canRead: true, canCreate: true, canUpdate: true, canFinish: true, canComplete: true, canAdminUpdate: false, canDelete: false },
+};
+
+describe("WorkLogForm", () => {
+  it("preselects the activity from a deep link and starts it without native selects", async () => {
+    const user = userEvent.setup();
+    mocks.startWorkLog.mockResolvedValue({ success: true, workLogId: "work-log-1", status: "IN_PROGRESS" });
+    render(<WorkLogForm initialActivityId={activity.id} workspace={workspace} />);
+
+    expect(screen.getByRole("combobox", { name: "Actividad para registrar" })).toHaveTextContent(activity.title);
+    expect(document.querySelectorAll("select")).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: /iniciar jornada/i }));
+
+    await waitFor(() => expect(mocks.startWorkLog).toHaveBeenCalledWith({ activityId: activity.id }));
+  });
+
+  it("requires an activity and does not expose a territorial selector", async () => {
+    const user = userEvent.setup();
+    render(<WorkLogForm workspace={workspace} />);
+
+    expect(screen.queryByRole("combobox", { name: "País o equipo permitido" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /iniciar jornada/i }));
+    expect(screen.getByText("Selecciona una actividad para iniciar la jornada.")).toBeVisible();
+  });
+
+  it("keeps intervention data in one compact evidence section after the journey starts", () => {
+    render(<WorkLogForm initialActivityId={activity.id} workspace={workspace} />);
+
+    expect(screen.getByRole("heading", { name: "Datos y evidencia" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Cliente y ubicación" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Modelo o número de serie" })).not.toBeInTheDocument();
+  });
+
+  it("requires a cancellation reason before preserving and cancelling an active work log", async () => {
+    const user = userEvent.setup();
+    mocks.cancelWorkLog.mockResolvedValue({ success: true, workLogId: "work-log-1", status: "CANCELLED" });
+    render(
+      <WorkLogForm
+        workspace={{
+          ...workspace,
+          activeWorkLog: {
+            id: "work-log-1",
+            historyId: "calendar:work-log-1",
+            source: "CALENDAR",
+            userId: workspace.currentUser.id,
+            technician: { id: workspace.currentUser.id, name: "Ana", email: "ana@example.com" },
+            activityId: activity.id,
+            activity: { id: activity.id, title: activity.title },
+            country: activity.country,
+            team: null,
+            customer: activity.customer,
+            customerLocation: null,
+            workDate: "2026-09-03",
+            timezone: "America/Panama",
+            startedAt: "2026-09-03T10:00:00.000Z",
+            endedAt: null,
+            durationMinutes: null,
+            status: "IN_PROGRESS",
+            startResetUsedAt: null,
+            completedAt: null,
+            cancelledAt: null,
+            draftNotifiedAt: null,
+            machineReference: null,
+            location: null,
+            description: null,
+            attachments: [],
+            createdAt: "2026-09-03T10:00:00.000Z",
+            updatedAt: "2026-09-03T10:00:00.000Z",
+            capabilities: { canUpdate: true, canFinish: true, canComplete: false, canAdminUpdate: false, canCancel: true, canUnlink: true, canDelete: false },
+          },
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /cancelar jornada/i }));
+    expect(screen.getByRole("button", { name: "Cancelar jornada" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Motivo de cancelación"), { target: { value: "Inicio por error" } });
+    await user.click(screen.getByRole("button", { name: "Cancelar jornada" }));
+
+    await waitFor(() => expect(mocks.cancelWorkLog).toHaveBeenCalledWith({
+      workLogId: "work-log-1",
+      reason: "Inicio por error",
+    }));
+  });
+});

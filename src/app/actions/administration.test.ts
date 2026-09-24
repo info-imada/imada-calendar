@@ -5,11 +5,15 @@ const mocks = vi.hoisted(() => ({
   requireAdministrationAccess: vi.fn(),
   countryCreate: vi.fn(),
   countryFindUnique: vi.fn(),
+  countryDelete: vi.fn(),
   teamFindUnique: vi.fn(),
   teamUpdate: vi.fn(),
   teamDelete: vi.fn(),
-  teamAssignmentDeleteMany: vi.fn(),
-  teamOverrideDeleteMany: vi.fn(),
+  teamDeleteMany: vi.fn(),
+  assignmentCount: vi.fn(),
+  overrideCount: vi.fn(),
+  activityCount: vi.fn(),
+  workLogCount: vi.fn(),
   activityUpdateMany: vi.fn(),
   customerDelete: vi.fn(),
   customerFindUnique: vi.fn(),
@@ -23,30 +27,37 @@ vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/prisma", () => ({
   getPrisma: () => ({
     $transaction: async (callback: (transaction: unknown) => unknown) => callback({
-      country: { create: mocks.countryCreate, findUnique: mocks.countryFindUnique },
+      country: { create: mocks.countryCreate, findUnique: mocks.countryFindUnique, delete: mocks.countryDelete },
       team: {
         findUnique: mocks.teamFindUnique,
         update: mocks.teamUpdate,
         delete: mocks.teamDelete,
+        deleteMany: mocks.teamDeleteMany,
       },
-      userRoleAssignment: { deleteMany: mocks.teamAssignmentDeleteMany },
-      userPermissionOverride: { deleteMany: mocks.teamOverrideDeleteMany },
+      userRoleAssignment: { count: mocks.assignmentCount },
+      userPermissionOverride: { count: mocks.overrideCount },
       activity: {
+        count: mocks.activityCount,
         updateMany: mocks.activityUpdateMany,
       },
+      workLog: { count: mocks.workLogCount },
       customer: { findUnique: mocks.customerFindUnique, delete: mocks.customerDelete },
       auditLog: { create: mocks.auditCreate },
     }),
   }),
 }));
 
-import { createCountry, deleteCustomer, deleteTeam, updateTeam } from "@/app/actions/administration";
+import { createCountry, deleteCountry, deleteCustomer, deleteTeam, updateTeam } from "@/app/actions/administration";
 
 describe("createCountry", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getCurrentUser.mockResolvedValue({ id: "cmrl0x4sa000180o3h9q67awx" });
     mocks.countryCreate.mockResolvedValue({ id: "cmrl0x4sa000380o3h9q67awx" });
+    mocks.assignmentCount.mockResolvedValue(0);
+    mocks.overrideCount.mockResolvedValue(0);
+    mocks.activityCount.mockResolvedValue(0);
+    mocks.workLogCount.mockResolvedValue(0);
   });
 
   it("creates and audits a validated country for an administrator", async () => {
@@ -78,7 +89,21 @@ describe("createCountry", () => {
     expect(mocks.auditCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "UPDATE_TEAM" }) }));
   });
 
-  it("deletes a team and unlinks every dependent reference", async () => {
+  it("blocks team deletion when it would alter operational references", async () => {
+    mocks.teamFindUnique.mockResolvedValue({ id: "cmrl0x4sa000480o3h9q67awx" });
+    mocks.workLogCount.mockResolvedValue(1);
+
+    await expect(deleteTeam({ teamId: "cmrl0x4sa000480o3h9q67awx" })).resolves.toEqual({
+      success: false,
+      errorCode: "CONFLICT",
+      dependencyLabels: ["1 jornada"],
+    });
+
+    expect(mocks.teamDelete).not.toHaveBeenCalled();
+    expect(mocks.activityUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("deletes an empty team without removing assignments or rewriting history", async () => {
     mocks.teamFindUnique.mockResolvedValue({ id: "cmrl0x4sa000480o3h9q67awx" });
     mocks.teamDelete.mockResolvedValue({ id: "cmrl0x4sa000480o3h9q67awx" });
 
@@ -87,14 +112,23 @@ describe("createCountry", () => {
       teamId: "cmrl0x4sa000480o3h9q67awx",
     });
 
-    expect(mocks.teamAssignmentDeleteMany).toHaveBeenCalledWith({ where: { teamId: "cmrl0x4sa000480o3h9q67awx" } });
-    expect(mocks.teamOverrideDeleteMany).toHaveBeenCalledWith({ where: { teamId: "cmrl0x4sa000480o3h9q67awx" } });
-    expect(mocks.activityUpdateMany).toHaveBeenCalledWith({
-      where: { teamId: "cmrl0x4sa000480o3h9q67awx" },
-      data: { teamId: null },
-    });
     expect(mocks.teamDelete).toHaveBeenCalledWith({ where: { id: "cmrl0x4sa000480o3h9q67awx" } });
     expect(mocks.auditCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "DELETE_TEAM" }) }));
+  });
+
+  it("deletes an empty country and its empty teams atomically", async () => {
+    mocks.countryFindUnique.mockResolvedValue({ id: "cmrl0x4sa000580o3h9q67awx", teams: [{ id: "cmrl0x4sa000480o3h9q67awx" }] });
+    mocks.teamDeleteMany.mockResolvedValue({ count: 1 });
+    mocks.countryDelete.mockResolvedValue({ id: "cmrl0x4sa000580o3h9q67awx" });
+
+    await expect(deleteCountry({ countryId: "cmrl0x4sa000580o3h9q67awx" })).resolves.toEqual({
+      success: true,
+      countryId: "cmrl0x4sa000580o3h9q67awx",
+    });
+
+    expect(mocks.teamDeleteMany).toHaveBeenCalledWith({ where: { countryId: "cmrl0x4sa000580o3h9q67awx" } });
+    expect(mocks.countryDelete).toHaveBeenCalledWith({ where: { id: "cmrl0x4sa000580o3h9q67awx" } });
+    expect(mocks.auditCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "DELETE_COUNTRY" }) }));
   });
 
   it("deletes a customer while preserving activities without the customer reference", async () => {

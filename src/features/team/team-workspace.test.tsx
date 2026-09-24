@@ -110,7 +110,6 @@ describe("TeamWorkspace", () => {
             assignments: [],
             email: "ana@example.com",
             hasLocalCredential: false,
-            hasZohoAccount: true,
             id: "ana",
             name: "Ana Torres",
             nextAbsence: null,

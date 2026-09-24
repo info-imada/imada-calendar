@@ -8,7 +8,12 @@ import { buildAccountEmail } from "@/lib/email/templates/account-email";
 import { buildActivityEmail } from "@/lib/email/templates/activity-email";
 import { buildWorkLogEmail } from "@/lib/email/templates/work-log-email";
 import { getPrisma } from "@/lib/prisma";
-import type { EmailPayload } from "@/lib/notifications/types";
+import type { EmailPayload, WorkLogNotificationPayload } from "@/lib/notifications/types";
+import { buildWorkLogPdf } from "@/lib/work-logs/pdf";
+import { getR2ObjectBytes } from "@/lib/storage/r2";
+import { buildEmailAttachmentUrl } from "@/lib/storage/email-attachment-capability";
+import { resolveEffectiveEmailRecipients } from "@/lib/notifications/recipients";
+import { toWorkLogDocumentView } from "@/lib/work-logs/shared-view-model";
 
 const MAX_ATTEMPTS = 6;
 const LEASE_MS = 10 * 60 * 1000;
@@ -30,14 +35,62 @@ function recipientList(value: EmailNotification["toRecipients"] | EmailNotificat
   return value.filter((recipient): recipient is string => typeof recipient === "string");
 }
 
-function buildContent(row: EmailNotification) {
+async function buildCompletedWorkLogPdf(payload: WorkLogNotificationPayload, appUrl: string) {
+  if (payload.kind !== "WORK_LOG_COMPLETED") return null;
+  const workLog = payload.workLog;
+  const isShared = workLog.source === "CONTROL_HORARIO";
+  const attachmentRows = isShared
+    ? workLog.attachments.map((attachment) => ({
+        id: attachment.id,
+        originalName: attachment.originalName,
+        mimeType: attachment.mimeType,
+        objectKey: null,
+      }))
+    : await getPrisma().workLogAttachment.findMany({
+        where: { workLogId: workLog.id },
+        select: { id: true, originalName: true, mimeType: true, objectKey: true },
+      });
+  const attachmentData = await Promise.all(attachmentRows.map(async (attachment) => {
+    const url = buildEmailAttachmentUrl(appUrl, workLog.id, attachment.id, isShared ? "CONTROL_HORARIO" : "CALENDAR");
+    if (!attachment.objectKey) return { originalName: attachment.originalName, mimeType: attachment.mimeType, url };
+    try {
+      return { originalName: attachment.originalName, mimeType: attachment.mimeType, url, bytes: attachment.mimeType === "image/jpeg" || attachment.mimeType === "image/png" ? await getR2ObjectBytes(attachment.objectKey) : undefined };
+    } catch {
+      return { originalName: attachment.originalName, mimeType: attachment.mimeType, url };
+    }
+  }));
+  const document = toWorkLogDocumentView({
+    source: isShared ? "CONTROL_HORARIO" : "CALENDAR",
+    id: workLog.id,
+    technician: { id: "notification", name: workLog.technician, email: workLog.technicianEmail ?? null },
+    country: workLog.country,
+    team: workLog.team,
+    customer: workLog.customer,
+    location: workLog.location,
+    reference: workLog.reference,
+    workDate: workLog.workDate,
+    timezone: workLog.timezone,
+    startedAt: workLog.startedAt,
+    endedAt: workLog.endedAt,
+    durationMinutes: workLog.durationMinutes,
+    status: workLog.status,
+    description: workLog.description,
+    attachments: attachmentRows,
+  });
+  return Buffer.from(await buildWorkLogPdf(document, attachmentData));
+}
+
+async function buildContent(row: EmailNotification) {
   const payload = row.payload as unknown as EmailPayload;
   const { appUrl } = getEmailConfig();
   if (payload.kind.startsWith("ACTIVITY_")) {
     return buildActivityEmail(payload as Extract<EmailPayload, { activity: unknown }>, appUrl);
   }
   if (payload.kind.startsWith("WORK_LOG_")) {
-    return buildWorkLogEmail(payload as Extract<EmailPayload, { workLog: unknown }>, appUrl);
+    const workLogPayload = payload as WorkLogNotificationPayload;
+    const content = buildWorkLogEmail(workLogPayload, appUrl);
+    const pdf = await buildCompletedWorkLogPdf(workLogPayload, appUrl).catch(() => null);
+    return pdf ? { ...content, attachments: [{ filename: `registro-de-tarea-${workLogPayload.workLog.id}.pdf`, content: pdf, contentType: "application/pdf" }] } : content;
   }
   return buildAccountEmail(payload as Extract<EmailPayload, { user: unknown }>, appUrl);
 }
@@ -70,8 +123,12 @@ async function dispatchCandidates(ids: string[], now: Date): Promise<DispatchSum
     summary.claimed += 1;
     const row = await prisma.emailNotification.findUnique({ where: { id } });
     if (!row) continue;
-    const toRecipients = recipientList(row.toRecipients);
-    const ccRecipients = recipientList(row.ccRecipients);
+    const recipients = resolveEffectiveEmailRecipients({
+      to: recipientList(row.toRecipients),
+      cc: recipientList(row.ccRecipients),
+    });
+    const toRecipients = recipients.to;
+    const ccRecipients = recipients.cc;
     if (toRecipients.length === 0) {
       await prisma.emailNotification.update({
         where: { id },
@@ -83,7 +140,7 @@ async function dispatchCandidates(ids: string[], now: Date): Promise<DispatchSum
 
     let result: Awaited<ReturnType<typeof sendEmail>>;
     try {
-      const content = buildContent(row);
+      const content = await buildContent(row);
       result = await sendEmail({
         to: toRecipients,
         cc: ccRecipients,

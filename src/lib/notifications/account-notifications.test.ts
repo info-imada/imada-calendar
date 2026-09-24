@@ -17,7 +17,6 @@ describe("credential notifications", () => {
     await expect(sendEphemeralCredentialEmail({
       kind: "USER_WELCOME",
       user: { id: "user-1", email: "User@Example.com", name: "Usuario" },
-      authMethod: "LOCAL",
       temporaryPassword: "Combi-temporal9!",
     })).resolves.toBe("SENT");
     expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({

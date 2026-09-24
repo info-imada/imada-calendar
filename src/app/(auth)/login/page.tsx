@@ -27,10 +27,7 @@ export default async function LoginPage({
           </div>
         </CardHeader>
         <CardContent className="px-5 pb-6 sm:px-7 sm:pb-7">
-          <LoginForm
-            authenticationError={typeof error === "string"}
-            zohoEnabled={Boolean(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET)}
-          />
+          <LoginForm authenticationError={typeof error === "string"} />
         </CardContent>
       </Card>
     </main>

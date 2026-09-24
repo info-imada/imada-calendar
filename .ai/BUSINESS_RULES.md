@@ -12,10 +12,8 @@
 
 ### Métodos de autenticación
 
-- Zoho OAuth se habilita cuando existen `ZOHO_CLIENT_ID` y `ZOHO_CLIENT_SECRET`.
-- Un usuario desconocido puede autenticarse por Zoho y quedar sujeto al estado persistido creado por el adapter.
-- Una identidad almacenada con credencial local no se enlaza automáticamente con Zoho.
-- Credenciales locales requieren un `UserCredential` y contraseña válida.
+- El único método de autenticación es una credencial local `UserCredential` con contraseña válida.
+- No existe aprovisionamiento implícito desde un proveedor externo ni enlace automático de identidades.
 - No existe flujo de invitación: los usuarios se crean desde Equipo.
 
 ### Contraseñas y bloqueo
@@ -99,11 +97,11 @@ Consulta [`PERMISSIONS.md`](PERMISSIONS.md) para el algoritmo y la matriz seed.
 
 ## Usuarios gestionados
 
-- Se crean con método `ZOHO` o `LOCAL`; LOCAL genera contraseña temporal y obliga cambio.
+- Se crean con una credencial local, contraseña temporal y obligación de cambio.
 - El estado inicial permitido es `PENDING` o `ACTIVE`.
 - La creación incluye una asignación inicial válida y auditada.
 - Un actor no puede editar, suspender, resetear contraseña o cambiar su propia administración mediante estas acciones.
-- El correo de un usuario ya vinculado con Zoho no se cambia desde la edición administrativa.
+- El correo se valida como único y puede cambiarse desde administración bajo sus permisos y auditoría habituales.
 - Activar/suspender y resetear contraseña temporal son operaciones restringidas a administración global.
 
 ## Países, equipos y catálogos
@@ -164,8 +162,11 @@ No cambies estos rechazos por fallos silenciosos ni errores 500 genéricos.
 
 ## Registro de tarea
 
-- Estados: `IN_PROGRESS`, `COMPLETION_PENDING`, `COMPLETED`.
+- Estados: `IN_PROGRESS`, `COMPLETION_PENDING`, `COMPLETED`, `CANCELLED`.
 - Un técnico solo puede tener una jornada activa; el reinicio de inicio ocurre una sola vez dentro de dos minutos.
 - El propietario es siempre el usuario autenticado. Un administrador puede editar únicamente un borrador ya notificado y eliminar registros solo con administración global.
 - Completar exige cliente, modelo/serie, ubicación (catálogo o manual) y descripción. Al finalizar se congelan las horas.
+- Una actividad enlazada pasa automáticamente a `IN_PROGRESS` al iniciar o finalizar la jornada y a `COMPLETED` al completarla. La transición ocurre dentro de la misma transacción que el cambio de jornada.
+- Un cambio manual del estado de una actividad con WorkLog activa un override persistente. Mientras `workLogStatusOverrideAt` tenga valor, ningún evento automático de la jornada —inicio, finalización, completado, cancelación o desvinculación— modifica el estado de la actividad. Solo administración global puede limpiarlo mediante **Resincronizar**.
+- Cancelar una jornada no completada exige motivo, conserva evidencia e historial, libera `activeKey`, la desvincula y restaura el estado previo de la actividad solo si no hay override. Una jornada completada no se cancela ni se desvincula.
 - No se implementan horas extras en esta fase.

@@ -39,6 +39,23 @@ function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
 }
 
+/**
+ * E2E containment is deliberately resolved at dispatch time rather than when
+ * an outbox row is created. That makes retries just as safe as first sends.
+ * The variable is server-only: this module is imported only by server code.
+ */
+export function getE2eEmailRecipientOverride(): string | null {
+  const value = process.env.E2E_EMAIL_RECIPIENT_OVERRIDE?.trim();
+  if (!value) return null;
+  const email = normalizeEmail(value);
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+}
+
+export function resolveEffectiveEmailRecipients(input: { to: string[]; cc: string[] }) {
+  const override = getE2eEmailRecipientOverride();
+  return override ? { to: [override], cc: [] } : input;
+}
+
 export function composeEmailRecipients(input: {
   directRecipients: NotificationRecipient[];
   supervisors: NotificationRecipient[];
@@ -101,6 +118,38 @@ export async function resolveActivitySupervisors(
         (effective.can("activity:assign") || effective.can("team:manage")),
     )
     .map(({ candidate }) => candidate);
+}
+
+/** Active administrators whose ADMIN role applies to the work-log scope. */
+export async function resolveWorkLogAdministrators(
+  transaction: RecipientStore,
+  resource: { countryId: string; teamId?: string | null },
+): Promise<NotificationRecipient[]> {
+  const candidates = await transaction.user.findMany({
+    where: { accessStatus: AccessStatus.ACTIVE, email: { not: null } },
+    select: supervisorAuthorizationSelect,
+  });
+  return candidates
+    .filter((candidate) => resolveEffectivePermissions({
+      assignments: candidate.roleAssignments.map((assignment) => ({
+        scopeType: assignment.scopeType,
+        countryId: assignment.countryId,
+        teamId: assignment.teamId,
+        role: {
+          key: assignment.role.key,
+          priority: assignment.role.priority,
+          permissions: assignment.role.permissions.map(({ permission }) => permission.key),
+        },
+      })),
+      overrides: candidate.permissionOverrides.map((override) => ({
+        permissionKey: override.permission.key,
+        effect: override.effect,
+        countryId: override.countryId,
+        teamId: override.teamId,
+      })),
+      resource,
+    }).roles.includes("ADMIN"))
+    .map((candidate) => ({ id: candidate.id, email: candidate.email, name: candidate.name }));
 }
 
 export async function resolveAccessSupervisors(

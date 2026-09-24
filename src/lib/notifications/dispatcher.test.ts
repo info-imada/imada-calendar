@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   updateMany: vi.fn(),
   findUnique: vi.fn(),
   findMany: vi.fn(),
+  findAttachments: vi.fn(),
   update: vi.fn(),
 }));
 
@@ -20,6 +21,7 @@ vi.mock("@/lib/prisma", () => ({
       findMany: mocks.findMany,
       update: mocks.update,
     },
+    workLogAttachment: { findMany: mocks.findAttachments },
   }),
 }));
 
@@ -79,9 +81,63 @@ describe("email notification dispatcher", () => {
     }));
   });
 
+  it("applies the E2E recipient override immediately before each provider dispatch", async () => {
+    process.env.E2E_EMAIL_RECIPIENT_OVERRIDE = "it1@combilift.es";
+    mocks.sendEmail.mockResolvedValue({ success: true, id: "resend-e2e" });
+
+    await expect(dispatchNotificationIds([row.id])).resolves.toEqual({ claimed: 1, sent: 1, failed: 0, skipped: 0 });
+
+    expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
+      to: ["it1@combilift.es"],
+      cc: [],
+    }));
+  });
+
   it("does not call Resend when another worker already claimed the row", async () => {
     mocks.updateMany.mockResolvedValue({ count: 0 });
     await expect(dispatchNotificationIds([row.id])).resolves.toEqual({ claimed: 0, sent: 0, failed: 0, skipped: 0 });
     expect(mocks.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("attaches a PDF for a numeric shared work log without querying calendar attachments", async () => {
+    mocks.findUnique.mockResolvedValue({
+      ...row,
+      id: "email-shared-71",
+      kind: "WORK_LOG_COMPLETED",
+      entityId: "71",
+      payload: {
+        kind: "WORK_LOG_COMPLETED",
+        workLog: {
+          source: "CONTROL_HORARIO",
+          id: "71",
+          technician: "Anyelo",
+          technicianEmail: "it1@combilift.es",
+          country: "Panamá",
+          team: "Soporte",
+          customer: "IMADA",
+          location: "FINCA",
+          reference: "[E2E CALENDAR IMADA] IMADA-71",
+          workDate: "2026-09-24",
+          timezone: "America/Panama",
+          startedAt: "2026-09-24T12:00:00.000Z",
+          endedAt: "2026-09-24T13:00:00.000Z",
+          durationMinutes: 60,
+          status: "COMPLETED",
+          description: "[E2E CALENDAR IMADA] Jornada compartida",
+          attachments: [],
+        },
+      },
+    });
+    mocks.sendEmail.mockResolvedValue({ success: true, id: "resend-shared-71" });
+
+    await dispatchNotificationIds(["email-shared-71"]);
+
+    expect(mocks.findAttachments).not.toHaveBeenCalled();
+    expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
+      attachments: [expect.objectContaining({
+        filename: "registro-de-tarea-71.pdf",
+        contentType: "application/pdf",
+      })],
+    }));
   });
 });

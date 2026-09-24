@@ -802,13 +802,8 @@ export async function createManagedUser(
   try {
     const actor = await currentActor();
     if (!actor) return { success: false, errorCode: "UNAUTHORIZED" };
-    const temporaryPassword =
-      parsed.data.authMethod === "LOCAL"
-        ? generateTemporaryPassword()
-        : undefined;
-    const passwordHash = temporaryPassword
-      ? await hashPassword(temporaryPassword)
-      : undefined;
+    const temporaryPassword = generateTemporaryPassword();
+    const passwordHash = await hashPassword(temporaryPassword);
 
     const created = await getPrisma().$transaction(async (transaction) => {
       const [effective, role, team, country, actorAssignments] =
@@ -878,15 +873,13 @@ export async function createManagedUser(
           userId: user.id,
         },
       });
-      if (passwordHash) {
-        await transaction.userCredential.create({
-          data: {
-            mustChangePassword: true,
-            passwordHash,
-            userId: user.id,
-          },
-        });
-      }
+      await transaction.userCredential.create({
+        data: {
+          mustChangePassword: true,
+          passwordHash,
+          userId: user.id,
+        },
+      });
       const userAudit = await transaction.auditLog.create({
         data: {
           actorId: actor.id,
@@ -895,7 +888,6 @@ export async function createManagedUser(
           action: "CREATE_MANAGED_USER",
           metadata: mutationMetadata(null, {
             accessStatus: user.accessStatus,
-            authMethod: parsed.data.authMethod,
             email: user.email,
             name: user.name,
           }),
@@ -915,56 +907,34 @@ export async function createManagedUser(
           }),
         },
       });
-      if (passwordHash) {
-        await transaction.auditLog.create({
-          data: {
-            actorId: actor.id,
-            entityType: "UserCredential",
-            entityId: user.id,
-            action: "CREATE_LOCAL_CREDENTIAL",
-            metadata: mutationMetadata(null, { mustChangePassword: true }),
-          },
-        });
-      }
-      const notificationIds =
-        parsed.data.authMethod === "ZOHO"
-          ? await queueAccountNotification(transaction, {
-              eventId: userAudit.id,
-              kind: "USER_WELCOME",
-              userId: user.id,
-              actorId: actor.id,
-              authMethod: "ZOHO",
-              accessStatus: user.accessStatus,
-              roleName: role.name,
-              scopeLabel: humanScopeLabel(scope, {
-                countryName: country?.name ?? team?.country?.name,
-                teamName: team?.name,
-              }),
-              scope,
-            })
-          : [];
-      return { user, notificationIds };
+      await transaction.auditLog.create({
+        data: {
+          actorId: actor.id,
+          entityType: "UserCredential",
+          entityId: user.id,
+          action: "CREATE_LOCAL_CREDENTIAL",
+          metadata: mutationMetadata(null, { mustChangePassword: true }),
+        },
+      });
+      return { user, userAudit };
     });
 
-    const emailStatus = temporaryPassword
-      ? await sendEphemeralCredentialEmail({
-          kind: "USER_WELCOME",
-          user: {
-            id: created.user.id,
-            email: created.user.email ?? parsed.data.email,
-            name: created.user.name ?? parsed.data.name,
-          },
-          authMethod: "LOCAL",
-          temporaryPassword,
-          accessStatus: created.user.accessStatus,
-        })
-      : await dispatchAccountBestEffort(created.notificationIds);
+    const emailStatus = await sendEphemeralCredentialEmail({
+      kind: "USER_WELCOME",
+      user: {
+        id: created.user.id,
+        email: created.user.email ?? parsed.data.email,
+        name: created.user.name ?? parsed.data.name,
+      },
+      temporaryPassword,
+      accessStatus: created.user.accessStatus,
+    });
     revalidateAuthorization();
     return {
       success: true,
       entityId: created.user.id,
       emailStatus,
-      ...(temporaryPassword ? { temporaryPassword } : {}),
+      temporaryPassword,
     };
   } catch (error) {
     return actionError(error);
@@ -988,7 +958,6 @@ export async function updateManagedUser(
         transaction.user.findUnique({
           where: { id: parsed.data.userId },
           select: {
-            accounts: { select: { provider: true } },
             accessStatus: true,
             email: true,
             id: true,
@@ -1036,13 +1005,6 @@ export async function updateManagedUser(
       if (targetPriority > actorPriority || (!isGlobalAdmin && targetPriority >= actorPriority)) {
         throw new AuthorizationError();
       }
-      if (
-        parsed.data.email !== existing.email &&
-        existing.accounts.some((account) => account.provider === "zoho")
-      ) {
-        throw new AuthorizationError();
-      }
-
       const user = await transaction.user.update({
         where: { id: existing.id },
         data: { email: parsed.data.email, name: parsed.data.name },
@@ -1371,7 +1333,6 @@ export async function resetTemporaryPassword(
             email: credentialUser.email,
             name: credentialUser.name ?? credentialUser.email,
           },
-          authMethod: "LOCAL",
           temporaryPassword,
           accessStatus: credentialUser.accessStatus,
         })

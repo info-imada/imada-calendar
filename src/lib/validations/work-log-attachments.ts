@@ -34,7 +34,10 @@ export const workLogAttachmentInputSchema = z.object({
 });
 
 export const workLogAttachmentIdsSchema = z
-  .array(z.string().cuid())
+  // Calendar attachment IDs are CUIDs, while shared Control Horario
+  // attachment IDs are bigint values serialized as decimal strings. The work
+  // log source is resolved server-side before either store is queried.
+  .array(z.union([z.string().cuid(), z.string().regex(/^\d+$/)]))
   .max(WORK_LOG_ATTACHMENT_MAX_COUNT)
   .default([]);
 

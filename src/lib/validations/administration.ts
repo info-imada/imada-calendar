@@ -20,7 +20,9 @@ export const teamUpdateInputSchema = teamInputSchema.extend({
   teamId: cuid,
 });
 
-export const teamDeleteInputSchema = z.object({ teamId: cuid });
+const territoryReferenceId = z.string().trim().min(1).max(191).regex(/^[a-zA-Z0-9_-]+$/);
+export const teamDeleteInputSchema = z.object({ teamId: territoryReferenceId });
+export const countryDeleteInputSchema = z.object({ countryId: territoryReferenceId });
 
 export const customerInputSchema = z.object({
   name: z.string().trim().min(2).max(160),
@@ -126,7 +128,6 @@ export const temporaryPasswordResetInputSchema = z.object({ userId: cuid });
 const managedUserCreateBase = {
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().toLowerCase().email().max(254),
-  authMethod: z.enum(["ZOHO", "LOCAL"]),
   accessStatus: z.enum(["PENDING", "ACTIVE"]),
   roleId: cuid,
 };
@@ -186,6 +187,7 @@ export type CountryInput = z.infer<typeof countryInputSchema>;
 export type TeamInput = z.infer<typeof teamInputSchema>;
 export type TeamUpdateInput = z.infer<typeof teamUpdateInputSchema>;
 export type TeamDeleteInput = z.infer<typeof teamDeleteInputSchema>;
+export type CountryDeleteInput = z.infer<typeof countryDeleteInputSchema>;
 export type CustomerInput = z.infer<typeof customerInputSchema>;
 export type CustomerStatusInput = z.infer<typeof customerStatusInputSchema>;
 export type CustomerDeleteInput = z.infer<typeof customerDeleteInputSchema>;

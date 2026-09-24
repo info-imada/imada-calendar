@@ -16,7 +16,7 @@ Las consultas principales se ejecutan en Server Components/read models y se entr
 
 - Métodos: GET y POST exportados por NextAuth.
 - Runtime: Node.js.
-- Providers: Zoho cuando hay configuración y Credentials siempre.
+- Provider: Credentials local de NextAuth.
 - Sesión: JWT.
 - Página de login: `/login`.
 - El formulario local usa POST nativo a `/api/auth/callback/credentials` con `csrfToken` obtenido de NextAuth.
@@ -55,6 +55,7 @@ La respuesta 403 explícita evita convertir un IDOR en una página vacía o un 4
 | `updateActivity` | `activityUpdateInputSchema` | `activity:update`; `activity:assign` si cambia asignado |
 | `changeActivityStatus` | `activityStatusInputSchema` | `activity:update` |
 | `cancelActivity` | `activityCancelInputSchema` | `activity:update` |
+| `resynchronizeActivityWithWorkLog` | `resynchronizeActivityWorkLogInputSchema` | administración global + `worklog:admin-update` |
 | `addActivityComment` | `activityCommentInputSchema` | `activity:comment` |
 
 Contrato:
@@ -216,7 +217,8 @@ El fallback de `NEXTAUTH_SECRET` es solo para desarrollo local. Producción debe
 ## Registro de tarea
 
 - La pantalla está en `/work-logs`; las lecturas usan Server Components y las mutaciones usan Server Actions en `src/app/actions/work-logs.ts`.
-- Acciones: `startWorkLog`, `saveWorkLogDraft`, `resetWorkLogStart`, `finishWorkLog`, `completeWorkLog`, `adminUpdateWorkLog` y `deleteWorkLog`.
+- Acciones: `startWorkLog`, `saveWorkLogDraft`, `resetWorkLogStart`, `finishWorkLog`, `completeWorkLog`, `cancelWorkLog`, `unlinkWorkLog`, `adminUpdateWorkLog` y `deleteWorkLog`.
 - Los adjuntos se preparan con `POST /api/work-logs/attachments/presign` y se consultan mediante `/api/work-logs/:workLogId/attachments/:attachmentId`.
 - La exportación usa `GET /api/work-logs/export` y conserva los filtros y el alcance efectivo del usuario.
 - Toda hora se toma en servidor, se persiste en UTC y se presenta con la zona capturada por el técnico.
+- `startWorkLog`, `finishWorkLog` y `completeWorkLog` sincronizan el estado de la actividad enlazada dentro de su misma transacción. Una cancelación o desvinculación restaura el estado previo solo sin un override manual persistente.

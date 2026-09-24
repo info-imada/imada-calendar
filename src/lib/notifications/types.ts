@@ -47,7 +47,6 @@ export type AccountNotificationPayload = {
     | "USER_ROLE_REVOKED"
     | "USER_ACCESS_STATUS_CHANGED";
   user: { id: string; email: string; name: string };
-  authMethod?: "LOCAL" | "ZOHO";
   temporaryPassword?: string;
   roleName?: string;
   scopeLabel?: string;
@@ -58,8 +57,10 @@ export type AccountNotificationPayload = {
 export type WorkLogNotificationPayload = {
   kind: "WORK_LOG_DRAFT" | "WORK_LOG_COMPLETED" | "WORK_LOG_ADMIN_UPDATED";
   workLog: {
+    source?: "CALENDAR" | "CONTROL_HORARIO";
     id: string;
     technician: string | null;
+    technicianEmail?: string | null;
     country: string;
     team: string | null;
     customer: string | null;
@@ -72,8 +73,18 @@ export type WorkLogNotificationPayload = {
     durationMinutes: number | null;
     status: string;
     description: string | null;
+    attachments: { id: string; originalName: string; mimeType: string }[];
   };
   actorId?: string | null;
+};
+
+export type SharedWorkLogNotificationInput = Omit<
+  WorkLogNotificationPayload["workLog"],
+  "technician"
+> & {
+  source: "CONTROL_HORARIO";
+  technician: NotificationRecipient;
+  resource: { countryId: string; teamId?: string | null };
 };
 
 export type EmailPayload = ActivityNotificationPayload | AccountNotificationPayload | WorkLogNotificationPayload;

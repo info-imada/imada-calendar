@@ -1,11 +1,10 @@
-export type WorkLogStatus = "IN_PROGRESS" | "COMPLETION_PENDING" | "COMPLETED";
+export type WorkLogStatus =
+  | "IN_PROGRESS"
+  | "COMPLETION_PENDING"
+  | "COMPLETED"
+  | "CANCELLED";
 
-export type WorkLogScope = {
-  scopeType: "GLOBAL" | "COUNTRY" | "TEAM";
-  country: { id: string; code: string; name: string };
-  team: { id: string; name: string } | null;
-  canStart: boolean;
-};
+export type WorkLogSource = "CALENDAR" | "CONTROL_HORARIO";
 
 export type WorkLogCustomer = {
   id: string;
@@ -24,6 +23,9 @@ export type WorkLogActivityOption = {
   team: { id: string; name: string } | null;
   customer: { id: string; name: string; code: string | null; isActive: boolean } | null;
   assignedTo: { id: string; name: string | null; email: string | null } | null;
+  status: { code: string; name: string; color: string };
+  priority: { code: string; name: string; color: string; level: number };
+  partNumber: string | null;
 };
 
 export type WorkLogAttachmentPresentation = {
@@ -37,6 +39,8 @@ export type WorkLogAttachmentPresentation = {
 
 export type WorkLogPresentation = {
   id: string;
+  historyId: string;
+  source: WorkLogSource;
   userId: string;
   technician: { id: string; name: string | null; email: string | null };
   activityId: string | null;
@@ -53,6 +57,7 @@ export type WorkLogPresentation = {
   status: WorkLogStatus;
   startResetUsedAt: string | null;
   completedAt: string | null;
+  cancelledAt: string | null;
   draftNotifiedAt: string | null;
   machineReference: string | null;
   location: string | null;
@@ -65,6 +70,8 @@ export type WorkLogPresentation = {
     canFinish: boolean;
     canComplete: boolean;
     canAdminUpdate: boolean;
+    canCancel: boolean;
+    canUnlink: boolean;
     canDelete: boolean;
   };
 };
@@ -80,6 +87,7 @@ export type WorkLogFilters = {
 
 export type WorkLogHistoryModel = {
   items: WorkLogPresentation[];
+  highlightedWorkLogId?: string | null;
   page: number;
   pageSize: number;
   total: number;
@@ -87,6 +95,7 @@ export type WorkLogHistoryModel = {
 };
 
 export type WorkLogWorkspaceModel = {
+  serverNow: string;
   currentUser: {
     id: string;
     name: string | null;
@@ -94,7 +103,6 @@ export type WorkLogWorkspaceModel = {
     timezone: string;
   };
   activeWorkLog: WorkLogPresentation | null;
-  scopes: WorkLogScope[];
   customers: WorkLogCustomer[];
   activities: WorkLogActivityOption[];
   capabilities: {

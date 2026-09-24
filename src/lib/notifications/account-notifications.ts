@@ -34,7 +34,6 @@ export async function queueAccountNotification(
     roleName?: string;
     scopeLabel?: string;
     accessStatus?: string;
-    authMethod?: "LOCAL" | "ZOHO";
     scope?: { countryId?: string | null; teamId?: string | null };
   },
 ) {
@@ -57,7 +56,6 @@ export async function queueAccountNotification(
     kind: input.kind,
     user: { id: user.id, email: user.email, name: user.name ?? user.email },
     actorName: actor?.name,
-    authMethod: input.authMethod,
     roleName: input.roleName,
     scopeLabel: input.scopeLabel,
     accessStatus: input.accessStatus,

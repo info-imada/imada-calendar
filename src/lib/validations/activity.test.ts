@@ -64,4 +64,15 @@ describe("activity validation", () => {
     }).success).toBe(true);
     expect(activityInputSchema.safeParse({ ...validActivity, partUrl: "not-a-url" }).success).toBe(false);
   });
+
+  it("accepts the stable identifiers used by the bootstrap activity catalogs", () => {
+    expect(activityInputSchema.safeParse({
+      ...validActivity,
+      countryId: "country_calendar_pa_2026",
+      teamId: "team_calendar_pa_support_2026",
+      typeId: "activity_type_preventive_2026",
+      statusId: "activity_status_planned_2026",
+      priorityId: "priority_medium_2026",
+    }).success).toBe(true);
+  });
 });

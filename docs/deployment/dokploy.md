@@ -15,7 +15,7 @@ Referencias oficiales:
 - Rama `master` actualizada.
 - Base MySQL/MariaDB de Control Horario IMADA accesible desde el entorno de ejecución.
 - Dominio con un registro DNS apuntando al servidor de Dokploy.
-- Aplicación OAuth en Zoho si se habilitará el acceso corporativo.
+- Usuarios creados desde Administración con credenciales locales.
 
 No copies `.env` al repositorio. Todos los valores se configuran en la pestaña **Environment** de Dokploy.
 
@@ -65,13 +65,6 @@ Genera `NEXTAUTH_SECRET` en un equipo confiable:
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ```
 
-Para habilitar Zoho, agrega ambas variables:
-
-```dotenv
-ZOHO_CLIENT_ID=<ZOHO_CLIENT_ID>
-ZOHO_CLIENT_SECRET=<ZOHO_CLIENT_SECRET>
-```
-
 No configures `SEED_ADMIN_PASSWORD` en la Application salvo durante una operación manual y controlada fuera del contenedor. El runtime no ejecuta el seed.
 
 El Dockerfile ya define:
@@ -97,17 +90,11 @@ En **Domains**:
 
 La dirección configurada en **Remote Servers** y el destino del DNS cumplen funciones distintas. Dokploy puede administrar el nodo remoto por su IP privada —por ejemplo, para SSH, despliegues y órdenes Docker dentro de una red interna— mientras que el registro público `A` o `AAAA` debe apuntar a una dirección del mismo nodo accesible desde Internet. No cambies el DNS a una IP privada porque el validador de Dokploy la muestre como dirección esperada: algunas versiones comparan el dominio con la dirección administrativa guardada para el Remote Server, aunque esa dirección no sea el punto de entrada público.
 
-`NEXTAUTH_URL` debe coincidir exactamente con el origen HTTPS público, sin rutas adicionales. Si el dominio cambia, actualiza esta variable y la configuración de Zoho antes de redesplegar.
+`NEXTAUTH_URL` debe coincidir exactamente con el origen HTTPS público, sin rutas adicionales. Si el dominio cambia, actualiza esta variable antes de redesplegar.
 
-## 6. Configurar Zoho OAuth
+## 6. Autenticación local
 
-En Zoho Developer Console registra como callback autorizado:
-
-```text
-https://<DOMINIO_DE_PRODUCCION>/api/auth/callback/zoho
-```
-
-La combinación de dominio, protocolo y ruta debe coincidir exactamente. Mantén también el callback local que utilices en desarrollo, si aplica.
+Calendar usa únicamente credenciales locales. Administración crea una contraseña temporal, la entrega de forma controlada y obliga a cambiarla en el primer inicio de sesión.
 
 ## 7. Healthcheck
 
@@ -139,7 +126,7 @@ No devuelve URLs, credenciales ni mensajes internos. Si la versión de Dokploy p
 4. Revisa los logs de runtime: `prisma migrate deploy` debe completar antes de `next start`.
 5. Confirma que el contenedor aparece healthy.
 6. Abre `https://<DOMINIO_DE_PRODUCCION>/api/health` y confirma el estado `ok`.
-7. Prueba login local y, si está configurado, login Zoho.
+7. Prueba el login con una cuenta local y el cambio obligatorio de contraseña temporal.
 
 El primer arranque puede tardar más por instalación/build y migraciones. No interrumpas el despliegue mientras Prisma tenga una migración en curso.
 
@@ -245,12 +232,6 @@ No sustituyas el comando por `db push`.
 - Confirma `NEXTAUTH_URL` con el dominio HTTPS exacto.
 - Confirma que `NEXTAUTH_SECRET` esté definido y estable entre redespliegues.
 - Revisa que el usuario esté ACTIVE y tenga una asignación de rol válida.
-
-### Zoho devuelve Callback u OAuthAccountNotLinked
-
-- Comprueba las dos variables Zoho.
-- Comprueba el callback exacto en Zoho Developer Console.
-- Confirma que la cuenta no esté almacenada como una identidad local incompatible con el flujo de enlace esperado.
 
 ### Resend y job de notificaciones
 

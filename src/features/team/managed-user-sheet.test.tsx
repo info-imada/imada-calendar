@@ -33,7 +33,7 @@ describe("ManagedUserSheet", () => {
   afterEach(cleanup);
   beforeEach(() => vi.clearAllMocks());
 
-  it("guides a new user through identity, authentication, access and confirmation", async () => {
+  it("guides a new user through identity, access and confirmation", async () => {
     const user = userEvent.setup();
     render(
       <ManagedUserSheet
@@ -47,11 +47,9 @@ describe("ManagedUserSheet", () => {
     expect(screen.getByRole("dialog", { name: "Nuevo usuario" })).toBeVisible();
     expect(screen.getByPlaceholderText("Ej. Ana Torres")).toBeVisible();
     expect(screen.getByPlaceholderText("ana.torres@combilift.com")).toBeVisible();
-    expect(screen.getByText("Paso 1 de 4")).toBeVisible();
+    expect(screen.getByText("Paso 1 de 3")).toBeVisible();
     await user.type(screen.getByLabelText("Nombre completo"), "Ana Torres");
     await user.type(screen.getByLabelText("Correo electrónico"), "ana@example.com");
-    await user.click(screen.getByRole("button", { name: "Siguiente" }));
-    expect(screen.getByRole("combobox", { name: "Método de acceso" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
     expect(screen.getByRole("combobox", { name: "Rol inicial" })).toBeVisible();
     expect(screen.getByRole("combobox", { name: "Alcance inicial" })).toBeVisible();
@@ -66,7 +64,7 @@ describe("ManagedUserSheet", () => {
 
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
 
-    expect(screen.getByText("Paso 1 de 4")).toBeVisible();
+    expect(screen.getByText("Paso 1 de 3")).toBeVisible();
     expect(screen.getByText("Indica el nombre completo.")).toBeVisible();
     expect(screen.getByText("Indica un correo electrónico válido.")).toBeVisible();
   });
@@ -87,7 +85,7 @@ describe("ManagedUserSheet", () => {
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "ana@example.com" } });
     fireEvent.submit(form!);
 
-    expect(screen.getByText("Paso 2 de 4")).toBeVisible();
+    expect(screen.getByText("Paso 2 de 3")).toBeVisible();
     expect(mocks.createManagedUser).not.toHaveBeenCalled();
   });
 
@@ -107,8 +105,7 @@ describe("ManagedUserSheet", () => {
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "ana@example.com" } });
     fireEvent.submit(form!);
     fireEvent.submit(form!);
-    fireEvent.submit(form!);
-    expect(screen.getByText("Paso 4 de 4")).toBeVisible();
+    expect(screen.getByText("Paso 3 de 3")).toBeVisible();
 
     fireEvent.submit(form!);
     expect(mocks.createManagedUser).not.toHaveBeenCalled();
@@ -134,7 +131,6 @@ describe("ManagedUserSheet", () => {
 
     fireEvent.change(screen.getByLabelText("Nombre completo"), { target: { value: "Ana Torres" } });
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "ana@example.com" } });
-    await user.click(screen.getByRole("button", { name: "Siguiente" }));
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
 
     await user.click(screen.getByRole("combobox", { name: "Rol inicial" }));
@@ -162,16 +158,11 @@ describe("ManagedUserSheet", () => {
     fireEvent.change(screen.getByLabelText("Nombre completo"), { target: { value: "Ana Torres" } });
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "ana@example.com" } });
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
-    await user.click(screen.getByRole("combobox", { name: "Método de acceso" }));
-    await user.click(await screen.findByRole("option", { name: "Cuenta local" }));
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Método de acceso" })).toHaveTextContent("Cuenta local"));
-    await user.click(screen.getByRole("button", { name: "Siguiente" }));
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
     fireEvent.click(screen.getByRole("button", { name: "Crear usuario" }));
 
     await waitFor(() => expect(mocks.createManagedUser).toHaveBeenCalledWith({
       accessStatus: "ACTIVE",
-      authMethod: "LOCAL",
       email: "ana@example.com",
       name: "Ana Torres",
       roleId: "cmrl0x4sa001480o3h9q67aaa",
@@ -179,27 +170,6 @@ describe("ManagedUserSheet", () => {
     }));
     expect(await screen.findByText("Combi-temporal9!")).toBeVisible();
     expect(screen.getByText("Guárdala ahora")).toBeVisible();
-  });
-
-  it("keeps the email immutable for a Zoho-linked identity", () => {
-    render(
-      <ManagedUserSheet
-        member={{
-          email: "ana@example.com",
-          hasZohoAccount: true,
-          id: "cmrl0x4sa000280o3h9q67aaa",
-          name: "Ana Torres",
-        }}
-        model={model}
-        onOpenChange={vi.fn()}
-        onSaved={vi.fn()}
-        open
-      />,
-    );
-
-    expect(screen.getByRole("dialog", { name: "Editar usuario" })).toBeVisible();
-    expect(screen.getByLabelText("Correo electrónico")).toBeDisabled();
-    expect(screen.getByText(/vinculado a Zoho/i)).toBeVisible();
   });
 
   it("allows an administrator to edit the role and scope together with the identity", async () => {
@@ -219,7 +189,6 @@ describe("ManagedUserSheet", () => {
             teamId: null,
           }],
           email: "ana@example.com",
-          hasZohoAccount: false,
           id: "user-1",
           name: "Ana Torres",
         }}

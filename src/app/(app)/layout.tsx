@@ -16,7 +16,7 @@ export default async function AuthenticatedAppLayout({ children }: { children: R
   const [canAccessAdministration, canAccessTeam, canAccessWorkLogs] = await Promise.all([
     requireAdministrationAccess(user.id).then(() => true).catch(() => false),
     canAccessPermissionAnywhere(user.id, "availability:read"),
-    Promise.all([
+    user.legacyIdentity ? Promise.resolve(true) : Promise.all([
       canAccessPermissionAnywhere(user.id, "worklog:read"),
       canAccessPermissionAnywhere(user.id, "worklog:create"),
       canAccessPermissionAnywhere(user.id, "worklog:update"),

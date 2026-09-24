@@ -16,6 +16,7 @@ import {
   createCustomer,
   createCustomerLocation,
   createTeam,
+  deleteCountry,
   deleteCustomer,
   deleteTeam,
   setCustomerStatus,
@@ -247,7 +248,13 @@ function TeamDeleteButton({ team }: { team: { id: string; name: string } }) {
         toast.success("Equipo eliminado");
         router.refresh();
       } else {
-        toast.error(result.errorCode === "NOT_FOUND" ? "El equipo ya no existe" : "No fue posible eliminar el equipo");
+        toast.error(
+          result.errorCode === "NOT_FOUND"
+            ? "El equipo ya no existe"
+            : result.errorCode === "CONFLICT" && result.dependencyLabels?.length
+              ? `No se puede eliminar: ${result.dependencyLabels.join(", ")}.`
+              : "No fue posible eliminar el equipo",
+        );
       }
     });
   }
@@ -266,12 +273,66 @@ function TeamDeleteButton({ team }: { team: { id: string; name: string } }) {
       </Button>
       <ConfirmActionDialog
         confirmLabel="Eliminar equipo"
-        description={`Se eliminará “${team.name}” y se quitarán sus asignaciones, permisos y referencias opcionales de actividades. Esta acción no se puede deshacer.`}
+        description={`Eliminarás “${team.name}” permanentemente solo si no tiene actividades, jornadas, asignaciones ni permisos asociados. Esta acción no se puede deshacer.`}
         destructive
         onConfirm={confirmDelete}
         onOpenChange={setOpen}
         open={open}
         title="Eliminar equipo"
+      />
+    </>
+  );
+}
+
+function CountryDeleteButton({
+  country,
+}: {
+  country: AdministrationModel["countries"][number];
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  function confirmDelete() {
+    setOpen(false);
+    startTransition(async () => {
+      const result = await deleteCountry({ countryId: country.id });
+      if (result.success) {
+        toast.success("País y equipos vacíos eliminados");
+        router.refresh();
+        return;
+      }
+
+      toast.error(
+        result.errorCode === "NOT_FOUND"
+          ? "El país ya no existe"
+          : result.errorCode === "CONFLICT" && result.dependencyLabels?.length
+            ? `No se puede eliminar: ${result.dependencyLabels.join(", ")}.`
+            : "No fue posible eliminar el país",
+      );
+    });
+  }
+
+  return (
+    <>
+      <Button
+        aria-label={`Eliminar país ${country.name}`}
+        disabled={pending}
+        onClick={() => setOpen(true)}
+        size="sm"
+        variant="ghost"
+      >
+        <Trash2Icon />
+        <span className="sr-only">Eliminar país</span>
+      </Button>
+      <ConfirmActionDialog
+        confirmLabel="Eliminar país"
+        description={`Eliminarás “${country.name}” y sus equipos únicamente si no hay actividades, jornadas, asignaciones ni permisos relacionados. No se modificarán datos históricos. Esta acción no se puede deshacer.`}
+        destructive
+        onConfirm={confirmDelete}
+        onOpenChange={setOpen}
+        open={open}
+        title="Eliminar país"
       />
     </>
   );
@@ -569,7 +630,7 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
           <Card className="card-enterprise">
             <CardHeader><CardTitle>{administrationMessages.countries.title}</CardTitle><CardDescription>Territorios y equipos disponibles para la operación.</CardDescription></CardHeader>
             <CardContent>
-              {model.countries.length ? <div className="grid gap-3 md:grid-cols-2">{model.countries.map((country) => <div className="rounded-xl border border-border p-3 sm:p-4" key={country.id}><div className="flex items-center gap-3"><Building2Icon className="size-4 text-primary" /><div><p className="font-medium">{country.name}</p><p className="mono-code text-xs text-muted-foreground">{country.code}</p></div></div><div className="mt-3 space-y-2">{country.teams.length ? country.teams.map((team) => <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-border/70 px-2 py-1.5" key={team.id}><Badge className="min-w-0 max-w-full truncate" variant="outline">{team.name}</Badge><div className="flex shrink-0 items-center gap-1"><TeamSheet countries={model.countries} team={{ ...team, countryId: country.id }} /><TeamDeleteButton team={team} /></div></div>) : <span className="text-xs text-muted-foreground">Sin equipos</span>}</div></div>)}</div> : <Alert><Building2Icon /><AlertTitle>{administrationMessages.countries.empty}</AlertTitle><AlertDescription>Crea el primer país para habilitar equipos y actividades.</AlertDescription></Alert>}
+              {model.countries.length ? <div className="grid gap-3 md:grid-cols-2">{model.countries.map((country) => <div className="rounded-xl border border-border p-3 sm:p-4" key={country.id}><div className="flex items-center justify-between gap-3"><div className="flex min-w-0 items-center gap-3"><Building2Icon className="size-4 shrink-0 text-primary" /><div className="min-w-0"><p className="truncate font-medium">{country.name}</p><p className="mono-code text-xs text-muted-foreground">{country.code}</p></div></div><CountryDeleteButton country={country} /></div><div className="mt-3 space-y-2">{country.teams.length ? country.teams.map((team) => <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-border/70 px-2 py-1.5" key={team.id}><Badge className="min-w-0 max-w-full truncate" variant="outline">{team.name}</Badge><div className="flex shrink-0 items-center gap-1"><TeamSheet countries={model.countries} team={{ ...team, countryId: country.id }} /><TeamDeleteButton team={team} /></div></div>) : <span className="text-xs text-muted-foreground">Sin equipos</span>}</div></div>)}</div> : <Alert><Building2Icon /><AlertTitle>{administrationMessages.countries.empty}</AlertTitle><AlertDescription>Crea el primer país para habilitar equipos y actividades.</AlertDescription></Alert>}
             </CardContent>
           </Card>
         </TabsContent>

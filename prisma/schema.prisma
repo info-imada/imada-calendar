@@ -65,6 +65,7 @@ enum WorkLogStatus {
   IN_PROGRESS
   COMPLETION_PENDING
   COMPLETED
+  CANCELLED
 }
 
 model User {
@@ -86,6 +87,7 @@ model User {
   availability               Availability[]
   notifications              Notification[]
   credential                 UserCredential?
+  legacyIdentity             LegacyIdentity?
   workLogs                   WorkLog[]
   workLogAttachments         WorkLogAttachment[]
   createdAt                  DateTime                 @default(now())
@@ -104,6 +106,27 @@ model UserCredential {
   updatedAt          DateTime  @updatedAt
 
   @@map("calendar_user_credentials")
+}
+
+/// Identidad de solo enlace entre una cuenta Calendar y una identidad de una
+/// aplicación externa. Nunca crea una relación ni una escritura sobre la tabla
+/// legacy de origen.
+model LegacyIdentity {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source           String   @db.VarChar(64)
+  legacyUserId     String   @db.VarChar(191)
+  legacyEmail      String   @db.VarChar(320)
+  legacyRoleKey    String?  @db.VarChar(64)
+  requestedRoleKey String?  @db.VarChar(64)
+  activatedAt      DateTime @default(now())
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([source, legacyUserId])
+  @@unique([source, legacyEmail])
+  @@map("calendar_legacy_identities")
 }
 
 model LoginAttempt {
@@ -181,35 +204,35 @@ model Team {
 }
 
 model Customer {
-  id         String     @id @default(cuid())
-  name       String
-  code       String?    @unique
-  isActive   Boolean    @default(true)
-  activities Activity[]
-  locations  CustomerLocation[]
-  workLogs   WorkLog[]
+  id           String             @id @default(cuid())
+  name         String
+  code         String?            @unique
+  isActive     Boolean            @default(true)
+  activities   Activity[]
+  locations    CustomerLocation[]
+  workLogs     WorkLog[]
   legacySource String?
   legacyId     String?
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
 
-  @@index([isActive, name])
   @@unique([legacySource, legacyId])
+  @@index([isActive, name])
   @@map("calendar_customers")
 }
 
 model CustomerLocation {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   customerId   String
-  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer     Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
   name         String
-  sortOrder    Int      @default(0)
-  isActive     Boolean  @default(true)
+  sortOrder    Int       @default(0)
+  isActive     Boolean   @default(true)
   workLogs     WorkLog[]
   legacySource String?
   legacyId     String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   @@unique([customerId, name])
   @@unique([legacySource, legacyId])
@@ -331,78 +354,85 @@ model Priority {
 }
 
 model Activity {
-  id           String             @id @default(cuid())
-  title        String
-  description  String?            @db.Text
-  startsAt     DateTime
-  endsAt       DateTime
-  allDay       Boolean            @default(false)
-  countryId    String
-  country      Country            @relation(fields: [countryId], references: [id])
-  teamId       String?
-  team         Team?              @relation(fields: [teamId], references: [id])
-  customerId   String?
-  customer     Customer?          @relation(fields: [customerId], references: [id])
-  typeId       String
-  type         ActivityType       @relation(fields: [typeId], references: [id])
-  statusId     String
-  status       ActivityStatus     @relation(fields: [statusId], references: [id])
-  priorityId   String
-  priority     Priority           @relation(fields: [priorityId], references: [id])
-  assignedToId String?
-  assignedTo   User?              @relation("AssignedActivities", fields: [assignedToId], references: [id])
-  createdById  String
-  createdBy    User               @relation("CreatedActivities", fields: [createdById], references: [id])
-  partNumber   String?
-  partUrl      String?            @db.VarChar(2048)
-  seriesId     String?
-  series       ActivitySeries?    @relation(fields: [seriesId], references: [id])
-  comments     ActivityComment[]
-  reminders    ActivityReminder[]
-  workLog      WorkLog?
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
+  id                        String                     @id @default(cuid())
+  title                     String
+  description               String?                    @db.Text
+  startsAt                  DateTime
+  endsAt                    DateTime
+  allDay                    Boolean                    @default(false)
+  countryId                 String
+  country                   Country                    @relation(fields: [countryId], references: [id])
+  teamId                    String?
+  team                      Team?                      @relation(fields: [teamId], references: [id])
+  customerId                String?
+  customer                  Customer?                  @relation(fields: [customerId], references: [id])
+  typeId                    String
+  type                      ActivityType               @relation(fields: [typeId], references: [id])
+  statusId                  String
+  status                    ActivityStatus             @relation(fields: [statusId], references: [id])
+  priorityId                String
+  priority                  Priority                   @relation(fields: [priorityId], references: [id])
+  assignedToId              String?
+  assignedTo                User?                      @relation("AssignedActivities", fields: [assignedToId], references: [id])
+  createdById               String
+  createdBy                 User                       @relation("CreatedActivities", fields: [createdById], references: [id])
+  partNumber                String?
+  partUrl                   String?                    @db.VarChar(2048)
+  seriesId                  String?
+  series                    ActivitySeries?            @relation(fields: [seriesId], references: [id])
+  comments                  ActivityComment[]
+  reminders                 ActivityReminder[]
+  workLog                   WorkLog?
+  controlHorarioWorkLogLink ControlHorarioWorkLogLink?
+  /// Gate persistente para la sincronización automática WorkLog → Activity.
+  /// Solo la acción administrativa explícita de resincronización puede limpiarlo.
+  workLogStatusOverrideAt   DateTime?
+  createdAt                 DateTime                   @default(now())
+  updatedAt                 DateTime                   @updatedAt
 
   @@index([countryId, startsAt])
   @@index([teamId, startsAt])
   @@index([assignedToId, startsAt])
+  @@index([assignedToId, statusId, startsAt])
   @@index([customerId, startsAt])
   @@index([statusId, startsAt])
   @@map("calendar_activities")
 }
 
 model WorkLog {
-  id                 String            @id @default(cuid())
-  userId             String
-  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  activityId         String?           @unique
-  activity           Activity?         @relation(fields: [activityId], references: [id], onDelete: SetNull)
-  countryId          String
-  country            Country           @relation(fields: [countryId], references: [id])
-  teamId             String?
-  team               Team?             @relation(fields: [teamId], references: [id], onDelete: SetNull)
-  customerId         String?
-  customer           Customer?         @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  customerLocationId String?
-  customerLocation   CustomerLocation? @relation(fields: [customerLocationId], references: [id], onDelete: SetNull)
-  workDate           DateTime          @db.Date
-  timezone           String            @default("America/Panama") @db.VarChar(64)
-  startedAt          DateTime
-  endedAt            DateTime?
-  durationMinutes    Int?
-  status             WorkLogStatus     @default(IN_PROGRESS)
-  startResetUsedAt   DateTime?
-  completedAt        DateTime?
-  activeKey          String?           @unique
-  draftNotifiedAt    DateTime?
-  machineReference   String?           @db.VarChar(255)
-  location           String?           @db.VarChar(255)
-  description        String?           @db.Text
-  attachments        WorkLogAttachment[]
-  legacySource       String?
-  legacyId           String?
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
+  id                          String              @id @default(cuid())
+  userId                      String
+  user                        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activityId                  String?             @unique
+  activity                    Activity?           @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  activityStatusBeforeStartId String?
+  countryId                   String
+  country                     Country             @relation(fields: [countryId], references: [id])
+  teamId                      String?
+  team                        Team?               @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  customerId                  String?
+  customer                    Customer?           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customerLocationId          String?
+  customerLocation            CustomerLocation?   @relation(fields: [customerLocationId], references: [id], onDelete: SetNull)
+  workDate                    DateTime            @db.Date
+  timezone                    String              @default("America/Panama") @db.VarChar(64)
+  startedAt                   DateTime
+  endedAt                     DateTime?
+  durationMinutes             Int?
+  status                      WorkLogStatus       @default(IN_PROGRESS)
+  startResetUsedAt            DateTime?
+  completedAt                 DateTime?
+  cancelledAt                 DateTime?
+  activeKey                   String?             @unique
+  draftNotifiedAt             DateTime?
+  machineReference            String?             @db.VarChar(255)
+  location                    String?             @db.VarChar(255)
+  description                 String?             @db.Text
+  attachments                 WorkLogAttachment[]
+  legacySource                String?
+  legacyId                    String?
+  createdAt                   DateTime            @default(now())
+  updatedAt                   DateTime            @updatedAt
 
   @@unique([legacySource, legacyId])
   @@index([userId, workDate])
@@ -434,6 +464,22 @@ model WorkLogAttachment {
   @@unique([legacySource, legacyId])
   @@index([userId, workLogId])
   @@map("calendar_work_log_attachments")
+}
+
+/// Calendar-owned bridge to a shared Control Horario `work_logs.id`.
+/// There is deliberately no Prisma relation or foreign key to Laravel: Prisma
+/// must never govern that schema. `workLogId` is an unsigned bigint in MySQL
+/// and is serialized only at the read-model boundary.
+model ControlHorarioWorkLogLink {
+  id                       String   @id @default(cuid())
+  activityId               String   @unique
+  activity                 Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  workLogId                BigInt   @unique @db.UnsignedBigInt
+  previousActivityStatusId String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  @@map("calendar_control_horario_work_log_links")
 }
 
 model ActivitySeries {
@@ -510,23 +556,23 @@ model Notification {
 }
 
 model EmailNotification {
-  id             String              @id @default(cuid())
-  kind           NotificationKind
-  entityType     String
-  entityId       String
-  payload        Json
-  dedupeKey      String              @unique
-  toRecipients   Json
-  ccRecipients   Json
-  status         EmailDeliveryStatus @default(PENDING)
-  attemptCount   Int                 @default(0)
-  nextAttemptAt  DateTime            @default(now())
-  lockedAt       DateTime?
-  sentAt         DateTime?
-  providerId     String?
-  lastError      String?             @db.Text
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
+  id            String              @id @default(cuid())
+  kind          NotificationKind
+  entityType    String
+  entityId      String
+  payload       Json
+  dedupeKey     String              @unique
+  toRecipients  Json
+  ccRecipients  Json
+  status        EmailDeliveryStatus @default(PENDING)
+  attemptCount  Int                 @default(0)
+  nextAttemptAt DateTime            @default(now())
+  lockedAt      DateTime?
+  sentAt        DateTime?
+  providerId    String?
+  lastError     String?             @db.Text
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
 
   @@index([status, nextAttemptAt, lockedAt])
   @@index([entityType, entityId, createdAt])

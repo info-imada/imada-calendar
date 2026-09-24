@@ -61,7 +61,6 @@ export type TeamMember = {
   email: string;
   accessStatus?: AccessStatus;
   hasLocalCredential?: boolean;
-  hasZohoAccount?: boolean;
   activities: number;
   nextAbsence: string | null;
   scope?: string;
@@ -203,7 +202,7 @@ function MemberDetail({
               <div>
                 <p className="text-xs text-muted-foreground">Inicio de sesión</p>
                 <p className="mt-1 text-sm font-medium">
-                  {member.hasLocalCredential ? "Cuenta local" : "Proveedor externo"}
+                  {member.hasLocalCredential ? "Cuenta local" : "Sin credencial local"}
                 </p>
               </div>
               <div>
@@ -603,7 +602,7 @@ export function TeamWorkspace({
         description={selectedMember?.email}
         eyebrow="Usuario"
         heading={selectedMember?.name}
-        metadata={selectedMember ? <div className="mt-3 flex flex-wrap gap-2"><Badge className={statusClasses[selectedMember.accessStatus ?? "ACTIVE"]} variant="outline">{statusLabels[selectedMember.accessStatus ?? "ACTIVE"]}</Badge><Badge variant="outline">{selectedMember.hasLocalCredential ? "Cuenta local" : selectedMember.hasZohoAccount ? "Cuenta Zoho" : "Zoho pendiente"}</Badge></div> : null}
+        metadata={selectedMember ? <div className="mt-3 flex flex-wrap gap-2"><Badge className={statusClasses[selectedMember.accessStatus ?? "ACTIVE"]} variant="outline">{statusLabels[selectedMember.accessStatus ?? "ACTIVE"]}</Badge><Badge variant="outline">{selectedMember.hasLocalCredential ? "Cuenta local" : "Sin credencial local"}</Badge></div> : null}
         onOpenChange={(open) => !open && setSelectedId(null)}
         open={Boolean(selectedMember)}
         title="Detalle de usuario"
@@ -617,7 +616,6 @@ export function TeamWorkspace({
           member={managedEditor?.member ? {
             assignments: managedEditor.member.assignments,
             email: managedEditor.member.email,
-            hasZohoAccount: Boolean(managedEditor.member.hasZohoAccount),
             id: managedEditor.member.id,
             name: managedEditor.member.name,
           } : undefined}
