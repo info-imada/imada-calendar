@@ -151,11 +151,13 @@ Los read models deben aplicar scopes antes de devolver registros. `src/lib/activ
 
 ## Notificaciones y Resend
 
-- Las mutaciones escriben `EmailNotification` en la misma transacción que el dominio y AuditLog.
+- Las mutaciones escriben `EmailNotification`, `Notification` in-app cuando aplica, y AuditLog en la misma transacción de dominio.
 - Cada fila representa una sola llamada a Resend con `toRecipients` y `ccRecipients`; `dedupeKey` evita duplicados por evento.
 - El dispatcher reclama filas mediante estado/lease, intenta inmediatamente post-commit y reintenta desde `POST /api/jobs/notifications`.
 - El job usa bearer `NOTIFICATION_JOB_SECRET`; no es un endpoint genérico de envío.
 - Las plantillas HTML/texto viven en `src/lib/email/templates/` y escapan contenido controlado por usuarios.
+- `calendar_notifications.readAt` es la fuente única para leído/no leído. El endpoint de bandeja deriva siempre el usuario de sesión; ningún cliente puede solicitar ni actualizar notificaciones de otro usuario.
+- `E2E_EMAIL_RECIPIENT_OVERRIDE`, cuando se configura en servidor, se aplica al límite final de entrega y cubre envíos directos y reintentos.
 
 ## Despliegue de producción
 

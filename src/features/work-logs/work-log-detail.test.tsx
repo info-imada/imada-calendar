@@ -88,7 +88,8 @@ describe("WorkLogDetail", () => {
       }],
     }} />);
 
-    expect(screen.getByText("Control Horario")).toBeVisible();
+    expect(screen.getByText(/solo lectura porque fue creado fuera de Calendar/i)).toBeVisible();
+    expect(screen.queryByText("Control Horario")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /evidencia\.jpg/i })).toHaveAttribute(
       "href",
       "/api/work-logs/71/attachments/712?source=CONTROL_HORARIO",

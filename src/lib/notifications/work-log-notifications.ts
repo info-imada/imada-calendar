@@ -2,10 +2,42 @@ import "server-only";
 
 import { NotificationKind, type Prisma } from "@prisma/client";
 
+import { createInAppNotifications } from "@/lib/notifications/in-app-notifications";
 import { composeEmailRecipients, notificationDedupeKey, resolveWorkLogAdministrators } from "@/lib/notifications/recipients";
 import type { SharedWorkLogNotificationInput } from "@/lib/notifications/types";
 
 export type WorkLogNotificationKind = "WORK_LOG_DRAFT" | "WORK_LOG_COMPLETED" | "WORK_LOG_ADMIN_UPDATED";
+
+/**
+ * Lifecycle notices that belong only in the in-app inbox. They intentionally
+ * do not add enum values to the durable email outbox: starting or cancelling
+ * a work log is relevant context for the linked activity, not an email event.
+ */
+export async function createWorkLogInAppNotification(
+  transaction: Prisma.TransactionClient,
+  input: {
+    eventId: string;
+    kind: "WORK_LOG_STARTED" | "WORK_LOG_CANCELLED";
+    workLogId: string;
+    source: "CALENDAR" | "CONTROL_HORARIO";
+    actorId: string;
+    recipients: readonly string[];
+    title: string;
+    body: string;
+  },
+) {
+  return createInAppNotifications(transaction, {
+    eventId: input.eventId,
+    kind: input.kind,
+    entityType: "WorkLog",
+    entityId: input.workLogId,
+    source: input.source,
+    actorId: input.actorId,
+    recipients: input.recipients,
+    title: input.title,
+    body: input.body,
+  });
+}
 
 export type QueueWorkLogNotificationInput = {
   eventId: string;
@@ -30,11 +62,12 @@ export async function queueWorkLogNotification(
       workDate: true,
       startedAt: true,
       endedAt: true,
+      completedAt: true,
       durationMinutes: true,
       machineReference: true,
       location: true,
       description: true,
-      attachments: { select: { id: true, originalName: true, mimeType: true } },
+      attachments: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } },
       user: { select: { id: true, name: true, email: true } },
       countryId: true,
       country: { select: { name: true } },
@@ -64,6 +97,7 @@ export async function queueWorkLogNotification(
         timezone: shared.timezone,
         startedAt: shared.startedAt,
         endedAt: shared.endedAt,
+        completedAt: shared.completedAt,
         durationMinutes: shared.durationMinutes,
         status: shared.status,
         description: shared.description,
@@ -83,6 +117,7 @@ export async function queueWorkLogNotification(
         timezone: workLog!.timezone,
         startedAt: workLog!.startedAt.toISOString(),
         endedAt: workLog!.endedAt?.toISOString() ?? null,
+        completedAt: workLog!.completedAt?.toISOString() ?? null,
         durationMinutes: workLog!.durationMinutes,
         status: workLog!.status,
         description: workLog!.description,
@@ -118,5 +153,25 @@ export async function queueWorkLogNotification(
     },
     select: { id: true },
   });
+  // A draft is saved progress, not an inbox interruption. Completion and an
+  // administrator's correction are business events users need to find again.
+  if (input.kind !== "WORK_LOG_DRAFT") {
+    await createInAppNotifications(transaction, {
+      eventId: input.eventId,
+      kind: input.kind,
+      entityType: "WorkLog",
+      entityId: payloadWorkLog.id,
+      source: payloadWorkLog.source,
+      // Completion deliberately confirms the result to its technician.
+      actorId: input.kind === "WORK_LOG_COMPLETED" ? null : input.actorId,
+      recipients: [shared?.technician.id ?? workLog!.userId],
+      title: input.kind === "WORK_LOG_COMPLETED"
+        ? "Registro de tarea completado"
+        : "Registro de tarea actualizado por administración",
+      body: input.kind === "WORK_LOG_COMPLETED"
+        ? "Tu registro de tarea se completó correctamente."
+        : "Un administrador actualizó tu registro de tarea.",
+    });
+  }
   return [row.id];
 }

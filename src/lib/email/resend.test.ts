@@ -42,6 +42,23 @@ describe("sendEmail", () => {
     );
   });
 
+  it("enforces the E2E recipient override at the final send boundary", async () => {
+    process.env.E2E_EMAIL_RECIPIENT_OVERRIDE = "it1@combilift.es";
+    mocks.send.mockResolvedValue({ data: { id: "email-e2e" }, error: null });
+
+    await sendEmail({
+      cc: ["admin@example.com"],
+      subject: "Prueba",
+      text: "Contenido",
+      to: ["tech@example.com"],
+    });
+
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({
+      to: ["it1@combilift.es"],
+      cc: undefined,
+    }));
+  });
+
   it("returns a typed failure without throwing provider errors", async () => {
     mocks.send.mockResolvedValue({ data: null, error: { message: "rate limited" } });
 

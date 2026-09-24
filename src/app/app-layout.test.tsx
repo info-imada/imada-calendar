@@ -5,6 +5,8 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard" }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: vi.fn().mockResolvedValue({ id: "active-user", email: "ana@combilift.com", name: "Ana Torres" }) }));
 vi.mock("@/lib/permissions", () => ({ canAccessPermissionAnywhere: vi.fn().mockResolvedValue(true), requireAdministrationAccess: vi.fn().mockRejectedValue(new Error("FORBIDDEN")) }));
+vi.mock("@/lib/prisma", () => ({ getPrisma: vi.fn(() => ({})) }));
+vi.mock("@/lib/notifications/in-app-notifications", () => ({ getNotificationInbox: vi.fn().mockResolvedValue({ unreadCount: 0, items: [] }) }));
 vi.mock("next-auth/react", () => ({ signOut: vi.fn() }));
 
 import AppLayout from "@/app/(app)/layout";

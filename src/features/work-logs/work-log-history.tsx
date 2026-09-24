@@ -13,8 +13,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { WorkLogDetail } from "@/features/work-logs/work-log-detail";
 import { WorkLogFilters, type WorkLogFilterState } from "@/features/work-logs/work-log-filters";
 import type { WorkLogHistoryModel, WorkLogPresentation } from "@/features/work-logs/work-log-types";
+import { formatDate, formatDuration, formatWorkLogStatus, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 
-const statusLabels = { IN_PROGRESS: "Jornada en curso", COMPLETION_PENDING: "Finalización marcada", COMPLETED: "Completada", CANCELLED: "Cancelada" } as const;
 
 function statusClass(status: WorkLogPresentation["status"]) {
   if (status === "COMPLETED") return "status-success";
@@ -33,9 +33,10 @@ function buildSearchParams(filters: WorkLogFilterState, page = 1) {
   return params;
 }
 
-export function WorkLogHistory({ initialFilters, initialWorkLogId, model }: {
+export function WorkLogHistory({ initialFilters, initialWorkLogId, initialHistoryId, model }: {
   initialFilters: WorkLogFilterState;
   initialWorkLogId?: string;
+  initialHistoryId?: string;
   model: WorkLogHistoryModel;
 }) {
   const pathname = usePathname();
@@ -44,7 +45,7 @@ export function WorkLogHistory({ initialFilters, initialWorkLogId, model }: {
   const [exporting, setExporting] = useState(false);
   const [isPending, startTransition] = useTransition();
   const highlightedWorkLogId = initialWorkLogId ?? model.highlightedWorkLogId ?? null;
-  const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(highlightedWorkLogId ? `calendar:${highlightedWorkLogId}` : null);
+  const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(initialHistoryId ?? model.highlightedHistoryId ?? (highlightedWorkLogId ? `calendar:${highlightedWorkLogId}` : null));
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -92,9 +93,9 @@ export function WorkLogHistory({ initialFilters, initialWorkLogId, model }: {
     <p className="text-xs text-muted-foreground">{resultSummary} · se actualiza cada 30 segundos mientras esta pestaña está activa.</p>
     {isPending ? <div className="space-y-3"><Skeleton className="h-28 w-full" /><Skeleton className="h-28 w-full" /></div> : !model.items.length ? <div className="card-enterprise p-6 text-center text-sm text-muted-foreground">No hay registros que coincidan con estos filtros.</div> : <>
       <div className="grid min-w-0 gap-3 md:hidden">{model.items.map((item) => <WorkLogDetail key={item.historyId} workLog={item} />)}</div>
-      <div className="hidden min-w-0 overflow-hidden rounded-xl border border-border md:block"><Table className="min-w-[820px]"><TableHeader className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground"><TableRow><TableHead className="px-3 py-3">Fecha</TableHead><TableHead className="px-3 py-3">Técnico</TableHead><TableHead className="px-3 py-3">Cliente</TableHead><TableHead className="px-3 py-3">Referencia</TableHead><TableHead className="px-3 py-3">Duración</TableHead><TableHead className="px-3 py-3">Estado</TableHead><TableHead className="px-3 py-3 text-right"><span className="sr-only">Acciones</span></TableHead></TableRow></TableHeader><TableBody>{model.items.map((item) => <TableRow className={item.historyId === selectedHistoryId ? "bg-primary/5" : undefined} key={item.historyId}><TableCell className="px-3 py-3">{item.workDate}</TableCell><TableCell className="px-3 py-3">{item.technician.name ?? item.technician.email}</TableCell><TableCell className="px-3 py-3">{item.customer?.name ?? "—"}</TableCell><TableCell className="px-3 py-3">{item.machineReference ?? "—"}</TableCell><TableCell className="px-3 py-3">{item.durationMinutes === null ? "—" : `${item.durationMinutes} min`}</TableCell><TableCell className="px-3 py-3"><div className="flex flex-wrap gap-1"><Badge className={statusClass(item.status)} variant="outline">{statusLabels[item.status]}</Badge>{item.source === "CONTROL_HORARIO" ? <Badge variant="secondary">Control Horario</Badge> : null}</div></TableCell><TableCell className="px-3 py-3 text-right"><Button aria-label={`Ver detalles de ${item.id}`} onClick={() => setSelectedHistoryId(item.historyId)} size="sm" type="button" variant="ghost"><ExternalLinkIcon /> Detalles</Button></TableCell></TableRow>)}</TableBody></Table></div>
+      <div className="hidden min-w-0 overflow-hidden rounded-xl border border-border md:block"><Table className="min-w-[820px]"><TableHeader className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground"><TableRow><TableHead className="px-3 py-3">Fecha</TableHead><TableHead className="px-3 py-3">Técnico</TableHead><TableHead className="px-3 py-3">Cliente</TableHead><TableHead className="px-3 py-3">Referencia</TableHead><TableHead className="px-3 py-3">Duración</TableHead><TableHead className="px-3 py-3">Estado</TableHead><TableHead className="px-3 py-3 text-right"><span className="sr-only">Acciones</span></TableHead></TableRow></TableHeader><TableBody>{model.items.map((item) => <TableRow className={item.historyId === selectedHistoryId ? "bg-primary/5" : undefined} key={item.historyId}><TableCell className="px-3 py-3">{formatDate(item.workDate, item.timezone)}</TableCell><TableCell className="px-3 py-3">{item.technician.name ?? item.technician.email}</TableCell><TableCell className="px-3 py-3">{normalizeCustomerDisplayName(item.customer?.name) ?? "—"}</TableCell><TableCell className="px-3 py-3">{item.machineReference ?? "—"}</TableCell><TableCell className="px-3 py-3">{formatDuration(item.durationMinutes) ?? "—"}</TableCell><TableCell className="px-3 py-3"><Badge className={statusClass(item.status)} variant="outline">{formatWorkLogStatus(item.status)}</Badge></TableCell><TableCell className="px-3 py-3 text-right"><Button aria-label={`Ver detalles de ${item.id}`} onClick={() => setSelectedHistoryId(item.historyId)} size="sm" type="button" variant="ghost"><ExternalLinkIcon /> Detalles</Button></TableCell></TableRow>)}</TableBody></Table></div>
       {model.total > model.pageSize ? <div className="flex items-center justify-between gap-3"><Button disabled={model.page <= 1} onClick={() => applyFilters(filters, model.page - 1)} type="button" variant="outline">Anterior</Button><span className="text-sm text-muted-foreground">Página {model.page}</span><Button disabled={!model.hasNextPage} onClick={() => applyFilters(filters, model.page + 1)} type="button" variant="outline">Siguiente</Button></div> : null}
     </>}
-    <ResponsiveSheet description={selectedWorkLog ? `${selectedWorkLog.workDate} · ${statusLabels[selectedWorkLog.status]}` : undefined} heading={selectedWorkLog?.customer?.name ?? "Registro de tarea"} onOpenChange={(open) => !open && setSelectedHistoryId(null)} open={Boolean(selectedWorkLog)} title="Detalle del registro">{selectedWorkLog ? <div className="min-h-0 overflow-y-auto p-4"><WorkLogDetail workLog={selectedWorkLog} /></div> : null}</ResponsiveSheet>
+    <ResponsiveSheet description={selectedWorkLog ? `${formatDate(selectedWorkLog.workDate, selectedWorkLog.timezone)} · ${formatWorkLogStatus(selectedWorkLog.status)}` : undefined} heading={normalizeCustomerDisplayName(selectedWorkLog?.customer?.name) ?? "Registro de tarea"} onOpenChange={(open) => !open && setSelectedHistoryId(null)} open={Boolean(selectedWorkLog)} title="Detalle del registro">{selectedWorkLog ? <div className="min-h-0 overflow-y-auto p-4"><WorkLogDetail workLog={selectedWorkLog} /></div> : null}</ResponsiveSheet>
   </div>;
 }

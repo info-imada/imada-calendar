@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/layout/app-shell";
 import { getAuthenticationState, getCurrentUser } from "@/lib/auth";
+import { getNotificationInbox } from "@/lib/notifications/in-app-notifications";
 import { canAccessPermissionAnywhere, requireAdministrationAccess } from "@/lib/permissions";
+import { getPrisma } from "@/lib/prisma";
 
 export default async function AuthenticatedAppLayout({ children }: { children: ReactNode }) {
   const user = await getCurrentUser();
@@ -13,7 +15,7 @@ export default async function AuthenticatedAppLayout({ children }: { children: R
     redirect("/login");
   }
 
-  const [canAccessAdministration, canAccessTeam, canAccessWorkLogs] = await Promise.all([
+  const [canAccessAdministration, canAccessTeam, canAccessWorkLogs, notificationInbox] = await Promise.all([
     requireAdministrationAccess(user.id).then(() => true).catch(() => false),
     canAccessPermissionAnywhere(user.id, "availability:read"),
     user.legacyIdentity ? Promise.resolve(true) : Promise.all([
@@ -21,6 +23,7 @@ export default async function AuthenticatedAppLayout({ children }: { children: R
       canAccessPermissionAnywhere(user.id, "worklog:create"),
       canAccessPermissionAnywhere(user.id, "worklog:update"),
     ]).then((permissions) => permissions.some(Boolean)),
+    getNotificationInbox(getPrisma(), user.id).catch(() => ({ unreadCount: 0, items: [] })),
   ]);
 
   return (
@@ -28,7 +31,8 @@ export default async function AuthenticatedAppLayout({ children }: { children: R
       canAccessAdministration={canAccessAdministration}
       canAccessTeam={canAccessTeam}
       canAccessWorkLogs={canAccessWorkLogs}
-      user={{ email: user.email, name: user.name }}
+      notificationInbox={notificationInbox}
+      user={{ email: user.email, name: user.name, timezone: user.timezone }}
     >
       {children}
     </AppShell>

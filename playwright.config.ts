@@ -1,6 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
-import { E2E_BASE_URL } from "./e2e/support/e2e-environment";
+/**
+ * Browser validation is opt-in. A missing target must never start a local
+ * server using whichever DATABASE_URL happens to be present in `.env`.
+ */
+const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:0";
 
 export default defineConfig({
   testDir: "./e2e/specs",
@@ -10,16 +14,15 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   timeout: 45_000,
   expect: { timeout: 8_000 },
-  globalSetup: "./e2e/global-setup.ts",
-  outputDir: "artifacts/e2e-rbac/test-results",
+  outputDir: "artifacts/e2e/test-results",
   reporter: [
     ["list"],
-    ["html", { outputFolder: "artifacts/e2e-rbac/playwright-report", open: "never" }],
-    ["json", { outputFile: "artifacts/e2e-rbac/results.json" }],
-    ["junit", { outputFile: "artifacts/e2e-rbac/results.xml" }],
+    ["html", { outputFolder: "artifacts/e2e/playwright-report", open: "never" }],
+    ["json", { outputFile: "artifacts/e2e/results.json" }],
+    ["junit", { outputFile: "artifacts/e2e/results.xml" }],
   ],
   use: {
-    baseURL: E2E_BASE_URL,
+    baseURL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
@@ -27,10 +30,4 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
   ],
-  webServer: {
-    command: "pnpm exec tsx scripts/run-e2e-server.ts",
-    url: E2E_BASE_URL,
-    reuseExistingServer: false,
-    timeout: 120_000,
-  },
 });

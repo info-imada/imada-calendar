@@ -40,6 +40,26 @@ function normalizeEmail(email: string) {
 }
 
 /**
+ * Normalizes delivery lists at the final application boundary. A recipient in
+ * `to` is never repeated in `cc`; this prevents duplicate mail while keeping
+ * the event's primary audience explicit.
+ */
+export function dedupeRecipients(input: { to: readonly string[]; cc: readonly string[] }) {
+  const normalizeList = (items: readonly string[]) => [...new Set(
+    items
+      .filter((item): item is string => typeof item === "string")
+      .map(normalizeEmail)
+      .filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)),
+  )];
+  const to = normalizeList(input.to);
+  const toSet = new Set(to);
+  return {
+    to,
+    cc: normalizeList(input.cc).filter((email) => !toSet.has(email)),
+  };
+}
+
+/**
  * E2E containment is deliberately resolved at dispatch time rather than when
  * an outbox row is created. That makes retries just as safe as first sends.
  * The variable is server-only: this module is imported only by server code.
@@ -64,14 +84,11 @@ export function composeEmailRecipients(input: {
     .flatMap((item) => (item.email ? [normalizeEmail(item.email)] : []));
   const supervisors = input.supervisors
     .flatMap((item) => (item.email ? [normalizeEmail(item.email)] : []));
-  const uniqueDirect = [...new Set(direct)];
-  const uniqueSupervisors = [...new Set(supervisors)];
+  const uniqueDirect = dedupeRecipients({ to: direct, cc: [] }).to;
+  const uniqueSupervisors = dedupeRecipients({ to: supervisors, cc: [] }).to;
   const primary = uniqueDirect[0] ?? uniqueSupervisors[0];
   if (!primary) return { to: [], cc: [] };
-  const cc = [...new Set([...uniqueDirect.slice(1), ...uniqueSupervisors])].filter(
-    (email) => email !== primary,
-  );
-  return { to: [primary], cc };
+  return dedupeRecipients({ to: [primary], cc: [...uniqueDirect.slice(1), ...uniqueSupervisors] });
 }
 
 export function notificationDedupeKey(

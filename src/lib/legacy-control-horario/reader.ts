@@ -97,6 +97,11 @@ export type LegacyHistoryInput = {
   dateFrom?: string;
   dateTo?: string;
   legacyUserId?: string;
+  /**
+   * Used only to resolve an already-authorized, source-qualified deep link.
+   * This remains a bound parameter and never replaces the owner/scope clause.
+   */
+  workLogId?: string;
   reference?: string;
   status?: LegacyWorkLogStatus;
   take: number;
@@ -253,6 +258,10 @@ function historyWhere(input: LegacyHistoryInput) {
   if (input.legacyUserId) {
     clauses.push("wl.user_id = ?");
     values.push(input.legacyUserId);
+  }
+  if (input.workLogId) {
+    clauses.push("wl.id = ?");
+    values.push(input.workLogId);
   }
   if (input.dateFrom) {
     clauses.push("wl.work_date >= ?");

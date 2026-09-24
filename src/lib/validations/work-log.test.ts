@@ -54,4 +54,11 @@ describe("work log validation", () => {
     expect(workLogAttachmentInputSchema.safeParse({ name: "evidence.exe", type: "application/octet-stream", size: 100 })).toHaveProperty("success", false);
     expect(workLogAttachmentInputSchema.safeParse({ name: "evidence.jpg", type: "image/jpeg", size: 100 * 1024 * 1024 + 1 })).toHaveProperty("success", false);
   });
+
+  it("accepts the approved image, video, and PDF evidence formats only when their extension matches", () => {
+    expect(workLogAttachmentInputSchema.safeParse({ name: "evidence.webp", type: "image/webp", size: 100 }).success).toBe(true);
+    expect(workLogAttachmentInputSchema.safeParse({ name: "walkthrough.mp4", type: "video/mp4", size: 100 }).success).toBe(true);
+    expect(workLogAttachmentInputSchema.safeParse({ name: "report.pdf", type: "application/pdf", size: 100 }).success).toBe(true);
+    expect(workLogAttachmentInputSchema.safeParse({ name: "walkthrough.jpg", type: "video/mp4", size: 100 }).success).toBe(false);
+  });
 });

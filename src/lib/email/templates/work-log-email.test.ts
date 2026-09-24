@@ -13,8 +13,10 @@ describe("work log email", () => {
       },
     }, "https://calendar.example.com");
     expect(content.subject).toContain("Registro de tarea completado");
-    expect(content.text).toContain("1:30 a. m.");
-    expect(content.html).toContain("/work-logs?workLog=log-1");
+    expect(content.text).toContain("01:30 a. m.");
+    expect(content.text).toContain("Estado: Completada");
+    expect(content.text).not.toContain("COMPLETED");
+    expect(content.html).toContain("/work-logs?record=calendar%3Alog-1");
     expect(content.html).toContain("Revisión &lt;segura&gt;");
     expect(content.html).toContain('src="https://calendar.example.com/imada-logo.jpg"');
     expect(content.html).toContain('alt="IMADA"');
@@ -29,7 +31,8 @@ describe("work log email", () => {
       },
     }, "https://calendar.example.com");
 
-    expect(content.html).toContain("Abrir vídeo: revision.mp4");
+    expect(content.html).toContain("Vídeo adjunto");
+    expect(content.html).toContain("Ver vídeo");
     expect(content.html).toContain("/api/email/work-logs/log-1/attachments/video-1");
     expect(content.html).not.toContain('<img src="https://calendar.example.com/api/email/work-logs/log-1/attachments/video-1');
   });

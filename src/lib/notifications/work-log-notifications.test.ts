@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { queueWorkLogNotification } from "@/lib/notifications/work-log-notifications";
+import {
+  createWorkLogInAppNotification,
+  queueWorkLogNotification,
+} from "@/lib/notifications/work-log-notifications";
 
 describe("queueWorkLogNotification", () => {
   it("uses the technician as recipient and does not duplicate the activity notification", async () => {
@@ -27,6 +30,7 @@ describe("queueWorkLogNotification", () => {
         }),
       },
       user: { findMany: vi.fn().mockResolvedValue([]) },
+      notification: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
       emailNotification: { upsert: vi.fn().mockResolvedValue({ id: "notification-1" }) },
     };
 
@@ -42,12 +46,16 @@ describe("queueWorkLogNotification", () => {
         ccRecipients: [],
       }),
     }));
+    expect(transaction.notification.createMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: [expect.objectContaining({ userId: "technician-1", kind: "WORK_LOG_COMPLETED" })],
+    }));
   });
 
   it("queues a numeric shared work log without looking it up in calendar_work_logs", async () => {
     const transaction = {
       workLog: { findUnique: vi.fn() },
       user: { findMany: vi.fn().mockResolvedValue([]) },
+      notification: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
       emailNotification: { upsert: vi.fn().mockResolvedValue({ id: "notification-shared" }) },
     };
 
@@ -83,6 +91,31 @@ describe("queueWorkLogNotification", () => {
         toRecipients: ["it1@combilift.es"],
         ccRecipients: [],
       }),
+    }));
+  });
+
+  it("adds a source-qualified started notice to the inbox without an email row", async () => {
+    const transaction = {
+      notification: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    };
+
+    await expect(createWorkLogInAppNotification(transaction as never, {
+      eventId: "started:71",
+      kind: "WORK_LOG_STARTED",
+      workLogId: "71",
+      source: "CONTROL_HORARIO",
+      actorId: "technician-1",
+      recipients: ["activity-owner-1", "technician-1"],
+      title: "Registro de tarea iniciado",
+      body: "Se inició un registro de tarea para una actividad asignada.",
+    })).resolves.toBe(1);
+
+    expect(transaction.notification.createMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: [expect.objectContaining({
+        userId: "activity-owner-1",
+        kind: "WORK_LOG_STARTED",
+        href: "/work-logs?record=control_horario%3A71",
+      })],
     }));
   });
 });

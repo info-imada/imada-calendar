@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   findUnique: vi.fn(),
   findMany: vi.fn(),
   findAttachments: vi.fn(),
+  transaction: vi.fn(),
   update: vi.fn(),
 }));
 
@@ -22,6 +23,7 @@ vi.mock("@/lib/prisma", () => ({
       update: mocks.update,
     },
     workLogAttachment: { findMany: mocks.findAttachments },
+    $transaction: mocks.transaction,
   }),
 }));
 
@@ -66,6 +68,10 @@ describe("email notification dispatcher", () => {
     mocks.updateMany.mockResolvedValue({ count: 1 });
     mocks.findUnique.mockResolvedValue(row);
     mocks.update.mockResolvedValue(row);
+    mocks.transaction.mockImplementation(async (callback: (transaction: unknown) => unknown) => callback({
+      $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+      $executeRawUnsafe: vi.fn(),
+    }));
   });
 
   it("sends one provider message with the operational recipient and supervisor cc", async () => {
@@ -135,7 +141,7 @@ describe("email notification dispatcher", () => {
     expect(mocks.findAttachments).not.toHaveBeenCalled();
     expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
       attachments: [expect.objectContaining({
-        filename: "registro-de-tarea-71.pdf",
+        filename: "registro-de-tarea.pdf",
         contentType: "application/pdf",
       })],
     }));

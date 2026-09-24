@@ -70,10 +70,11 @@ export type WorkLogNotificationPayload = {
     timezone: string;
     startedAt: string;
     endedAt: string | null;
+    completedAt?: string | null;
     durationMinutes: number | null;
     status: string;
     description: string | null;
-    attachments: { id: string; originalName: string; mimeType: string }[];
+    attachments: { id: string; originalName: string; mimeType: string; sizeBytes?: number | null }[];
   };
   actorId?: string | null;
 };

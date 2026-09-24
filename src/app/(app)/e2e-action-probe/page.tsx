@@ -5,6 +5,7 @@ import {
   type ProbeOperation,
   type ProbePayload,
 } from "@/features/e2e/action-probe";
+import { canAccessE2EActionProbe } from "@/lib/e2e/probe-access";
 import { getPrisma } from "@/lib/prisma";
 
 const operations = new Set<ProbeOperation>([
@@ -24,7 +25,7 @@ export default async function E2EActionProbePage({
 }: {
   searchParams: Promise<{ operation?: string }>;
 }) {
-  if (process.env.E2E_TEST_MODE !== "1") notFound();
+  if (!(await canAccessE2EActionProbe(process.env.E2E_TEST_MODE === "1"))) notFound();
   const requested = (await searchParams).operation as ProbeOperation | undefined;
   if (!requested || !operations.has(requested)) notFound();
 

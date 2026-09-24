@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { ThemeToggle } from "@/components/providers/theme-toggle";
+import { NotificationInbox, type NotificationInboxData } from "@/features/notifications/notification-inbox";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,6 +31,7 @@ import { cn } from "@/lib/utils";
 type AppShellUser = {
   email: string | null;
   name: string | null;
+  timezone?: string;
 };
 
 type AppShellProps = {
@@ -38,6 +40,7 @@ type AppShellProps = {
   canAccessWorkLogs?: boolean;
   children: ReactNode;
   user: AppShellUser;
+  notificationInbox?: NotificationInboxData;
 };
 
 const primaryItems = [
@@ -95,7 +98,7 @@ function UserIdentity({ user }: { user: AppShellUser }) {
   );
 }
 
-export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWorkLogs = false, children, user }: AppShellProps) {
+export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWorkLogs = false, children, notificationInbox = { unreadCount: 0, items: [] }, user }: AppShellProps) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
   const navigationItems = primaryItems.filter((item) => item.href !== "/team" || canAccessTeam).filter((item) => item.href !== "/work-logs" || canAccessWorkLogs);
@@ -132,7 +135,7 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
             <div>
               <p className="font-display text-sm font-semibold">Calendar</p>
             </div>
-            <div className="hidden items-center gap-2 md:flex lg:hidden"><UserIdentity user={user} /></div>
+            <div className="flex items-center gap-2"><NotificationInbox initialData={notificationInbox} timezone={user.timezone} /><div className="hidden md:block lg:hidden"><UserIdentity user={user} /></div></div>
           </header>
           <div className="content-container w-full min-w-0 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">{children}</div>
         </main>

@@ -4,6 +4,7 @@ import { Resend } from "resend";
 
 import { getEmailConfig } from "@/lib/email/config";
 import { sanitizeHeader } from "@/lib/email/escape-html";
+import { resolveEffectiveEmailRecipients } from "@/lib/notifications/recipients";
 
 export type SendEmailInput = {
   to: string[];
@@ -38,14 +39,21 @@ export function resetResendClientForTests() {
 export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult> {
   try {
     const config = getEmailConfig();
+    // This is deliberately the last recipient transformation. It covers every
+    // delivery path, including direct credential mail and outbox retries.
+    const recipients = resolveEffectiveEmailRecipients({
+      to: input.to,
+      cc: input.cc ?? [],
+    });
+    if (!recipients.to.length) return { success: false, error: "NO_PRIMARY_RECIPIENT" };
     const subject = sanitizeHeader(input.subject);
     const replyTo = input.replyTo
       ? sanitizeHeader(input.replyTo)
       : config.replyTo;
     const { data, error } = await getResendClient(config.apiKey).emails.send({
       from: config.from,
-      to: input.to,
-      cc: input.cc?.length ? input.cc : undefined,
+      to: recipients.to,
+      cc: recipients.cc.length ? recipients.cc : undefined,
       subject,
       html: input.html,
       text: input.text,

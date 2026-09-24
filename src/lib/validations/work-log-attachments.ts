@@ -11,6 +11,7 @@ export const workLogAttachmentMimeTypes = [
   "video/mp4",
   "video/quicktime",
   "video/webm",
+  "application/pdf",
 ] as const;
 
 export const workLogAttachmentInputSchema = z.object({
@@ -27,6 +28,7 @@ export const workLogAttachmentInputSchema = z.object({
     "video/mp4": ["mp4"],
     "video/quicktime": ["mov"],
     "video/webm": ["webm"],
+    "application/pdf": ["pdf"],
   };
   if (!extension || !extensionsByMime[value.type].includes(extension)) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["name"], message: "La extensión no corresponde al tipo de archivo." });

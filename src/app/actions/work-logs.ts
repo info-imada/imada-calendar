@@ -29,7 +29,10 @@ import {
 import { getEffectivePermissions, requirePermission } from "@/lib/permissions";
 import { queueActivityNotification } from "@/lib/notifications/activity-notifications";
 import { dispatchNotificationIds } from "@/lib/notifications/dispatcher";
-import { queueWorkLogNotification } from "@/lib/notifications/work-log-notifications";
+import {
+  createWorkLogInAppNotification,
+  queueWorkLogNotification,
+} from "@/lib/notifications/work-log-notifications";
 import { getPrisma } from "@/lib/prisma";
 import { deleteR2Objects, headR2Object } from "@/lib/storage/r2";
 import {
@@ -205,6 +208,7 @@ function sharedNotificationInput(
     workLogId: string;
     existing: Awaited<ReturnType<typeof getSharedControlHorarioWorkLogForMutation>>;
     status: WorkLogStatus;
+    completedAt?: Date | null;
     attachments: { id: string; originalName: string; mimeType: string }[];
   },
 ) {
@@ -226,6 +230,7 @@ function sharedNotificationInput(
     timezone: existing.workLog.timezone,
     startedAt: existing.workLog.startedAt.toISOString(),
     endedAt: existing.workLog.endedAt?.toISOString() ?? null,
+    completedAt: input.completedAt?.toISOString() ?? existing.workLog.completedAt?.toISOString() ?? null,
     durationMinutes: existing.workLog.durationMinutes,
     status: input.status,
     description: existing.workLog.description,
@@ -395,6 +400,7 @@ async function startSharedControlHorarioWorkLog(
         teamId: true,
         customerId: true,
         partNumber: true,
+        createdById: true,
         statusId: true,
         status: { select: { code: true } },
         workLog: { select: { id: true } },
@@ -453,6 +459,16 @@ async function startSharedControlHorarioWorkLog(
       workLogStatus: WorkLogStatus.IN_PROGRESS,
       queueActivityNotification,
     });
+    await createWorkLogInAppNotification(transaction, {
+      eventId: `started:control_horario:${sharedWorkLogId}`,
+      kind: "WORK_LOG_STARTED",
+      workLogId: sharedWorkLogId,
+      source: "CONTROL_HORARIO",
+      actorId: user.id,
+      recipients: [activity.createdById],
+      title: "Registro de tarea iniciado",
+      body: "Se inició un registro de tarea para una actividad asignada.",
+    });
     return {
       id: sharedWorkLogId,
       status: WorkLogStatus.IN_PROGRESS,
@@ -493,6 +509,7 @@ export async function startWorkLog(
             teamId: true,
             customerId: true,
             partNumber: true,
+            createdById: true,
             statusId: true,
             status: { select: { code: true } },
             workLog: { select: { id: true } },
@@ -553,6 +570,16 @@ export async function startWorkLog(
             queueActivityNotification,
           })
         : null;
+      await createWorkLogInAppNotification(transaction, {
+        eventId: `started:${created.id}`,
+        kind: "WORK_LOG_STARTED",
+        workLogId: created.id,
+        source: "CALENDAR",
+        actorId: user.id,
+        recipients: [activity.createdById],
+        title: "Registro de tarea iniciado",
+        body: "Se inició un registro de tarea para una actividad asignada.",
+      });
       return {
         created,
         notificationIds: synchronization?.notificationIds ?? [],
@@ -591,7 +618,7 @@ export async function saveWorkLogDraft(
           "worklog:update",
         );
         if (existing.workLog.status === "completed") throw new WorkLogDomainError("CONFLICT");
-        const attachments = await validateSharedControlHorarioAttachments(transaction, {
+        await validateSharedControlHorarioAttachments(transaction, {
           workLogId: existing.workLog.workLogId,
           legacyUserId: existing.identity.legacyUserId,
           attachmentIds: parsed.data.attachmentIds,
@@ -617,7 +644,9 @@ export async function saveWorkLogDraft(
           description: parsed.data.description === undefined
             ? existing.workLog.description
             : parsed.data.description || null,
-          markDraftNotified: !existing.workLog.draftNotifiedAt,
+          // Guardar conserva el progreso y la auditoría, pero no constituye un
+          // evento de comunicación. Evitamos correo/inbox por cada ajuste.
+          markDraftNotified: false,
         });
         await transaction.auditLog.create({
           data: {
@@ -628,24 +657,10 @@ export async function saveWorkLogDraft(
             metadata: { activityId: existing.link.activityId },
           },
         });
-        const notificationIds = existing.workLog.draftNotifiedAt
-          ? []
-          : await queueWorkLogNotification(transaction, {
-              eventId: `draft:control_horario:${parsed.data.workLogId}`,
-              kind: "WORK_LOG_DRAFT",
-              actorId: user.id,
-              sharedWorkLog: sharedNotificationInput({
-                user,
-                workLogId: parsed.data.workLogId,
-                existing,
-                status: asCalendarWorkLogStatus(existing.workLog.status),
-                attachments,
-              }),
-            });
         return {
           status: asCalendarWorkLogStatus(existing.workLog.status),
           activityId: existing.link.activityId,
-          notificationIds,
+          notificationIds: [],
         };
       }, workLogTransactionOptions);
       await dispatchBestEffort(result.notificationIds);
@@ -695,7 +710,6 @@ export async function saveWorkLogDraft(
           ...(parsed.data.description !== undefined
             ? { description: parsed.data.description || null }
             : {}),
-          ...(existing.draftNotifiedAt ? {} : { draftNotifiedAt: new Date() }),
         },
         select: { id: true, status: true, activityId: true },
       });
@@ -707,15 +721,7 @@ export async function saveWorkLogDraft(
           action: "UPDATE_WORK_LOG_DRAFT",
         },
       });
-      const notificationIds = existing.draftNotifiedAt
-        ? []
-        : await queueWorkLogNotification(transaction, {
-            eventId: `draft:${existing.id}`,
-            kind: "WORK_LOG_DRAFT",
-            workLogId: existing.id,
-            actorId: user.id,
-          });
-      return { updated, notificationIds };
+      return { updated, notificationIds: [] };
     }, workLogTransactionOptions);
     await dispatchBestEffort(result.notificationIds);
     revalidateWorkLogRoutes();
@@ -1003,6 +1009,7 @@ export async function completeWorkLog(
             },
             status: WorkLogStatus.COMPLETED,
             attachments,
+            completedAt,
           }),
         });
         return {
@@ -1140,6 +1147,7 @@ export async function cancelWorkLog(
             where: { id: existing.activityId },
             select: {
               id: true,
+              createdById: true,
               startsAt: true,
               workLogStatusOverrideAt: true,
             },
@@ -1210,6 +1218,18 @@ export async function cancelWorkLog(
           },
         },
       });
+      if (linkedActivity) {
+        await createWorkLogInAppNotification(transaction, {
+          eventId: `cancelled:${existing.id}`,
+          kind: "WORK_LOG_CANCELLED",
+          workLogId: existing.id,
+          source: "CALENDAR",
+          actorId: user.id,
+          recipients: [linkedActivity.createdById],
+          title: "Registro de tarea cancelado",
+          body: "Se canceló el registro de tarea asociado a una actividad.",
+        });
+      }
       return updated;
     }, workLogTransactionOptions);
     revalidateWorkLogRoutes();
@@ -1343,10 +1363,7 @@ export async function adminUpdateWorkLog(
         "worklog:admin-update",
         resource(existing.countryId, existing.teamId),
       );
-      if (
-        existing.status !== WorkLogStatus.IN_PROGRESS ||
-        !existing.draftNotifiedAt
-      )
+      if (existing.status !== WorkLogStatus.IN_PROGRESS)
         throw new WorkLogDomainError("CONFLICT");
       await validateCustomerReferences(transaction, parsed.data);
       await validateAttachments(

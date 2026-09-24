@@ -5,6 +5,7 @@ import {
   createControlHorarioWorkLogAttachment,
   createControlHorarioWorkLog,
   finishControlHorarioWorkLog,
+  listControlHorarioWorkLogAttachments,
   updateControlHorarioWorkLog,
 } from "@/lib/control-horario/work-log-writer";
 
@@ -116,5 +117,25 @@ describe("Control Horario work log writer", () => {
       expect.arrayContaining(["71", "1", "e2e-upload-uuid", "image/jpeg", 120]),
     );
     expect(execute.mock.calls[0][0]).not.toContain("calendar_work_log_attachments");
+  });
+
+  it("lists shared attachment metadata with a parameterized source-qualified work-log id", async () => {
+    const query = vi.fn().mockResolvedValue([{
+      id: 712,
+      workLogId: 71,
+      userId: 1,
+      uploadUuid: "upload-712",
+      objectKey: "work-logs/71/upload-712/evidence.jpg",
+      referenceUrl: null,
+      originalName: "evidence.jpg",
+      mimeType: "image/jpeg",
+      sizeBytes: 120,
+      etag: "etag-712",
+    }]);
+
+    await expect(listControlHorarioWorkLogAttachments({ query }, { workLogId: 71n }))
+      .resolves.toEqual([expect.objectContaining({ id: 712n, workLogId: 71n, objectKey: expect.stringContaining("71") })]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("FROM work_log_attachments"), ["71"]);
+    expect(query.mock.calls[0][0]).not.toContain("71");
   });
 });

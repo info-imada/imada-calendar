@@ -93,7 +93,7 @@ export function LoginForm({ authenticationError = false }: { authenticationError
         {submittingProvider === "credentials" ? authenticationMessages.login.loading : authenticationMessages.login.submit}
       </Button>
       <div className="border-t border-border pt-4">
-        <p className="mb-2 text-center text-xs text-muted-foreground">¿Ya usabas Control Horario?</p>
+        <p className="mb-2 text-center text-xs text-muted-foreground">¿Necesitas activar una cuenta existente?</p>
         <Button className="h-10 w-full" disabled={Boolean(submittingProvider) || activating || !email || !password} onClick={activate} type="button" variant="outline">
           {activating ? <LoaderCircle className="animate-spin" /> : null}
           {activating ? "Activando cuenta…" : "Activar mi cuenta"}

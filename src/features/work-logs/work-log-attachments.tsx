@@ -1,6 +1,6 @@
 "use client";
 
-import { CameraIcon, FileImageIcon, FileVideoIcon, PaperclipIcon, VideoIcon } from "lucide-react";
+import { CameraIcon, ExternalLinkIcon, FileImageIcon, FileTextIcon, FileVideoIcon, PaperclipIcon, VideoIcon } from "lucide-react";
 import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { toast } from "sonner";
 
@@ -116,14 +116,14 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <Label htmlFor={`work-log-files-${workLogId ?? "new"}`}>Adjuntos <span className="font-normal text-muted-foreground">(opcional)</span></Label>
-          <p className="mt-1 text-xs text-muted-foreground">Hasta 5 fotos o vídeos, máximo 100 MB cada uno.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Hasta 5 fotos, vídeos o PDF; máximo 100 MB cada uno.</p>
         </div>
         {local.length ? <span className="text-xs text-muted-foreground">{local.length}/5 adjuntos</span> : null}
       </div>
 
       <div
         aria-disabled={disabled}
-        aria-label="Zona para adjuntar fotos o videos"
+        aria-label="Zona para adjuntar evidencia"
         className={`flex min-h-28 flex-col items-center justify-center rounded-xl border border-dashed px-4 py-5 text-center text-sm transition-colors ${dragging ? "border-primary bg-primary/10" : "border-primary/35 bg-primary/[0.03] hover:bg-primary/[0.06]"} ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
         onClick={openFilePicker}
         onDragEnter={(event) => { event.preventDefault(); if (!disabled) setDragging(true); }}
@@ -149,9 +149,18 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
 
       {local.length ? <ul aria-label="Archivos adjuntos" className="grid min-w-0 gap-2 sm:grid-cols-2">{local.map((attachment) => {
         const isVideo = attachment.mimeType.startsWith("video/");
+        const isImage = attachment.mimeType.startsWith("image/");
+        const attachmentUrl = workLogId
+          ? `/api/work-logs/${encodeURIComponent(workLogId)}/attachments/${encodeURIComponent(attachment.id)}?source=${source}`
+          : null;
         return <li className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs" key={attachment.id}>
-          {isVideo ? <FileVideoIcon className="size-4 shrink-0 text-primary" /> : <FileImageIcon className="size-4 shrink-0 text-primary" />}
-          <span className="min-w-0 flex-1 truncate">{attachment.originalName}</span><span className="shrink-0 text-muted-foreground">{Math.round(attachment.sizeBytes / 1024)} KB</span>
+          {isImage && attachmentUrl ? <>
+            {/* Authenticated, source-qualified attachment URLs redirect to a short-lived object URL; Next's optimizer cannot forward that session safely. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img alt={`Vista previa de ${attachment.originalName}`} className="size-11 shrink-0 rounded-md border border-border object-cover" src={attachmentUrl} />
+          </> : isVideo ? <FileVideoIcon className="size-4 shrink-0 text-primary" /> : attachment.mimeType === "application/pdf" ? <FileTextIcon className="size-4 shrink-0 text-primary" /> : <FileImageIcon className="size-4 shrink-0 text-primary" />}
+          <span className="min-w-0 flex-1"><span className="block truncate">{attachment.originalName}</span><span className="text-muted-foreground">{Math.round(attachment.sizeBytes / 1024)} KB</span></span>
+          {attachmentUrl ? <a aria-label={isVideo ? `Abrir vídeo ${attachment.originalName}` : `Abrir archivo ${attachment.originalName}`} className="inline-flex shrink-0 items-center gap-1 font-medium text-primary underline-offset-4 hover:underline" href={attachmentUrl} rel="noreferrer" target="_blank"><ExternalLinkIcon className="size-3.5" />{isVideo ? "Abrir vídeo" : "Abrir"}</a> : null}
         </li>;
       })}</ul> : null}
 

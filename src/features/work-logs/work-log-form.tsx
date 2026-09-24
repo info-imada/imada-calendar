@@ -42,11 +42,14 @@ import { ActivityCombobox } from "@/features/work-logs/activity-combobox";
 import { WorkLogAttachments } from "@/features/work-logs/work-log-attachments";
 import { WorkLogTimer } from "@/features/work-logs/work-log-timer";
 import type { WorkLogWorkspaceModel } from "@/features/work-logs/work-log-types";
+import { formatWorkLogStatus } from "@/lib/presentation/formatters";
 import { useRouter } from "next/navigation";
 
 const workLogFormSchema = z.object({
   activityId: z.string(),
-  attachmentIds: z.array(z.string().cuid()).max(5),
+  // Shared records serialize MariaDB BIGINT attachment IDs as decimal strings;
+  // the source is still resolved server-side before any mutation.
+  attachmentIds: z.array(z.union([z.string().cuid(), z.string().regex(/^\d+$/)])).max(5),
   customerId: z.string(),
   customerLocationId: z.string(),
   description: z.string().max(10_000, "La descripción supera el límite de 10.000 caracteres."),
@@ -55,13 +58,6 @@ const workLogFormSchema = z.object({
 });
 
 type WorkLogFormValues = z.infer<typeof workLogFormSchema>;
-
-const statusLabels = {
-  IN_PROGRESS: "Jornada en curso",
-  COMPLETION_PENDING: "Finalización marcada",
-  COMPLETED: "Completada",
-  CANCELLED: "Cancelada",
-} as const;
 
 function defaultsFor(
   workspace: WorkLogWorkspaceModel,
@@ -248,7 +244,7 @@ export function WorkLogForm({
         {active ? (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Badge variant={active.status === "COMPLETED" || active.status === "CANCELLED" ? "secondary" : "default"}>
-              {statusLabels[active.status]}
+              {formatWorkLogStatus(active.status)}
             </Badge>
             <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
               Zona: {active.timezone}

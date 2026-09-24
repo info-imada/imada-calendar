@@ -7,7 +7,7 @@ import type {
 
 export type WorkLogDocumentAttachment = Pick<
   WorkLogAttachmentPresentation,
-  "id" | "originalName" | "mimeType"
+  "id" | "originalName" | "mimeType" | "sizeBytes"
 >;
 
 /**
@@ -88,7 +88,7 @@ export function toWorkLogPresentation(input: WorkLogDocumentInput): WorkLogPrese
     attachments: workLog.attachments.map((attachment) => ({
       ...attachment,
       uploadUuid: `${sourcePrefix}:${attachment.id}`,
-      sizeBytes: 0,
+      sizeBytes: attachment.sizeBytes ?? 0,
       referenceUrl: null,
     })),
     createdAt: workLog.startedAt,

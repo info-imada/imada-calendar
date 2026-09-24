@@ -3,8 +3,18 @@ import { WorkLogPage } from "@/features/work-logs/work-log-page";
 import type { WorkLogFilterState } from "@/features/work-logs/work-log-filters";
 import { getCurrentUser } from "@/lib/auth";
 import { getWorkLogHistoryModel, getWorkLogWorkspaceModel } from "@/lib/work-logs/read-model";
+import type { WorkLogSource } from "@/features/work-logs/work-log-types";
 
-type WorkLogPageParams = { activity?: string; workLog?: string; dateFrom?: string; dateTo?: string; reference?: string; status?: WorkLogFilterState["status"]; page?: string };
+type WorkLogPageParams = { activity?: string; workLog?: string; record?: string; dateFrom?: string; dateTo?: string; reference?: string; status?: WorkLogFilterState["status"]; page?: string };
+
+function recordReference(value?: string): { source: WorkLogSource; id: string; historyId: string } | undefined {
+  const match = value?.match(/^(calendar|control_horario):(.+)$/);
+  if (!match) return undefined;
+  const source = match[1] === "calendar" ? "CALENDAR" : "CONTROL_HORARIO";
+  const id = match[2];
+  if ((source === "CALENDAR" && !/^c[a-z0-9]+$/i.test(id)) || (source === "CONTROL_HORARIO" && !/^\d+$/.test(id))) return undefined;
+  return { source, id, historyId: `${match[1]}:${id}` };
+}
 
 function dateFilter(value?: string) {
   return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00.000Z`) : undefined;
@@ -20,6 +30,7 @@ export default async function WorkLogsPage({ searchParams }: { searchParams?: Pr
   const user = await getCurrentUser();
   if (!user) return <AccessDenied />;
   const params = searchParams ? await searchParams : {};
+  const highlightedRecord = recordReference(params.record);
   const filters: WorkLogFilterState = { dateFrom: params.dateFrom ?? "", dateTo: params.dateTo ?? "", reference: params.reference ?? "", status: statusFilter(params.status) };
   let workspace;
   try {
@@ -30,9 +41,9 @@ export default async function WorkLogsPage({ searchParams }: { searchParams?: Pr
   const canReadLegacyHistory = Boolean(user.legacyIdentity);
   if (!workspace.capabilities.canRead && !workspace.capabilities.canCreate && !workspace.capabilities.canUpdate && !canReadLegacyHistory) return <AccessDenied />;
   const history = workspace.capabilities.canRead || canReadLegacyHistory
-    ? await getWorkLogHistoryModel(user.id, { dateFrom: dateFilter(filters.dateFrom), dateTo: dateFilter(filters.dateTo), reference: filters.reference || undefined, status: filters.status || undefined }, { highlightedWorkLogId: params.workLog, page: Number(params.page) || 1 })
-    : { items: [], page: 1, pageSize: 50, total: 0, hasNextPage: false, highlightedWorkLogId: null };
-  return <WorkLogPage history={history} initialActivityId={params.activity} initialFilters={filters} initialWorkLogId={params.workLog} workspace={workspace} />;
+    ? await getWorkLogHistoryModel(user.id, { dateFrom: dateFilter(filters.dateFrom), dateTo: dateFilter(filters.dateTo), reference: filters.reference || undefined, status: filters.status || undefined }, { highlightedWorkLogId: highlightedRecord ? undefined : params.workLog, highlightedRecord, page: Number(params.page) || 1 })
+    : { items: [], page: 1, pageSize: 50, total: 0, hasNextPage: false, highlightedWorkLogId: null, highlightedHistoryId: null };
+  return <WorkLogPage history={history} initialActivityId={params.activity} initialFilters={filters} initialHistoryId={highlightedRecord?.historyId} initialWorkLogId={params.workLog} workspace={workspace} />;
 }
 
 function AccessDenied() {

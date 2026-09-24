@@ -1,6 +1,7 @@
 import type { ActivityNotificationPayload } from "@/lib/notifications/types";
 import { buildBaseEmail, type EmailContent } from "@/lib/email/templates/base-email";
 import { IMADA_BRAND } from "@/lib/brand/imada";
+import { formatActivityStatus, formatDateTime, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 
 const copy = {
   ACTIVITY_CREATED: ["Nueva actividad", "Se ha creado una actividad en Calendar."],
@@ -12,32 +13,23 @@ const copy = {
   ACTIVITY_REMINDER: ["Recordatorio de actividad", "Una actividad asignada está próxima a comenzar."],
 } as const;
 
-function formatDate(value: string) {
-  return new Intl.DateTimeFormat("es", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "UTC",
-  }).format(new Date(value));
-}
-
 export function buildActivityEmail(
   payload: ActivityNotificationPayload,
   appUrl: string,
 ): EmailContent {
   const [title, intro] = copy[payload.kind];
-  const url = new URL("/dashboard", appUrl);
-  url.searchParams.set("activity", payload.activity.id);
+  const url = new URL(`/activities/${encodeURIComponent(payload.activity.id)}`, appUrl);
   const base = buildBaseEmail({
     title,
     intro,
     details: [
       { label: "Actividad", value: payload.activity.title },
-      { label: "Inicio", value: formatDate(payload.activity.startsAt) },
+      { label: "Inicio", value: formatDateTime(payload.activity.startsAt, "America/Panama") },
       { label: "Responsable", value: payload.activity.assignedToName },
-      { label: "Estado", value: payload.activity.status },
+      { label: "Estado", value: formatActivityStatus(payload.activity.status) },
       { label: "Prioridad", value: payload.activity.priority },
       { label: "Territorio", value: [payload.activity.country, payload.activity.team].filter(Boolean).join(" · ") },
-      { label: "Cliente", value: payload.activity.customer },
+      { label: "Cliente", value: normalizeCustomerDisplayName(payload.activity.customer) },
       { label: "Número de parte", value: payload.activity.partNumber },
       { label: "Estado anterior", value: payload.previousStatus },
       { label: "Responsable anterior", value: payload.previousAssigneeName },

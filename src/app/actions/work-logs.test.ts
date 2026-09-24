@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => {
     requirePermission: vi.fn(),
     getEffectivePermissions: vi.fn(),
     queueWorkLogNotification: vi.fn().mockResolvedValue([]),
+    createWorkLogInAppNotification: vi.fn().mockResolvedValue(0),
     queueActivityNotification: vi.fn().mockResolvedValue([]),
     synchronizeActivityFromWorkLog: vi.fn().mockResolvedValue({
       statusChanged: false,
@@ -46,7 +47,10 @@ const mocks = vi.hoisted(() => {
 vi.mock("@/lib/auth", () => ({ getCurrentUser: mocks.getCurrentUser }));
 vi.mock("@/lib/permissions", () => ({ requirePermission: mocks.requirePermission, getEffectivePermissions: mocks.getEffectivePermissions }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => mocks.prisma }));
-vi.mock("@/lib/notifications/work-log-notifications", () => ({ queueWorkLogNotification: mocks.queueWorkLogNotification }));
+vi.mock("@/lib/notifications/work-log-notifications", () => ({
+  queueWorkLogNotification: mocks.queueWorkLogNotification,
+  createWorkLogInAppNotification: mocks.createWorkLogInAppNotification,
+}));
 vi.mock("@/lib/notifications/activity-notifications", () => ({ queueActivityNotification: mocks.queueActivityNotification }));
 vi.mock("@/lib/activities/work-log-activity-sync", () => ({ synchronizeActivityFromWorkLog: mocks.synchronizeActivityFromWorkLog }));
 vi.mock("@/lib/control-horario/connection", () => ({
@@ -312,12 +316,9 @@ describe("work log lifecycle actions", () => {
     expect(mocks.updateControlHorarioWorkLog).toHaveBeenCalledTimes(1);
     expect(mocks.finishControlHorarioWorkLog).toHaveBeenCalledTimes(1);
     expect(mocks.completeControlHorarioWorkLog).toHaveBeenCalledTimes(1);
-    expect(mocks.queueWorkLogNotification).toHaveBeenCalledWith(
+    expect(mocks.queueWorkLogNotification).not.toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({
-        kind: "WORK_LOG_DRAFT",
-        sharedWorkLog: expect.objectContaining({ source: "CONTROL_HORARIO", id: sharedId }),
-      }),
+      expect.objectContaining({ kind: "WORK_LOG_DRAFT" }),
     );
     expect(mocks.queueWorkLogNotification).toHaveBeenCalledWith(
       expect.anything(),

@@ -45,4 +45,16 @@ describe("Control Horario legacy reader", () => {
       expect(sql).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE)\b/i);
     }
   });
+
+  it("resolves a numeric shared record ID only as a bound legacy parameter", async () => {
+    const query = vi.fn()
+      .mockResolvedValueOnce([{ total: 1 }])
+      .mockResolvedValueOnce([]);
+
+    await readLegacyHistory({ legacyUserId: "4", workLogId: "71", take: 1 }, { query });
+
+    expect(query.mock.calls[0]?.[0]).toContain("wl.id = ?");
+    expect(query.mock.calls[0]?.[1]).toEqual(["4", "71"]);
+    expect(query.mock.calls[0]?.[0]).not.toContain("71");
+  });
 });

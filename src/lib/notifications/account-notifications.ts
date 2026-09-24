@@ -5,6 +5,7 @@ import { type NotificationKind, type Prisma } from "@prisma/client";
 import { getEmailConfig } from "@/lib/email/config";
 import { sendEmail } from "@/lib/email/resend";
 import { buildAccountEmail } from "@/lib/email/templates/account-email";
+import { createInAppNotifications } from "@/lib/notifications/in-app-notifications";
 import { composeEmailRecipients, notificationDedupeKey, resolveAccessSupervisors } from "@/lib/notifications/recipients";
 import type { AccountNotificationPayload } from "@/lib/notifications/types";
 
@@ -74,5 +75,39 @@ export async function queueAccountNotification(
     },
     select: { id: true },
   });
+  await createInAppNotifications(transaction, {
+    eventId: input.eventId,
+    kind: input.kind,
+    entityType: "User",
+    entityId: user.id,
+    // Account notices are explicit confirmations for their affected user.
+    actorId: null,
+    recipients: [user.id],
+    title: accountNotificationTitle(input.kind),
+    body: accountNotificationBody(input.kind, input.roleName, input.accessStatus),
+  });
   return [row.id];
+}
+
+function accountNotificationTitle(kind: AccountNotificationPayload["kind"]) {
+  const titles: Record<AccountNotificationPayload["kind"], string> = {
+    USER_WELCOME: "Bienvenido a Calendar IMADA",
+    PASSWORD_RESET: "Contraseña restablecida",
+    USER_ROLE_ASSIGNED: "Rol asignado",
+    USER_ROLE_REVOKED: "Rol actualizado",
+    USER_ACCESS_STATUS_CHANGED: "Acceso actualizado",
+  };
+  return titles[kind];
+}
+
+function accountNotificationBody(
+  kind: AccountNotificationPayload["kind"],
+  roleName?: string,
+  accessStatus?: string,
+) {
+  if (kind === "USER_ROLE_ASSIGNED" && roleName) return `Se te asignó el rol ${roleName}.`;
+  if (kind === "USER_ROLE_REVOKED" && roleName) return `Tu rol ${roleName} fue actualizado.`;
+  if (kind === "USER_ACCESS_STATUS_CHANGED" && accessStatus) return "Tu estado de acceso fue actualizado.";
+  if (kind === "PASSWORD_RESET") return "Tu contraseña fue restablecida. Inicia sesión con tus nuevas credenciales.";
+  return "Tu cuenta está lista para usar Calendar IMADA.";
 }

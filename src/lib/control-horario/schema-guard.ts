@@ -57,7 +57,7 @@ export async function assertControlHorarioSchemaAvailable(
   if (missingTables.length) {
     throw new ControlHorarioDomainError(
       "CONTROL_HORARIO_SCHEMA_UNAVAILABLE",
-      "El esquema de Control Horario no está disponible en esta base de datos.",
+      "El sistema de jornadas no está disponible en esta base de datos.",
       { missingTables },
     );
   }
@@ -95,7 +95,7 @@ export async function assertControlHorarioWriteContract(
   if (missingColumns.length || !hasUniqueActiveKey) {
     throw new ControlHorarioDomainError(
       "CONTROL_HORARIO_SCHEMA_UNAVAILABLE",
-      "El contrato de escritura de Control Horario no está disponible en esta base de datos.",
+      "El contrato de escritura de jornadas no está disponible en esta base de datos.",
       { missingTables: missingColumns.length ? missingColumns : ["work_logs.active_key unique index"] },
     );
   }

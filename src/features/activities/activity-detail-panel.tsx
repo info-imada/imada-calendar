@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
+import { formatWorkLogStatus } from "@/lib/presentation/formatters";
 
 import {
   addActivityComment,
@@ -277,13 +278,7 @@ export function ActivityDetailPanel({
                       <p className="text-sm text-muted-foreground">
                         Esta actividad tiene un registro de trabajo enlazado:{" "}
                         <span className="font-medium text-foreground">
-                          {activity.workLog.status === "COMPLETED"
-                            ? "completado"
-                            : activity.workLog.status === "COMPLETION_PENDING"
-                              ? "finalización marcada"
-                              : activity.workLog.status === "CANCELLED"
-                                ? "cancelado"
-                                : "en curso"}
+                          {formatWorkLogStatus(activity.workLog.status).toLowerCase()}
                           .
                         </span>
                       </p>
@@ -309,7 +304,7 @@ export function ActivityDetailPanel({
                   ) : activity.capabilities.canCreateWorkLog ? (
                     <div className="space-y-2">
                       <p className="text-sm text-muted-foreground">
-                        Puedes iniciar el control horario para el trabajo
+                        Puedes iniciar un registro de tarea para el trabajo
                         ejecutado de esta actividad.
                       </p>
                       <Link

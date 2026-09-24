@@ -2,7 +2,8 @@ import "server-only";
 
 import { NotificationKind, ReminderChannel, type Prisma } from "@prisma/client";
 
-import { composeEmailRecipients, notificationDedupeKey, resolveActivitySupervisors } from "@/lib/notifications/recipients";
+import { createInAppNotifications } from "@/lib/notifications/in-app-notifications";
+import { dedupeRecipients, notificationDedupeKey, resolveActivitySupervisors } from "@/lib/notifications/recipients";
 import type { ActivityNotificationPayload, NotificationRecipient } from "@/lib/notifications/types";
 import { getPrisma } from "@/lib/prisma";
 
@@ -38,7 +39,7 @@ export async function queueActivityNotification(
       partNumber: true,
       partUrl: true,
       type: { select: { name: true } },
-      status: { select: { name: true } },
+      status: { select: { name: true, code: true } },
       priority: { select: { name: true } },
       assignedTo: { select: { id: true, email: true, name: true } },
       createdBy: { select: { id: true, email: true, name: true } },
@@ -57,14 +58,23 @@ export async function queueActivityNotification(
       teamId: activity.teamId,
     }),
   ]);
-  const directRecipients: NotificationRecipient[] = [
-    ...(activity.assignedTo ? [activity.assignedTo] : []),
-    activity.createdBy,
-    ...(input.kind === "ACTIVITY_REASSIGNED" && previousAssignedTo
-      ? [previousAssignedTo]
+  const primaryRecipient = activity.assignedTo ?? activity.createdBy;
+  const creatorAddsEmailContext = [
+    "ACTIVITY_UPDATED",
+    "ACTIVITY_STATUS_CHANGED",
+    "ACTIVITY_CANCELLED",
+    "ACTIVITY_COMMENTED",
+  ].includes(input.kind);
+  const ccRecipients: NotificationRecipient[] = [
+    ...(creatorAddsEmailContext && activity.createdBy.id !== primaryRecipient.id
+      ? [activity.createdBy]
       : []),
+    ...supervisors,
   ];
-  const recipients = composeEmailRecipients({ directRecipients, supervisors });
+  const recipients = dedupeRecipients({
+    to: primaryRecipient.email ? [primaryRecipient.email] : [],
+    cc: ccRecipients.flatMap((recipient) => recipient.email ? [recipient.email] : []),
+  });
   const payload: ActivityNotificationPayload = {
     kind: input.kind,
     activity: {
@@ -79,7 +89,7 @@ export async function queueActivityNotification(
       partNumber: activity.partNumber,
       partUrl: activity.partUrl,
       type: activity.type.name,
-      status: activity.status.name,
+      status: activity.status.code,
       priority: activity.priority.name,
       assignedToName: activity.assignedTo?.name,
     },
@@ -90,21 +100,61 @@ export async function queueActivityNotification(
     occurrenceCount: input.occurrenceCount,
     reminderMinutes: input.reminderMinutes,
   };
+  const dedupeKey = notificationDedupeKey(input.eventId, input.kind as NotificationKind);
   const row = await transaction.emailNotification.upsert({
-    where: { dedupeKey: notificationDedupeKey(input.eventId, input.kind as NotificationKind) },
+    where: { dedupeKey },
     update: {},
     create: {
       kind: input.kind as NotificationKind,
       entityType: "Activity",
       entityId: activity.id,
       payload: JSON.parse(JSON.stringify(payload)) as Prisma.InputJsonValue,
-      dedupeKey: notificationDedupeKey(input.eventId, input.kind as NotificationKind),
+      dedupeKey,
       toRecipients: recipients.to,
       ccRecipients: recipients.cc,
     },
     select: { id: true },
   });
+  const inAppRecipients = input.kind === "ACTIVITY_REASSIGNED"
+    ? [activity.assignedTo?.id, previousAssignedTo?.id]
+    : input.kind === "ACTIVITY_REMINDER"
+      ? [activity.assignedTo?.id]
+      : [activity.assignedTo?.id, activity.createdBy.id];
+  await createInAppNotifications(transaction, {
+    eventId: input.eventId,
+    kind: input.kind,
+    entityType: "Activity",
+    entityId: activity.id,
+    actorId: input.actorId,
+    recipients: inAppRecipients.filter((id): id is string => Boolean(id)),
+    title: activityNotificationTitle(input.kind, activity.title),
+    body: activityNotificationBody(input.kind, activity),
+  });
   return [row.id];
+}
+
+function activityNotificationTitle(kind: ActivityNotificationPayload["kind"], title: string) {
+  const prefix: Record<ActivityNotificationPayload["kind"], string> = {
+    ACTIVITY_CREATED: "Nueva actividad",
+    ACTIVITY_UPDATED: "Actividad actualizada",
+    ACTIVITY_REASSIGNED: "Actividad reasignada",
+    ACTIVITY_STATUS_CHANGED: "Estado actualizado",
+    ACTIVITY_CANCELLED: "Actividad cancelada",
+    ACTIVITY_COMMENTED: "Nuevo comentario",
+    ACTIVITY_REMINDER: "Recordatorio de actividad",
+  };
+  return `${prefix[kind]}: ${title}`;
+}
+
+function activityNotificationBody(
+  kind: ActivityNotificationPayload["kind"],
+  activity: { title: string; status: { name: string } },
+) {
+  if (kind === "ACTIVITY_STATUS_CHANGED") return `El estado de “${activity.title}” cambió a ${activity.status.name}.`;
+  if (kind === "ACTIVITY_CANCELLED") return `“${activity.title}” fue cancelada.`;
+  if (kind === "ACTIVITY_COMMENTED") return `Hay un comentario nuevo en “${activity.title}”.`;
+  if (kind === "ACTIVITY_REMINDER") return `Tu actividad “${activity.title}” se acerca.`;
+  return `Hay una actualización en “${activity.title}”.`;
 }
 
 export async function reconcileActivityEmailReminders(

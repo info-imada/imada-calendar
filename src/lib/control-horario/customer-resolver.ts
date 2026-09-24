@@ -50,7 +50,7 @@ export async function resolveControlHorarioCustomer(
   if (!legacyCustomerId) {
     throw new ControlHorarioDomainError(
       "CUSTOMER_MAPPING_REQUIRED",
-      "Este cliente todavía no está vinculado con Control Horario.",
+      "Este cliente todavía no está vinculado con el sistema de jornadas.",
     );
   }
   return { legacyCustomerId };
@@ -64,7 +64,7 @@ export async function resolveControlHorarioLocation(
   if (!legacyLocationId) {
     throw new ControlHorarioDomainError(
       "LOCATION_MAPPING_REQUIRED",
-      "Esta ubicación todavía no está vinculada con Control Horario.",
+      "Esta ubicación todavía no está vinculada con el sistema de jornadas.",
     );
   }
   return { legacyLocationId };

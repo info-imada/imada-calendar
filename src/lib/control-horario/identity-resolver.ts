@@ -60,7 +60,7 @@ export async function resolveControlHorarioIdentity(
   if (!identity || !legacyUserId) {
     throw new ControlHorarioDomainError(
       "LEGACY_IDENTITY_REQUIRED",
-      "Tu usuario todavía no está vinculado con Control Horario. Contacta con un administrador.",
+      "Tu usuario todavía no está vinculado con el sistema de jornadas. Contacta con un administrador.",
     );
   }
 
@@ -73,7 +73,7 @@ export async function resolveControlHorarioIdentity(
   if (!legacyUser || !Boolean(legacyUser.isActive)) {
     throw new ControlHorarioDomainError(
       "LEGACY_USER_NOT_FOUND",
-      "Tu usuario de Control Horario no está disponible. Contacta con un administrador.",
+      "Tu usuario de jornada no está disponible. Contacta con un administrador.",
     );
   }
 

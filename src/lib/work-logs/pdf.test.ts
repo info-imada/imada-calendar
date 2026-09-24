@@ -29,6 +29,34 @@ describe("work log PDF", () => {
     expect(pdf.getPages()[0].node.Annots()?.size()).toBeGreaterThan(0);
   });
 
+  it("embeds supported image evidence without losing its aspect-ratio resource", async () => {
+    const png = Uint8Array.from(Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+WMmD5wAAAABJRU5ErkJggg==",
+      "base64",
+    ));
+    const bytes = await buildWorkLogPdf(workLog, [{
+      originalName: "evidence.png",
+      mimeType: "image/png",
+      sizeBytes: png.length,
+      bytes: png,
+      url: "https://calendar.example.com/api/email/work-logs/log-1/attachments/image-1",
+    }]);
+    const pdf = await PDFDocument.load(bytes);
+
+    expect(pdf.getPages()[0].node.Resources()?.has(PDFName.of("XObject"))).toBe(true);
+    expect(pdf.getPages()[0].node.Annots()?.size()).toBeGreaterThan(0);
+  });
+
+  it("paginates a long description instead of truncating it", async () => {
+    const bytes = await buildWorkLogPdf({
+      ...workLog,
+      description: Array.from({ length: 600 }, () => "Descripción extensa de la jornada realizada.").join(" "),
+    });
+    const pdf = await PDFDocument.load(bytes);
+
+    expect(pdf.getPageCount()).toBeGreaterThan(1);
+  });
+
   it("generates the completed shared-work-log PDF from a numeric source-qualified view", async () => {
     const bytes = await buildWorkLogPdf(toWorkLogDocumentView({
       source: "CONTROL_HORARIO",

@@ -105,6 +105,7 @@ export type ControlHorarioOwnedWorkLog = {
   timezone: string;
   startedAt: Date;
   endedAt: Date | null;
+  completedAt: Date | null;
   durationMinutes: number | null;
   status: "in_progress" | "completion_pending" | "completed";
   activeKey: string | null;
@@ -138,6 +139,7 @@ type ControlHorarioOwnedWorkLogRow = {
   timezone: string;
   startedAt: Date;
   endedAt: Date | null;
+  completedAt: Date | null;
   durationMinutes: number | null;
   status: string;
   activeKey: string | null;
@@ -185,7 +187,7 @@ export async function readControlHorarioWorkLogForOwner(
 ): Promise<ControlHorarioOwnedWorkLog | null> {
   const rows = await executor.query<ControlHorarioOwnedWorkLogRow>(
     `SELECT id, user_id AS userId, client_id AS clientId, client_location_id AS clientLocationId,
-      work_date AS workDate, timezone, started_at AS startedAt, ended_at AS endedAt,
+      work_date AS workDate, timezone, started_at AS startedAt, ended_at AS endedAt, completed_at AS completedAt,
       duration_minutes AS durationMinutes, status, active_key AS activeKey,
       draft_notified_at AS draftNotifiedAt, machine_reference AS machineReference,
       location, description
@@ -209,6 +211,7 @@ export async function readControlHorarioWorkLogForOwner(
     timezone: row.timezone,
     startedAt: row.startedAt,
     endedAt: row.endedAt,
+    completedAt: row.completedAt,
     durationMinutes: row.durationMinutes,
     status,
     activeKey: row.activeKey,
@@ -417,6 +420,27 @@ export async function findControlHorarioWorkLogAttachment(
     [input.attachmentId.toString(), input.workLogId.toString()],
   );
   return rows[0] ? toControlHorarioAttachment(rows[0]) : null;
+}
+
+/**
+ * Read-only attachment lookup for shared-work-log presentation. Keeping it in
+ * the adapter prevents PDF, email, and UI code from learning the Laravel
+ * schema or accidentally treating a numeric shared ID as a Calendar CUID.
+ */
+export async function listControlHorarioWorkLogAttachments(
+  executor: Pick<ControlHorarioSqlExecutor, "query">,
+  input: { workLogId: bigint },
+): Promise<ControlHorarioWorkLogAttachment[]> {
+  const rows = await executor.query<ControlHorarioAttachmentRow>(
+    `SELECT id, work_log_id AS workLogId, user_id AS userId, upload_uuid AS uploadUuid,
+      object_key AS objectKey, reference_url AS referenceUrl, original_name AS originalName,
+      mime_type AS mimeType, size_bytes AS sizeBytes, etag
+     FROM work_log_attachments
+     WHERE work_log_id = ?
+     ORDER BY id ASC`,
+    [input.workLogId.toString()],
+  );
+  return rows.map(toControlHorarioAttachment);
 }
 
 export async function countControlHorarioWorkLogAttachments(

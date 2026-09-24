@@ -546,12 +546,20 @@ model Notification {
   id        String    @id @default(cuid())
   userId    String
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Event metadata is Calendar-owned and keeps the inbox decoupled from the
+  /// email outbox. `readAt` remains the single read/unread authority.
+  kind      String?   @db.VarChar(64)
+  entityType String?  @db.VarChar(64)
+  entityId  String?   @db.VarChar(191)
+  href      String?   @db.VarChar(2048)
+  dedupeKey String?   @unique @db.VarChar(191)
   title     String
   body      String    @db.Text
   readAt    DateTime?
   createdAt DateTime  @default(now())
 
   @@index([userId, readAt, createdAt])
+  @@index([userId, createdAt])
   @@map("calendar_notifications")
 }
 

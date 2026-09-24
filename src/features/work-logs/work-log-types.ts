@@ -87,6 +87,8 @@ export type WorkLogFilters = {
 
 export type WorkLogHistoryModel = {
   items: WorkLogPresentation[];
+  /** A source-qualified key (`calendar:<cuid>` or `control_horario:<bigint>`). */
+  highlightedHistoryId?: string | null;
   highlightedWorkLogId?: string | null;
   page: number;
   pageSize: number;

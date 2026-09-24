@@ -12,17 +12,15 @@ describe("email templates", () => {
     }, "https://calendar.example.com");
 
     expect(content.html).toContain('name="viewport"');
-    expect(content.html).toContain('width="680"');
-    expect(content.html).toContain("background-color:#679436");
+    expect(content.html).toContain('width="640"');
+    expect(content.html).toContain("background-color:#177B58");
     expect(content.html).toMatch(/background-color:#f5f5f5/i);
     expect(content.html).toContain("color:#424242");
-    expect(content.html).toContain("color:#FFFFFF;text-transform:uppercase");
-    expect(content.html).toContain('name="color-scheme" content="light dark"');
-    expect(content.html).not.toContain("#1d6f50");
-    expect(content.html).not.toContain("#26875f");
+    expect(content.html).toContain("color:#FFFFFF");
+    expect(content.html).toContain("Calendar IMADA");
     expect(content.html).toContain("min-height:44px");
     expect(content.html).toContain("Revisión &lt;urgente&gt;");
-    expect(content.text).toContain("https://calendar.example.com/dashboard?activity=act-1");
+    expect(content.text).toContain("https://calendar.example.com/activities/act-1");
     expect(content.html).toContain('src="https://calendar.example.com/imada-logo.jpg"');
     expect(content.html).toContain('alt="IMADA"');
     expect(content.html).toContain("© 2026 IMADA. Todos los derechos reservados.");

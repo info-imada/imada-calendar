@@ -6,6 +6,7 @@ vi.mock("@/lib/permissions", () => ({ getEffectivePermissions: mockedGetEffectiv
 
 import {
   composeEmailRecipients,
+  dedupeRecipients,
   notificationDedupeKey,
   resolveActivitySupervisors,
   resolveEffectiveEmailRecipients,
@@ -54,6 +55,16 @@ describe("notification recipients", () => {
     ).toEqual({
       to: ["tech@example.com"],
       cc: ["creator@example.com", "admin@example.com"],
+    });
+  });
+
+  it("keeps every explicit primary recipient in To and gives To precedence over Cc", () => {
+    expect(dedupeRecipients({
+      to: [" Tech@Example.com ", "creator@example.com", "tech@example.com"],
+      cc: ["creator@example.com", "admin@example.com", "ADMIN@example.com"],
+    })).toEqual({
+      to: ["tech@example.com", "creator@example.com"],
+      cc: ["admin@example.com"],
     });
   });
 

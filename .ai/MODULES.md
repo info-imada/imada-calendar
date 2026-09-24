@@ -239,7 +239,7 @@ No son rutas independientes. Viven como pestañas de `ActivityDetailPanel`:
 
 ## Disponibilidad, recordatorios y notificaciones
 
-`src/lib/notifications/` resuelve destinatarios por permisos/scope, crea el outbox, reconcilia recordatorios y despacha Resend. `src/lib/email/` contiene configuración, cliente y templates. `POST /api/jobs/notifications` procesa recordatorios y reintentos con autenticación propia. `Notification` sigue reservado para una futura bandeja in-app; no hay un módulo CRUD de disponibilidad confirmado.
+`src/lib/notifications/` resuelve destinatarios por permisos/scope, crea el outbox y las notificaciones in-app, reconcilia recordatorios y despacha Resend. `src/lib/email/` contiene configuración, cliente y templates. `POST /api/jobs/notifications` procesa recordatorios y reintentos con autenticación propia. La campana del encabezado usa `calendar_notifications`, expone lectura por usuario, marcado individual/global y enlaces contextuales mediante `/api/notifications` y `src/features/notifications/`.
 
 ## Superficie técnica residual
 

@@ -7,23 +7,16 @@ import { ExternalLinkIcon, FileVideoIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import type { WorkLogPresentation } from "@/features/work-logs/work-log-types";
+import { formatDuration, formatWorkLogStatus, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 import { cn } from "@/lib/utils";
 import { formatWorkLogDateTime } from "@/lib/work-logs/time";
-
-const labels = {
-  IN_PROGRESS: "Jornada en curso",
-  COMPLETION_PENDING: "Finalización marcada",
-  COMPLETED: "Completada",
-  CANCELLED: "Cancelada",
-} as const;
 
 export function WorkLogDetail({ workLog }: { workLog: WorkLogPresentation }) {
   return (
     <article className="card-enterprise min-w-0 p-4 sm:p-5">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
-          <Badge>{labels[workLog.status]}</Badge>
-          {workLog.source === "CONTROL_HORARIO" ? <Badge variant="secondary">Control Horario</Badge> : null}
+          <Badge>{formatWorkLogStatus(workLog.status)}</Badge>
           {workLog.attachments.length ? (
             <Badge variant="secondary">
               {workLog.attachments.length} adjunto{workLog.attachments.length === 1 ? "" : "s"}
@@ -43,11 +36,11 @@ export function WorkLogDetail({ workLog }: { workLog: WorkLogPresentation }) {
 
       {workLog.source === "CONTROL_HORARIO" ? (
         <p className="mt-3 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-          Este registro se consulta en vivo desde Control Horario y permanece en modo de solo lectura en Calendar.
+          Este registro se consulta en modo de solo lectura porque fue creado fuera de Calendar.
         </p>
       ) : null}
 
-      <h2 className="mt-3 font-display text-lg font-semibold">{workLog.customer?.name ?? "Trabajo sin cliente"}</h2>
+      <h2 className="mt-3 font-display text-lg font-semibold">{normalizeCustomerDisplayName(workLog.customer?.name) ?? "Trabajo sin cliente"}</h2>
       <dl className="mt-3 grid min-w-0 gap-2 text-sm text-muted-foreground sm:grid-cols-2">
         <div>
           <dt className="font-medium text-foreground">Técnico</dt>
@@ -65,7 +58,7 @@ export function WorkLogDetail({ workLog }: { workLog: WorkLogPresentation }) {
           <dt className="font-medium text-foreground">Fin / duración</dt>
           <dd>
             {workLog.endedAt
-              ? `${formatWorkLogDateTime(workLog.endedAt, workLog.timezone)} · ${workLog.durationMinutes ?? 0} min`
+              ? `${formatWorkLogDateTime(workLog.endedAt, workLog.timezone)} · ${formatDuration(workLog.durationMinutes) ?? "—"}`
               : "En curso"}
           </dd>
         </div>

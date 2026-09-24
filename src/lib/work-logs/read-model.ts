@@ -7,6 +7,7 @@ import type {
   WorkLogFilters,
   WorkLogHistoryModel,
   WorkLogPresentation,
+  WorkLogSource,
   WorkLogWorkspaceModel,
 } from "@/features/work-logs/work-log-types";
 import { canDeleteWorkLog, canReadWorkLog } from "@/lib/work-logs/policy";
@@ -435,7 +436,13 @@ export async function getWorkLogWorkspaceModel(
 export async function getWorkLogHistoryModel(
   userId: string,
   filters: WorkLogFilters = {},
-  options: { page?: number; pageSize?: number; highlightedWorkLogId?: string } = {},
+  options: {
+    page?: number;
+    pageSize?: number;
+    /** Kept for existing Calendar-only links. New links must use highlightedRecord. */
+    highlightedWorkLogId?: string;
+    highlightedRecord?: { source: WorkLogSource; id: string };
+  } = {},
 ): Promise<WorkLogHistoryModel> {
   const prisma = getPrisma();
   const [assignments, globalPermissions, legacyIdentity] = await Promise.all([
@@ -456,7 +463,13 @@ export async function getWorkLogHistoryModel(
   const includeLegacy = !filters.customerId
     && filters.status !== "CANCELLED"
     && (isAdministrator || Boolean(legacyIdentity));
-  const [records, total, highlightedRecord, legacyResult] = await Promise.all([
+  const calendarHighlightedId = options.highlightedRecord?.source === "CALENDAR"
+    ? options.highlightedRecord.id
+    : options.highlightedWorkLogId;
+  const legacyHighlightedId = options.highlightedRecord?.source === "CONTROL_HORARIO"
+    ? options.highlightedRecord.id
+    : undefined;
+  const [records, total, highlightedRecord, legacyResult, highlightedLegacyResult] = await Promise.all([
     includeCalendar ? prisma.workLog.findMany({
       where,
       include: workLogInclude,
@@ -464,9 +477,9 @@ export async function getWorkLogHistoryModel(
       take: windowSize,
     }) : Promise.resolve([]),
     includeCalendar ? prisma.workLog.count({ where }) : Promise.resolve(0),
-    includeCalendar && options.highlightedWorkLogId
+    includeCalendar && calendarHighlightedId
       ? prisma.workLog.findFirst({
-          where: { AND: [baseScope, { id: options.highlightedWorkLogId }] },
+          where: { AND: [baseScope, { id: calendarHighlightedId }] },
           include: workLogInclude,
         })
       : Promise.resolve(null),
@@ -478,6 +491,18 @@ export async function getWorkLogHistoryModel(
           reference: filters.reference,
           status: filters.status === "CANCELLED" ? undefined : filters.status,
           take: windowSize,
+        }).catch((error: unknown) => {
+          if (error instanceof Error && error.message === "LEGACY_DATABASE_URL_REQUIRED") {
+            return { items: [], total: 0 };
+          }
+          throw error;
+        })
+      : Promise.resolve({ items: [], total: 0 }),
+    includeLegacy && legacyHighlightedId
+      ? readLegacyHistory({
+          legacyUserId: isAdministrator ? undefined : legacyIdentity?.legacyUserId,
+          workLogId: legacyHighlightedId,
+          take: 1,
         }).catch((error: unknown) => {
           if (error instanceof Error && error.message === "LEGACY_DATABASE_URL_REQUIRED") {
             return { items: [], total: 0 };
@@ -501,15 +526,20 @@ export async function getWorkLogHistoryModel(
   }))).filter((record): record is WorkLogWithRelations => Boolean(record));
 
   const calendarItems = await Promise.all(visibleRecords.map((record) => serializeWorkLogRecord(userId, record)));
-  const legacyItems = legacyResult.items.map(serializeLegacyWorkLog);
+  const legacyItems = [...legacyResult.items, ...highlightedLegacyResult.items]
+    .filter((record, index, all) => all.findIndex((candidate) => candidate.id === record.id) === index)
+    .map(serializeLegacyWorkLog);
   const merged = [...calendarItems, ...legacyItems]
     .sort((left, right) => new Date(right.startedAt).getTime() - new Date(left.startedAt).getTime());
   const items = merged.slice((page - 1) * pageSize, page * pageSize);
 
   return {
     items,
-    highlightedWorkLogId: visibleRecords.some((record) => record.id === options.highlightedWorkLogId)
-      ? options.highlightedWorkLogId ?? null
+    highlightedHistoryId: options.highlightedRecord && merged.some((record) => record.historyId === `${options.highlightedRecord!.source === "CALENDAR" ? "calendar" : CONTROL_HORARIO_SOURCE}:${options.highlightedRecord!.id}`)
+      ? `${options.highlightedRecord.source === "CALENDAR" ? "calendar" : CONTROL_HORARIO_SOURCE}:${options.highlightedRecord.id}`
+      : null,
+    highlightedWorkLogId: visibleRecords.some((record) => record.id === calendarHighlightedId)
+      ? calendarHighlightedId ?? null
       : null,
     page,
     pageSize,
