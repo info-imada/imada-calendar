@@ -2,6 +2,8 @@
 
 Fecha de consolidación: 26/11/2026. **Decisión actual: candidato local verificado; publicación autorizada en principio, condicionada a los preflights operativos.** El responsable autorizó commit, push, migraciones Calendar aditivas y despliegue, pero no se ha demostrado todavía backup restaurable, clasificación de cuentas ni staging. PHP/Laravel permanece operativo y sus técnicos continúan utilizándolo. Esta es la referencia operativa vigente para Registro de Tarea.
 
+El código candidato quedó consolidado en el commit local `f0e9cc530f3cc6b3d42d16ad911c6214f6659d7c`. La rama remota candidata y los estados de publicación se registran en el [informe de publicación](registro-de-tarea-production-release.md).
+
 ## Identidad exacta del candidato
 
 | Control | Estado | Evidencia |

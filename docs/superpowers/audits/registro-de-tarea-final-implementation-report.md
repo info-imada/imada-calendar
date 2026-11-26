@@ -1,6 +1,6 @@
 # Registro de Tarea IMADA — informe técnico vigente
 
-Fecha: 26/11/2026. Referencia operativa única: [release readiness](registro-de-tarea-release-readiness.md). El worktree candidato sigue en `master` sin commit, push ni deploy. Ninguna prueba de escritura usó producción.
+Fecha: 26/11/2026. Referencia operativa única: [release readiness](registro-de-tarea-release-readiness.md) y [estado de publicación](registro-de-tarea-production-release.md). La implementación consolidada se confirmó en Git local como `f0e9cc530f3cc6b3d42d16ad911c6214f6659d7c`; el despliegue productivo sigue detenido por preflights. Ninguna prueba de escritura usó producción.
 
 ## Resumen final vigente
 
