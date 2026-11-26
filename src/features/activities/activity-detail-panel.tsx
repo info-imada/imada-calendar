@@ -228,10 +228,12 @@ export function ActivityDetailPanel({
                 </span>
                 {activity.workLog ? (
                   <span className="text-muted-foreground">
-                    {formatWorkLogIndicator(
-                      activity.workLog.status,
-                      activity.workLog.sync.isOutOfSync,
-                    ).label}
+                    {
+                      formatWorkLogIndicator(
+                        activity.workLog.status,
+                        activity.workLog.sync.isOutOfSync,
+                      ).label
+                    }
                   </span>
                 ) : null}
                 {activity.workLog?.sync.isOutOfSync ? (
@@ -268,11 +270,15 @@ export function ActivityDetailPanel({
                       buttonVariants({ variant: "outline" }),
                       "min-h-11",
                     )}
-                    href={activity.capabilities.canContinueWorkLog
-                      ? `/work-logs?activity=${activity.id}`
-                      : `/work-logs?record=${encodeURIComponent(`${activity.workLog.source === "CONTROL_HORARIO" ? "control_horario" : "calendar"}:${activity.workLog.id}`)}`}
+                    href={
+                      activity.capabilities.canContinueWorkLog
+                        ? `/work-logs?activity=${activity.id}`
+                        : `/work-logs?record=${encodeURIComponent(`${activity.workLog.source === "CONTROL_HORARIO" ? "control_horario" : "calendar"}:${activity.workLog.id}`)}`
+                    }
                   >
-                    {activity.capabilities.canContinueWorkLog ? "Continuar registro" : "Ver registro"}
+                    {activity.capabilities.canContinueWorkLog
+                      ? "Continuar registro"
+                      : "Ver registro"}
                   </Link>
                   {activity.workLog.sync.gateActive &&
                   activity.capabilities.canResynchronizeWorkLog ? (

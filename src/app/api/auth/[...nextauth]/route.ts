@@ -4,7 +4,10 @@ import { createAuthOptions } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
-function handler(request: Request, context: { params: Promise<{ nextauth: string[] }> }) {
+function handler(
+  request: Request,
+  context: { params: Promise<{ nextauth: string[] }> },
+) {
   return NextAuth(createAuthOptions())(request, context);
 }
 

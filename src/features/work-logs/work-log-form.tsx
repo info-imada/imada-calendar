@@ -122,7 +122,10 @@ export function WorkLogForm({
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [unlinkOpen, setUnlinkOpen] = useState(false);
-  const [completedRecord, setCompletedRecord] = useState<{ activityId: string | null; historyId: string } | null>(null);
+  const [completedRecord, setCompletedRecord] = useState<{
+    activityId: string | null;
+    historyId: string;
+  } | null>(null);
   const [pending, startTransition] = useTransition();
   const form = useForm<WorkLogFormValues>({
     defaultValues: defaultsFor(workspace, initialActivityId),
@@ -230,7 +233,9 @@ export function WorkLogForm({
         () =>
           saveWorkLogDraft({
             workLogId: active.id,
-            ...(active.source === "CONTROL_HORARIO" ? { source: active.source } : {}),
+            ...(active.source === "CONTROL_HORARIO"
+              ? { source: active.source }
+              : {}),
             customerId: values.customerId || undefined,
             customerLocationId: values.customerLocationId || undefined,
             machineReference: values.machineReference,
@@ -267,7 +272,9 @@ export function WorkLogForm({
         () =>
           completeWorkLog({
             workLogId: active.id,
-            ...(active.source === "CONTROL_HORARIO" ? { source: active.source } : {}),
+            ...(active.source === "CONTROL_HORARIO"
+              ? { source: active.source }
+              : {}),
             customerId: values.customerId,
             customerLocationId: values.customerLocationId || undefined,
             machineReference: values.machineReference,
@@ -276,7 +283,11 @@ export function WorkLogForm({
             attachmentIds: values.attachmentIds,
           }),
         "Registro completado",
-        () => setCompletedRecord({ activityId: active.activityId, historyId: active.historyId }),
+        () =>
+          setCompletedRecord({
+            activityId: active.activityId,
+            historyId: active.historyId,
+          }),
       );
     });
   }
@@ -302,27 +313,47 @@ export function WorkLogForm({
   }
 
   const completionNotice = completedRecord ? (
-        <Alert role="status" className="border-primary/25 bg-primary/5">
-          <CheckCircle2Icon aria-hidden="true" />
-          <AlertTitle>Registro completado</AlertTitle>
-          <AlertDescription className="flex flex-wrap gap-x-4 gap-y-2">
-            <span>La jornada quedó guardada y vinculada a la actividad.</span>
-            {completedRecord.activityId ? <Link className="font-medium text-primary underline underline-offset-4" href={`/calendar?activityId=${completedRecord.activityId}`}>Volver a la actividad</Link> : null}
-            <Link className="font-medium text-primary underline underline-offset-4" href={`/work-logs?record=${encodeURIComponent(completedRecord.historyId)}`}>Ver registro completado</Link>
-          </AlertDescription>
-        </Alert>
-      ) : null;
+    <Alert role="status" className="border-primary/25 bg-primary/5">
+      <CheckCircle2Icon aria-hidden="true" />
+      <AlertTitle>Registro completado</AlertTitle>
+      <AlertDescription className="flex flex-wrap gap-x-4 gap-y-2">
+        <span>La jornada quedó guardada y vinculada a la actividad.</span>
+        {completedRecord.activityId ? (
+          <Link
+            className="font-medium text-primary underline underline-offset-4"
+            href={`/calendar?activityId=${completedRecord.activityId}`}
+          >
+            Volver a la actividad
+          </Link>
+        ) : null}
+        <Link
+          className="font-medium text-primary underline underline-offset-4"
+          href={`/work-logs?record=${encodeURIComponent(completedRecord.historyId)}`}
+        >
+          Ver registro completado
+        </Link>
+      </AlertDescription>
+    </Alert>
+  ) : null;
 
-  if (!active && !workspace.activities.length) return (
-    <div className="space-y-4">
-      {completionNotice}
-      <EmptyState
-        action={<Link className={buttonVariants({ className: "min-h-11" })} href="/calendar">Ir al calendario</Link>}
-        description="Cuando tengas una actividad asignada y pendiente, podrás iniciar aquí su jornada. También puedes abrirla directamente desde el calendario."
-        title="No hay actividades listas para registrar"
-      />
-    </div>
-  );
+  if (!active && !workspace.activities.length)
+    return (
+      <div className="space-y-4">
+        {completionNotice}
+        <EmptyState
+          action={
+            <Link
+              className={buttonVariants({ className: "min-h-11" })}
+              href="/calendar"
+            >
+              Ir al calendario
+            </Link>
+          }
+          description="Cuando tengas una actividad asignada y pendiente, podrás iniciar aquí su jornada. También puedes abrirla directamente desde el calendario."
+          title="No hay actividades listas para registrar"
+        />
+      </div>
+    );
 
   return (
     <form
@@ -339,7 +370,13 @@ export function WorkLogForm({
         className="border-b border-border-subtle pb-4"
         density="compact"
         surface="plain"
-        title={active?.status === "COMPLETION_PENDING" ? "Jornada pendiente de completar" : active ? "Jornada activa" : "Selecciona la actividad"}
+        title={
+          active?.status === "COMPLETION_PENDING"
+            ? "Jornada pendiente de completar"
+            : active
+              ? "Jornada activa"
+              : "Selecciona la actividad"
+        }
       >
         {active ? (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -373,11 +410,41 @@ export function WorkLogForm({
             />
             <FieldError message={form.formState.errors.activityId?.message} />
             {selectedActivity ? (
-              <dl aria-label="Contexto de la actividad" className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 border-t border-border-subtle pt-3 text-sm sm:grid-cols-4">
-                <div className="min-w-0"><dt className="text-xs text-muted-foreground">Cliente</dt><dd className="truncate font-medium">{normalizeCustomerDisplayName(selectedActivity.customer?.name) ?? "Sin cliente"}</dd></div>
-                <div className="min-w-0"><dt className="text-xs text-muted-foreground">Técnico</dt><dd className="truncate font-medium">{selectedActivity.assignedTo?.name || selectedActivity.assignedTo?.email || "Sin asignar"}</dd></div>
-                <div className="min-w-0"><dt className="text-xs text-muted-foreground">Referencia</dt><dd className="truncate font-medium">{selectedActivity.partNumber || "Sin referencia"}</dd></div>
-                <div className="min-w-0"><dt className="text-xs text-muted-foreground">Territorio</dt><dd className="truncate font-medium">{selectedActivity.country.name}{selectedActivity.team ? ` · ${selectedActivity.team.name}` : ""}</dd></div>
+              <dl
+                aria-label="Contexto de la actividad"
+                className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 border-t border-border-subtle pt-3 text-sm sm:grid-cols-4"
+              >
+                <div className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">Cliente</dt>
+                  <dd className="truncate font-medium">
+                    {normalizeCustomerDisplayName(
+                      selectedActivity.customer?.name,
+                    ) ?? "Sin cliente"}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">Técnico</dt>
+                  <dd className="truncate font-medium">
+                    {selectedActivity.assignedTo?.name ||
+                      selectedActivity.assignedTo?.email ||
+                      "Sin asignar"}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">Referencia</dt>
+                  <dd className="truncate font-medium">
+                    {selectedActivity.partNumber || "Sin referencia"}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">Territorio</dt>
+                  <dd className="truncate font-medium">
+                    {selectedActivity.country.name}
+                    {selectedActivity.team
+                      ? ` · ${selectedActivity.team.name}`
+                      : ""}
+                  </dd>
+                </div>
               </dl>
             ) : null}
           </div>
@@ -387,7 +454,11 @@ export function WorkLogForm({
             disabled={pending || !active.capabilities.canUpdate}
             onReset={() =>
               run(
-                () => resetWorkLogStart({ workLogId: active.id, source: active.source }),
+                () =>
+                  resetWorkLogStart({
+                    workLogId: active.id,
+                    source: active.source,
+                  }),
                 "Hora de inicio reiniciada",
               )
             }
@@ -398,11 +469,19 @@ export function WorkLogForm({
         ) : null}
         {active?.activity ? (
           <p className="min-w-0 text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{normalizeActivityTitle(active.activity.title)}</span>
-            {active.customer ? ` · ${normalizeCustomerDisplayName(active.customer.name)}` : ""}
+            <span className="font-medium text-foreground">
+              {normalizeActivityTitle(active.activity.title)}
+            </span>
+            {active.customer
+              ? ` · ${normalizeCustomerDisplayName(active.customer.name)}`
+              : ""}
           </p>
         ) : null}
-        {active ? <p className="text-sm font-medium" role="status">{nextStep}</p> : null}
+        {active ? (
+          <p className="text-sm font-medium" role="status">
+            {nextStep}
+          </p>
+        ) : null}
       </FormSection>
 
       {active ? (
@@ -615,7 +694,8 @@ export function WorkLogForm({
           setFinishOpen(false);
           if (active)
             run(
-              () => finishWorkLog({ workLogId: active.id, source: active.source }),
+              () =>
+                finishWorkLog({ workLogId: active.id, source: active.source }),
               "Finalización marcada",
             );
         }}
