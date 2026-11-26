@@ -1,6 +1,6 @@
 # Registro de Tarea IMADA — informe de publicación
 
-Fecha: 26/11/2026. **Resultado: código consolidado en Git local; despliegue productivo detenido en los preflights.** La autorización marco del responsable cubre commit, push, migraciones Calendar aditivas y deploy, pero exige evidencia de backup restaurable, clasificación de usuarios, staging y protección frente a autodeploy prematuro. PHP/Laravel continúa siendo el sistema de trabajo de los técnicos y el propietario del correo de jornadas shared.
+Fecha: 26/11/2026. **Resultado: código publicado en una rama candidata separada; despliegue productivo detenido en los preflights.** La autorización marco del responsable cubre commit, push, migraciones Calendar aditivas y deploy, pero exige evidencia de backup restaurable, clasificación de usuarios, staging y protección frente a autodeploy prematuro. PHP/Laravel continúa siendo el sistema de trabajo de los técnicos y el propietario del correo de jornadas shared.
 
 ## Identidad y alcance del candidato
 
@@ -9,7 +9,7 @@ Fecha: 26/11/2026. **Resultado: código consolidado en Git local; despliegue pro
 | Rama local | `master`; base anterior `9f2229134947ea3276ccb1a804f0a06a0ce87930`. |
 | Commit de código candidato | `f0e9cc530f3cc6b3d42d16ad911c6214f6659d7c`. Incluye los 184 archivos acumulados de Calendar/Registro de Tarea, pruebas, migración aditiva y documentación anterior. |
 | Huella previa a commit | SHA-256 de fuentes `d2bb72a889a7257caba6da29e38896d7b37a9a113a7658ff6ddafa28b5bd4f2e`, calculada sobre diff binario y 49 fuentes sin seguimiento, excluyendo documentación. |
-| Rama remota candidata | `codex/registro-tarea-rc-20261126`, separada de `master` para evitar el posible trigger `On Push` de Dokploy. Confirmar ref remoto antes de interpretar el código como publicado en Git. |
+| Rama remota candidata | `codex/registro-tarea-rc-20261126`, separada de `master` para evitar el posible trigger `On Push` de Dokploy. Se verificó el primer push remoto en `dfda319de84829425db5c2f1852a96aeb8899513`; `origin/master` permaneció en `9f2229134947ea3276ccb1a804f0a06a0ce87930`. El informe se sincroniza en un commit documental posterior. |
 | Commit desplegado en producción | **No verificado**. El endpoint público no informa el SHA y no hubo acceso autenticado a Dokploy. |
 | SHA desplegado de este candidato | **Ninguno**. No se hizo deploy de este candidato. |
 
@@ -60,7 +60,7 @@ Confirmar **presencia y destino, nunca imprimir valores**: `DATABASE_URL`, `DIRE
 
 | Resultado | Estado |
 |---|---|
-| **CÓDIGO PUBLICADO EN GIT** | **NO**, hasta verificar el push de la rama candidata. |
+| **CÓDIGO PUBLICADO EN GIT** | **SÍ**, en `codex/registro-tarea-rc-20261126`; no se actualizó `master`. |
 | **MIGRACIONES PRODUCTIVAS COMPLETADAS** | **NO**. |
 | **REGISTRO DE TAREA DESPLEGADO EN PRODUCCIÓN** | **NO** para este candidato. |
 | **SMOKE PRODUCTIVO APROBADO** | **NO** para este candidato. |
