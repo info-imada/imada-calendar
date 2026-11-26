@@ -1,3 +1,30 @@
+# Registro de Tarea IMADA — release readiness vigente
+
+26/11/2026. Plataforma efectiva indicada por el responsable: **Vercel**, proyecto `imada/imada-calendar`. PHP sigue operativo. El [informe de publicación vigente](registro-de-tarea-production-release.md) contiene la evidencia y los pasos pendientes.
+
+| Requisito | Estado | Evidencia/condición |
+|---|---|---|
+| Código local consolidado | PASS | `d9f8fafb002ff5b4c0dacd61aae185d720edadb3`, conserva candidato previo y añade sanitización de fallos de esquema. |
+| Pruebas | PASS | Node 22.23.5: 463 Vitest, 4 omitidas; 7 MariaDB sintética; 12 Playwright; 1 bcrypt Illuminate/Node. TypeScript, lint, Prisma validate/generate y build aprobados. |
+| Backup y restore | PASS | Dump consistente privado, restaurado y migrado en MariaDB 10.11.19 sin red. Custodia cifrada duradera y retención pendientes. |
+| Schema compartido usado por localhost | PASS | Única migración pendiente aplicada: `20261126120000_credential_authority_and_recovery`. Ocho migraciones al día. Columna, tabla y consulta Prisma real aprobadas. |
+| Integridad Laravel durante migración | PASS | Checksums de nueve tablas Laravel iguales antes/después; no DDL Laravel ni cambios de contraseñas. |
+| Administrador histórico | PASS de preflight | Bridge positivo y cuenta histórica activa; migración clasifica CONTROL_HORARIO. Login real aún no probado. |
+| Cuenta ambigua | PENDIENTE DE AUTORIZACIÓN | `itlatam@combilift.es` permanece UNCLASSIFIED, sin bridge ni credencial. Reconciliación nominal con evidencia; nunca inferir NATIVE por ausencia de vínculo. |
+| Acceso Vercel | BLOCKED | 403 para equipo imada, consentimiento oficial 404; CLI anyelobg tampoco ve el equipo. Habilitar membresía/conexión o confirmar transferencia del proyecto. |
+| Variables Vercel, DB y trigger | BLOCKED | No verificables sin acceso. Antes de origin/master confirmar mismo schema, rama de producción y flags de convivencia. |
+| Flags locales | PASS | Altas shared false, contrato contraseña vacío, email owner php. QA ausente. No prueba flags remotos. |
+| R2/Resend/worker staging | BLOCKED | Faltan acceso al proyecto y recursos/destinatarios sintéticos identificados. Preflight STAGING_* sin fallback preparado. Job POST sigue protegido. |
+| Push a origin/master | PASS de preflight | Fast-forward normal preparado; `c0c671d` desactiva autodeploy Git con `git.deploymentEnabled=false`. Verificar punta tras push. |
+| Deploy manual | BLOCKED | Falta acceso al equipo y verificar variables/servicios. No se sustituye por publicación a otra cuenta. |
+| Smoke real y convivencia PHP | BLOCKED | Requiere deployment/SHA correctos y cuentas piloto nominales. No basta check SUCCESS ni HTTP 200. |
+| Horas extras/DDL histórico | BLOCKED solo para retirar PHP | Falta contrato validado; PHP conserva esas operaciones. No bloquea por sí solo Calendar en convivencia. |
+
+Rollback: conservar esquema aditivo, identidades y jornadas shared; jamás volver a un binario que acepte hashes Calendar antiguos de cuentas históricas. No sobrescribir jornadas posteriores con backup. Mantener PHP y correo shared bajo su propiedad. El informe de publicación registra una incidencia de exposición del DSN en una salida de diagnóstico y la necesidad de rotación coordinada, sin reproducir el secreto.
+
+<details>
+<summary>Readiness anterior — histórico; usar la matriz vigente anterior</summary>
+
 # Registro de Tarea IMADA — release readiness
 
 Fecha de consolidación: 26/11/2026. **Decisión actual: candidato local verificado; publicación autorizada en principio, condicionada a los preflights operativos.** El responsable autorizó commit, push, migraciones Calendar aditivas y despliegue, pero no se ha demostrado todavía backup restaurable, clasificación de cuentas ni staging. PHP/Laravel permanece operativo y sus técnicos continúan utilizándolo. Esta es la referencia operativa vigente para Registro de Tarea.
@@ -123,3 +150,5 @@ Existe autorización marco para publicar, pero cada paso de datos y servicios co
 | Retirada de PHP | BLOCKED | Paridad funcional necesaria, piloto y aceptación operativa posterior al corte. |
 
 **Estado de salida:** IMPLEMENTACIÓN LOCAL PRINCIPAL = PASS; INTEGRACIÓN AISLADA = PASS; STAGING = PENDIENTE DE AUTORIZACIÓN; PUBLICACIÓN PRODUCTIVA = BLOCKED POR PREFLIGHT; RETIRADA DE PHP = BLOCKED.
+
+</details>
