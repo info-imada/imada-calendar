@@ -12,10 +12,10 @@
 | Administrador histórico | PASS de preflight | Bridge positivo y cuenta histórica activa; migración clasifica CONTROL_HORARIO. Login real aún no probado. |
 | Cuenta ambigua | PENDIENTE DE AUTORIZACIÓN | `itlatam@combilift.es` permanece UNCLASSIFIED, sin bridge ni credencial. Reconciliación nominal con evidencia; nunca inferir NATIVE por ausencia de vínculo. |
 | Acceso Vercel | BLOCKED | 403 para equipo imada, consentimiento oficial 404; CLI anyelobg tampoco ve el equipo. Habilitar membresía/conexión o confirmar transferencia del proyecto. |
-| Variables Vercel, DB y trigger | BLOCKED | No verificables sin acceso. Antes de origin/master confirmar mismo schema, rama de producción y flags de convivencia. |
+| Variables Vercel, DB y trigger | BLOCKED | No verificables sin acceso. Antes del deploy manual confirmar mismo schema, rama de producción y flags de convivencia. |
 | Flags locales | PASS | Altas shared false, contrato contraseña vacío, email owner php. QA ausente. No prueba flags remotos. |
 | R2/Resend/worker staging | BLOCKED | Faltan acceso al proyecto y recursos/destinatarios sintéticos identificados. Preflight STAGING_* sin fallback preparado. Job POST sigue protegido. |
-| Push a origin/master | PASS de preflight | Fast-forward normal preparado; `c0c671d` desactiva autodeploy Git con `git.deploymentEnabled=false`. Verificar punta tras push. |
+| Push a origin/master | PASS | Primer push verificado en `85e1e452129cfc7527602699ebe8715983c023e0`; integra el candidato completo. `c0c671d` desactiva autodeploy Git con `git.deploymentEnabled=false`; los commits documentales posteriores no alteran las fuentes. |
 | Deploy manual | BLOCKED | Falta acceso al equipo y verificar variables/servicios. No se sustituye por publicación a otra cuenta. |
 | Smoke real y convivencia PHP | BLOCKED | Requiere deployment/SHA correctos y cuentas piloto nominales. No basta check SUCCESS ni HTTP 200. |
 | Horas extras/DDL histórico | BLOCKED solo para retirar PHP | Falta contrato validado; PHP conserva esas operaciones. No bloquea por sí solo Calendar en convivencia. |

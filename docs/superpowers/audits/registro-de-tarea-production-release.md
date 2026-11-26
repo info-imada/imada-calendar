@@ -1,11 +1,11 @@
 # Registro de Tarea IMADA — publicación en Vercel
 
-Estado vigente: 26/11/2026. **Migración de la base compartida aplicada y error de columna Prisma corregido. Integración a master preparada con autodeploy desactivado; despliegue Vercel bloqueado por acceso al equipo y configuración operativa no verificable.** PHP continúa en convivencia; no se modificaron sus contraseñas ni sus flujos de trabajo.
+Estado vigente: 26/11/2026. **Migración de la base compartida aplicada y error de columna Prisma corregido. Integración a origin/master completada con autodeploy desactivado; despliegue Vercel bloqueado por acceso al equipo y configuración operativa no verificable.** PHP continúa en convivencia; no se modificaron sus contraseñas ni sus flujos de trabajo.
 
 ## Git y candidato verificado
 
 - Rama local `master`, código corregido `d9f8fafb002ff5b4c0dacd61aae185d720edadb3` sobre el candidato `077fdcbffe44d85c896f3e2fe4e0fe5940f79b34`.
-- `origin/master` comprobado al inicio en `9f2229134947ea3276ccb1a804f0a06a0ce87930`. Se comprobó que es ancestro del candidato y se preparó un fast-forward normal; el control de autodeploy forma parte del commit entrante.
+- `origin/master` avanzó por push normal desde `9f2229134947ea3276ccb1a804f0a06a0ce87930` a `85e1e452129cfc7527602699ebe8715983c023e0`, verificado con `git ls-remote`. Integra el candidato completo, el fix y el control de autodeploy. El check combinado de GitHub aún no tenía statuses al comprobar ese SHA; no se interpreta como prueba concluyente del estado interno Vercel. Este informe se sincroniza en un commit documental posterior.
 - Los cambios acumulados siguen íntegros. `c0c671d6cfd938df25c6032df39479a0d942a535` añade el control versionado `git.deploymentEnabled=false` para permitir la integración a master sin autodeploy Git. El SHA documental final se verifica en la punta remota, sin confundirlo con el SHA del código probado.
 
 ## Base compartida: comprobación y migración ejecutadas
@@ -72,7 +72,7 @@ Incidencia de diagnóstico: una llamada fallida del driver incluyó accidentalme
 
 | Resultado | Estado |
 |---|---|
-| CÓDIGO INTEGRADO EN MASTER | **PENDIENTE DE PUSH**, con fast-forward preparado y autodeploy Git desactivado en el candidato. |
+| CÓDIGO INTEGRADO EN MASTER | **SÍ**, primer push verificado en `85e1e452129cfc7527602699ebe8715983c023e0`; los commits documentales posteriores no cambian fuentes. Autodeploy Git desactivado. |
 | ERROR DE PRISMA CORREGIDO | **SÍ**, en la base usada por localhost; columna, tabla y consulta Prisma verificadas. |
 | MIGRACIONES NECESARIAS APLICADAS | **SÍ** en `controlhorario_imada`; destino Vercel aún sin confirmar. |
 | VARIABLES VERCEL CONFIGURADAS | **NO**. |
