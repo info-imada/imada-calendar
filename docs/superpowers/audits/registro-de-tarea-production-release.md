@@ -11,7 +11,7 @@ Fecha: 26/11/2026. **Resultado: código publicado en una rama candidata separada
 | Huella previa a commit | SHA-256 de fuentes `d2bb72a889a7257caba6da29e38896d7b37a9a113a7658ff6ddafa28b5bd4f2e`, calculada sobre diff binario y 49 fuentes sin seguimiento, excluyendo documentación. |
 | Rama remota candidata | `codex/registro-tarea-rc-20261126`, separada de `master` para evitar el posible trigger `On Push` de Dokploy. Se verificó el primer push remoto en `dfda319de84829425db5c2f1852a96aeb8899513`; `origin/master` permaneció en `9f2229134947ea3276ccb1a804f0a06a0ce87930`. El informe se sincroniza en un commit documental posterior. |
 | Commit desplegado en producción | **No verificado**. El endpoint público no informa el SHA y no hubo acceso autenticado a Dokploy. |
-| SHA desplegado de este candidato | **Ninguno**. No se hizo deploy de este candidato. |
+| SHA desplegado de este candidato | **No verificado**. No se solicitó deploy manual ni se actualizó `master`; solo Dokploy puede confirmar si un trigger de otra rama se activó. |
 
 El commit abarca autoridad durable de credenciales, recuperación, RBAC, actividades, shared work logs en `work_logs`, adjuntos en `work_log_attachments`, historial, PDF, correo, notificaciones in-app y el rediseño existente. Se revisaron archivos staged para excluir `.env`, dumps, logs, tokens, claves privadas y artefactos generados. Las URLs de base en pruebas son sintéticas o de documentación. No se sobrescribió `origin/master` ni se hizo force push.
 
@@ -62,7 +62,7 @@ Confirmar **presencia y destino, nunca imprimir valores**: `DATABASE_URL`, `DIRE
 |---|---|
 | **CÓDIGO PUBLICADO EN GIT** | **SÍ**, en `codex/registro-tarea-rc-20261126`; no se actualizó `master`. |
 | **MIGRACIONES PRODUCTIVAS COMPLETADAS** | **NO**. |
-| **REGISTRO DE TAREA DESPLEGADO EN PRODUCCIÓN** | **NO** para este candidato. |
+| **REGISTRO DE TAREA DESPLEGADO EN PRODUCCIÓN** | **NO demostrado** para este candidato; requiere verificar el SHA efectivo en Dokploy. |
 | **SMOKE PRODUCTIVO APROBADO** | **NO** para este candidato. |
 | **CONVIVENCIA CON PHP VALIDADA** | **NO** en producción para este candidato; solo probada en aislamiento. |
 | **LISTO PARA FUTURA TRANSICIÓN DE TÉCNICOS** | **NO**; faltan piloto, contrato histórico y servicios. |
