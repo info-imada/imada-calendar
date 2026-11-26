@@ -85,7 +85,7 @@ export type SharedWorkLogNotificationInput = Omit<
 > & {
   source: "CONTROL_HORARIO";
   technician: NotificationRecipient;
-  resource: { countryId: string; teamId?: string | null };
+  resource?: { countryId: string; teamId?: string | null };
 };
 
 export type EmailPayload = ActivityNotificationPayload | AccountNotificationPayload | WorkLogNotificationPayload;

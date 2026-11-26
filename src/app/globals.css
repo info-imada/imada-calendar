@@ -57,7 +57,7 @@
 .dark {
   --content-max: 106rem;
   --touch-target: 2.75rem;
-  --density-page-gap: clamp(1rem, 1.6vw, 1.5rem);
+  --density-page-gap: clamp(0.875rem, 1.35vw, 1.25rem);
   --text-page-title: clamp(1.375rem, 1.2rem + 0.35vw, 1.625rem);
   --text-section-title: 0.875rem;
   --text-body: 0.875rem;
@@ -356,6 +356,16 @@
     padding: var(--space-section);
   }
 
+  .kanban-column {
+    border-color: color-mix(in srgb, var(--border) 76%, transparent);
+    background: color-mix(in srgb, var(--muted) 38%, transparent);
+  }
+
+  .kanban-empty-dropzone {
+    border-color: color-mix(in srgb, var(--border) 82%, transparent);
+    background: transparent;
+  }
+
   .control-surface {
     border-color: var(--input-border);
     background: var(--input);
@@ -448,11 +458,15 @@
   }
 
   .calendar-surface {
-    height: 36rem;
+    height: min(40rem, calc(100dvh - 15rem));
     min-width: 0;
     overflow-x: auto;
     overscroll-behavior: contain;
     border-radius: 0.75rem;
+  }
+
+  .calendar-surface[data-mode="month"] {
+    height: 36rem;
   }
 
   .calendar-surface .rbc-calendar {
@@ -478,14 +492,23 @@
   .calendar-surface .rbc-time-content,
   .calendar-surface .rbc-time-slot,
   .calendar-surface .rbc-month-row + .rbc-month-row {
-    border-color: var(--border);
+    border-color: var(--border-subtle) !important;
   }
 
   .calendar-surface .rbc-month-view,
   .calendar-surface .rbc-time-view {
     overflow: hidden;
-    border-radius: 0.75rem;
+    border-radius: 0.5rem;
     background: color-mix(in srgb, var(--card) 94%, transparent);
+  }
+
+  /* Hour groups remain visible; half-hour dividers should not compete with events. */
+  .calendar-surface .rbc-day-slot .rbc-time-slot {
+    border-top-color: transparent !important;
+  }
+
+  .calendar-surface .rbc-timeslot-group {
+    border-bottom-color: var(--border-subtle) !important;
   }
 
   .calendar-surface .rbc-header {
@@ -500,7 +523,7 @@
   }
 
   .calendar-surface .rbc-header + .rbc-header {
-    border-left-color: var(--border);
+    border-left-color: var(--border-subtle) !important;
   }
 
   .calendar-surface .rbc-date-cell {
@@ -611,7 +634,7 @@
 
   @media (min-width: 640px) {
     .calendar-surface {
-      height: 42rem;
+      height: min(42rem, calc(100dvh - 14rem));
     }
 
     .calendar-surface .rbc-calendar {
@@ -635,7 +658,11 @@
 
   @media (min-width: 1024px) {
     .calendar-surface {
-      height: 46rem;
+      height: min(44rem, calc(100dvh - 12rem));
+    }
+
+    .calendar-surface[data-mode="month"] {
+      height: min(38rem, calc(100dvh - 12rem));
     }
 
     .calendar-surface[data-mode="technician"] .rbc-calendar {

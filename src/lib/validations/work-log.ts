@@ -5,7 +5,8 @@ import { workLogAttachmentIdsSchema } from "@/lib/validations/work-log-attachmen
 const cuid = z.string().cuid();
 // Calendar transition records use CUIDs; shared Control Horario records use
 // unsigned bigint IDs serialized as decimal strings. Source is resolved server-side.
-const workLogIdentifier = z.union([cuid, z.string().regex(/^\d+$/)]);
+const workLogIdentifier = z.union([cuid, z.string().regex(/^[1-9]\d{0,19}$/).refine((id) => id.length < 20 || id <= "18446744073709551615")]);
+const workLogSource = z.enum(["CALENDAR", "CONTROL_HORARIO"]).optional();
 const optionalText = (max: number) => z.string().trim().max(max).optional();
 const requiredText = (max: number) => z.string().trim().min(1).max(max);
 
@@ -22,11 +23,13 @@ const workLogFields = {
 
 export const draftWorkLogInputSchema = z.object({
   workLogId: workLogIdentifier,
+  source: workLogSource,
   ...workLogFields,
 });
 
 export const completeWorkLogInputSchema = z.object({
   workLogId: workLogIdentifier,
+  source: workLogSource,
   customerId: cuid,
   customerLocationId: cuid.optional(),
   machineReference: requiredText(255),
@@ -43,8 +46,8 @@ export const completeWorkLogInputSchema = z.object({
   }
 });
 
-export const finishWorkLogInputSchema = z.object({ workLogId: workLogIdentifier });
-export const resetWorkLogStartInputSchema = z.object({ workLogId: workLogIdentifier });
+export const finishWorkLogInputSchema = z.object({ workLogId: workLogIdentifier, source: workLogSource });
+export const resetWorkLogStartInputSchema = z.object({ workLogId: workLogIdentifier, source: workLogSource });
 export const deleteWorkLogInputSchema = z.object({ workLogId: workLogIdentifier });
 export const unlinkWorkLogInputSchema = z.object({ workLogId: workLogIdentifier });
 export const cancelWorkLogInputSchema = z.object({

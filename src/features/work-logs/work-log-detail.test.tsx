@@ -43,7 +43,9 @@ describe("WorkLogDetail", () => {
 
     render(<WorkLogDetail workLog={workLog} />);
 
-    expect(screen.getByRole("link", { name: /revisión preventiva/i })).toHaveAttribute("href", "/dashboard?activityId=activity-1");
+    expect(screen.getByTestId("work-log-detail-header")).toBeVisible();
+    expect(screen.getByTestId("work-log-detail-metadata")).toBeVisible();
+    expect(screen.getByRole("link", { name: /revisión preventiva/i })).toHaveAttribute("href", "/calendar?view=agenda&activityId=activity-1");
     expect(error).not.toHaveBeenCalledWith(expect.stringContaining("Base UI: A component that acts as a button expected a native <button>"));
 
     error.mockRestore();
@@ -88,7 +90,7 @@ describe("WorkLogDetail", () => {
       }],
     }} />);
 
-    expect(screen.getByText(/solo lectura porque fue creado fuera de Calendar/i)).toBeVisible();
+    expect(screen.getByText(/solo para consulta/i)).toBeVisible();
     expect(screen.queryByText("Control Horario")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /evidencia\.jpg/i })).toHaveAttribute(
       "href",

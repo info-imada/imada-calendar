@@ -22,10 +22,17 @@ import {
 } from "@/components/ui/popover";
 import type { WorkLogActivityOption } from "@/features/work-logs/work-log-types";
 import { formatActivityDateTime } from "@/lib/dates/format-activity-date";
+import {
+  normalizeActivityTitle,
+  normalizeCustomerDisplayName,
+} from "@/lib/presentation/formatters";
 import { cn } from "@/lib/utils";
 
 function activityMeta(activity: WorkLogActivityOption) {
-  return [activity.customer?.name, activity.country.name]
+  return [
+    normalizeCustomerDisplayName(activity.customer?.name),
+    activity.country.name,
+  ]
     .filter(Boolean)
     .join(" · ");
 }
@@ -55,7 +62,12 @@ export function ActivityCombobox({
     [activities, value],
   );
   const label = selectedActivity
-    ? selectedActivity.title
+    ? [
+        normalizeActivityTitle(selectedActivity.title),
+        normalizeCustomerDisplayName(selectedActivity.customer?.name),
+      ]
+        .filter(Boolean)
+        .join(" · ")
     : "Selecciona una actividad";
 
   function select(nextValue: string) {
@@ -76,20 +88,30 @@ export function ActivityCombobox({
             role="combobox"
             variant="outline"
           >
-            <span className="min-w-0 truncate text-left">{label}</span>
-            <ChevronsUpDownIcon aria-hidden="true" className="ml-2 size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 truncate text-left" title={label}>
+              {label}
+            </span>
+            <ChevronsUpDownIcon
+              aria-hidden="true"
+              className="ml-2 size-4 shrink-0 text-muted-foreground"
+            />
           </Button>
         }
       />
-      <PopoverContent align="start" className="w-[min(24rem,calc(100vw-2rem))] p-0">
+      <PopoverContent
+        align="start"
+        className="w-[min(24rem,calc(100vw-2rem))] p-0"
+      >
         <PopoverHeader className="sr-only">
           <PopoverTitle>Seleccionar actividad</PopoverTitle>
         </PopoverHeader>
         <Command>
           <CommandInput placeholder="Buscar por actividad, cliente o país" />
           <CommandList>
-            <CommandEmpty>No hay actividades asignadas que coincidan.</CommandEmpty>
-            <CommandGroup heading="Mis actividades disponibles">
+            <CommandEmpty>
+              No hay actividades asignadas que coincidan.
+            </CommandEmpty>
+            <CommandGroup>
               {activities.map((activity) => (
                 <CommandItem
                   key={activity.id}
@@ -103,16 +125,31 @@ export function ActivityCombobox({
                 >
                   <div className="min-w-0 flex-1 py-0.5">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate font-medium">{activity.title}</span>
-                      <Badge className={cn("shrink-0", statusClass(activity.status.code))} variant="outline">
+                      <span className="min-w-0 flex-1 truncate font-medium">
+                        {normalizeActivityTitle(activity.title)}
+                      </span>
+                      <Badge
+                        className={cn(
+                          "shrink-0",
+                          statusClass(activity.status.code),
+                        )}
+                        variant="outline"
+                      >
                         {activity.priority.name}
                       </Badge>
                     </div>
                     <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                      {activityMeta(activity) || "Sin cliente"} · {formatActivityDateTime(activity.startsAt)}
+                      {activityMeta(activity) || "Sin cliente"} ·{" "}
+                      {formatActivityDateTime(activity.startsAt)}
                     </p>
                   </div>
-                  <CheckIcon aria-hidden="true" className={cn("size-4 shrink-0", value === activity.id ? "opacity-100" : "opacity-0")} />
+                  <CheckIcon
+                    aria-hidden="true"
+                    className={cn(
+                      "size-4 shrink-0",
+                      value === activity.id ? "opacity-100" : "opacity-0",
+                    )}
+                  />
                 </CommandItem>
               ))}
             </CommandGroup>

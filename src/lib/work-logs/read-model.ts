@@ -10,11 +10,13 @@ import type {
   WorkLogSource,
   WorkLogWorkspaceModel,
 } from "@/features/work-logs/work-log-types";
-import { canDeleteWorkLog, canReadWorkLog } from "@/lib/work-logs/policy";
+import { canDeleteWorkLog } from "@/lib/work-logs/policy";
+import { compareHistoryRows, decodeHistoryCursor, encodeHistoryCursor, type HistoryBoundary } from "@/lib/work-logs/history-cursor";
 import { getEffectivePermissions } from "@/lib/permissions";
 import { getPrisma } from "@/lib/prisma";
 import {
   CONTROL_HORARIO_SOURCE,
+  isLegacySchemaUnavailableError,
   readLegacyActiveWorkLog,
   readLegacyHistory,
   type LegacyWorkLog,
@@ -160,7 +162,7 @@ function serializeLegacyWorkLog(workLog: LegacyWorkLog): WorkLogPresentation {
     endedAt: workLog.endedAt,
     durationMinutes: workLog.durationMinutes,
     status: workLog.status,
-    startResetUsedAt: null,
+    startResetUsedAt: workLog.startResetUsedAt ?? null,
     completedAt: workLog.completedAt,
     cancelledAt: null,
     draftNotifiedAt: null,
@@ -291,7 +293,7 @@ export async function getWorkLogWorkspaceModel(
   const [user, activeWorkLog, legacyIdentity] = await Promise.all([
     prisma.user.findUnique({ select: { id: true, name: true, email: true, timezone: true }, where: { id: userId } }),
     prisma.workLog.findFirst({ where: { userId, activeKey: { not: null } }, include: workLogInclude, orderBy: { startedAt: "desc" } }),
-    prisma.legacyIdentity.findUnique({ where: { userId }, select: { legacyUserId: true } }),
+    prisma.legacyIdentity.findUnique({ where: { userId }, select: { legacyUserId: true, source: true } }),
   ]);
   if (!user) throw new Error("NOT_FOUND");
 
@@ -306,7 +308,9 @@ export async function getWorkLogWorkspaceModel(
         name: true,
         code: true,
         isActive: true,
-        locations: { where: { isActive: true }, select: { id: true, name: true, isActive: true }, orderBy: { name: "asc" } },
+        legacyId: true,
+        legacySource: true,
+        locations: { where: { isActive: true }, select: { id: true, name: true, isActive: true, legacyId: true, legacySource: true }, orderBy: { name: "asc" } },
       },
       orderBy: { name: "asc" },
     }),
@@ -390,9 +394,9 @@ export async function getWorkLogWorkspaceModel(
       Math.abs(new Date(right.startsAt).getTime() - now.getTime()),
   );
   let activePresentation = activeWorkLog ? await serializeWorkLogRecord(userId, activeWorkLog) : null;
-  if (!activePresentation && legacyIdentity?.legacyUserId && /^\d+$/.test(legacyIdentity.legacyUserId)) {
+  if (!activePresentation && legacyIdentity?.source === CONTROL_HORARIO_SOURCE && legacyIdentity.legacyUserId && /^\d+$/.test(legacyIdentity.legacyUserId)) {
     const legacyActive = await readLegacyActiveWorkLog(legacyIdentity.legacyUserId).catch((error: unknown) => {
-      if (error instanceof Error && error.message === "LEGACY_DATABASE_URL_REQUIRED") return null;
+      if (isLegacySchemaUnavailableError(error)) return null;
       throw error;
     });
     if (legacyActive) {
@@ -411,7 +415,22 @@ export async function getWorkLogWorkspaceModel(
           },
         },
       });
-      if (link) activePresentation = await serializeLinkedSharedActiveWorkLog(userId, legacyActive, link);
+      const customer = customers.find((item) => item.legacySource === CONTROL_HORARIO_SOURCE && item.legacyId === legacyActive.customer?.id);
+      const location = customer?.locations.find((item) => item.legacySource === CONTROL_HORARIO_SOURCE && item.legacyId === legacyActive.customerLocation?.id);
+      const record = link
+        ? await serializeLinkedSharedActiveWorkLog(userId, legacyActive, link)
+        : serializeLegacyWorkLog(legacyActive);
+      activePresentation = {
+        ...record,
+        customer: customer ? { id: customer.id, name: customer.name, code: customer.code, isActive: customer.isActive } : link?.activity.customer ?? null,
+        customerLocation: location ? { id: location.id, name: location.name, isActive: location.isActive } : null,
+        capabilities: link ? record.capabilities : {
+          ...record.capabilities,
+          canUpdate: globalPermissions.can("worklog:update") && legacyActive.status !== "COMPLETED",
+          canFinish: globalPermissions.can("worklog:finish") && legacyActive.status === "IN_PROGRESS",
+          canComplete: globalPermissions.can("worklog:complete") && legacyActive.status === "COMPLETION_PENDING",
+        },
+      };
     }
   }
 
@@ -419,7 +438,10 @@ export async function getWorkLogWorkspaceModel(
     serverNow: now.toISOString(),
     currentUser: user,
     activeWorkLog: activePresentation,
-    customers,
+    customers: customers.map(({ id, name, code, isActive, locations }) => ({
+      id, name, code, isActive,
+      locations: locations.map((location) => ({ id: location.id, name: location.name, isActive: location.isActive })),
+    })),
     activities: permittedActivities,
     capabilities: {
       canRead: globalPermissions.can("worklog:read"),
@@ -433,12 +455,26 @@ export async function getWorkLogWorkspaceModel(
   };
 }
 
+function calendarBoundaryWhere(boundary: HistoryBoundary | undefined): Prisma.WorkLogWhereInput {
+  if (!boundary) return {};
+  const { cursor, backwards } = boundary;
+  const range = backwards ? "gt" : "lt";
+  const workDate = new Date(`${cursor.day}T00:00:00.000Z`);
+  const startedAt = new Date(cursor.start);
+  const equal: Prisma.WorkLogWhereInput[] = cursor.source === "CALENDAR"
+    ? [{ workDate, startedAt, id: { [range]: cursor.id } }]
+    : backwards ? [{ workDate, startedAt }] : [];
+  return { OR: [{ workDate: { [range]: workDate } }, { workDate, startedAt: { [range]: startedAt } }, ...equal] };
+}
+
 export async function getWorkLogHistoryModel(
   userId: string,
   filters: WorkLogFilters = {},
   options: {
     page?: number;
     pageSize?: number;
+    after?: string;
+    before?: string;
     /** Kept for existing Calendar-only links. New links must use highlightedRecord. */
     highlightedWorkLogId?: string;
     highlightedRecord?: { source: WorkLogSource; id: string };
@@ -448,102 +484,137 @@ export async function getWorkLogHistoryModel(
   const [assignments, globalPermissions, legacyIdentity] = await Promise.all([
     getUserAssignments(userId),
     getEffectivePermissions(userId),
-    prisma.legacyIdentity.findUnique({ where: { userId }, select: { legacyUserId: true } }),
+    prisma.legacyIdentity.findUnique({ where: { userId }, select: { legacyUserId: true, source: true } }),
   ]);
-  const isAdministrator = globalPermissions.roles.includes("ADMIN");
+  const isAdministrator = globalPermissions.roles.includes("ADMIN") && globalPermissions.can("worklog:read");
   const baseScope = isAdministrator ? buildWorkLogScopeWhere(userId, assignments) : { OR: [{ userId }] };
+  // A global read grant already applies to each resource. Only the scoped
+  // DENY overrides can remove it. Team overrides take precedence over country
+  // in the applicability calculation, as in resolveEffectivePermissions.
+  const overrides = isAdministrator ? await prisma.userPermissionOverride.findMany({
+    where: { userId, effect: "DENY", permission: { key: "worklog:read" } },
+    select: { countryId: true, teamId: true },
+  }) : [];
+  const countries = [...new Set(overrides.flatMap(({ countryId, teamId }) => countryId && !teamId ? [countryId] : []))];
+  const teams = [...new Set(overrides.flatMap(({ teamId }) => teamId ? [teamId] : []))];
+  const visibleTerritory: Prisma.WorkLogWhereInput = {
+    ...(countries.length ? { countryId: { notIn: countries } } : {}),
+    ...(teams.length ? { OR: [{ teamId: null }, { teamId: { notIn: teams } }] } : {}),
+  };
+  const authorizedScope: Prisma.WorkLogWhereInput = countries.length || teams.length
+    ? { AND: [baseScope, { OR: [{ userId }, visibleTerritory] }] } : baseScope;
+  const sharedTerritory = isAdministrator && (countries.length || teams.length) ? {
+    countries, teams,
+    exemptOwner: legacyIdentity?.source === CONTROL_HORARIO_SOURCE ? legacyIdentity.legacyUserId : undefined,
+  } : undefined;
   const where = buildWorkLogHistoryWhere(userId, {
     ...filters,
     userId: isAdministrator ? filters.userId : userId,
-  }, baseScope);
-  const page = Math.max(1, options.page ?? 1);
-  const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 50));
-  const windowSize = Math.min(page * pageSize, 1_000);
-  const includeCalendar = true;
-  const includeLegacy = !filters.customerId
-    && filters.status !== "CANCELLED"
-    && (isAdministrator || Boolean(legacyIdentity));
+  }, authorizedScope);
+  const page = Number.isSafeInteger(options.page) ? Math.max(1, options.page ?? 1) : 1;
+  const pageSize = Number.isSafeInteger(options.pageSize)
+    ? Math.min(100, Math.max(1, options.pageSize ?? 50)) : 50;
+  const cursor = decodeHistoryCursor(options.before ?? options.after);
+  const boundary = cursor ? { cursor, backwards: Boolean(options.before) } : undefined;
+  const direction = boundary?.backwards ? "asc" : "desc";
+  const totalCalendar = await prisma.workLog.count({ where });
+  const windowSize = pageSize + 1;
+  const [mappedCustomer, filteredLegacyUser] = await Promise.all([
+    filters.customerId ? prisma.customer.findUnique({
+      where: { id: filters.customerId }, select: { legacyId: true, legacySource: true },
+    }) : null,
+    isAdministrator && filters.userId ? prisma.legacyIdentity.findUnique({
+      where: { userId: filters.userId }, select: { legacyUserId: true, source: true },
+    }) : null,
+  ]);
+  const canReadLegacy = isAdministrator || legacyIdentity?.source === CONTROL_HORARIO_SOURCE;
+  const mappedOwner = filteredLegacyUser?.source === CONTROL_HORARIO_SOURCE ? filteredLegacyUser.legacyUserId : undefined;
+  const mappedClient = mappedCustomer?.legacySource === CONTROL_HORARIO_SOURCE ? mappedCustomer.legacyId : null;
+  const includeLegacy = canReadLegacy && filters.status !== "CANCELLED"
+    && (!filters.customerId || Boolean(mappedClient))
+    && (!isAdministrator || !filters.userId || Boolean(mappedOwner));
   const calendarHighlightedId = options.highlightedRecord?.source === "CALENDAR"
     ? options.highlightedRecord.id
     : options.highlightedWorkLogId;
   const legacyHighlightedId = options.highlightedRecord?.source === "CONTROL_HORARIO"
     ? options.highlightedRecord.id
     : undefined;
-  const [records, total, highlightedRecord, legacyResult, highlightedLegacyResult] = await Promise.all([
-    includeCalendar ? prisma.workLog.findMany({
-      where,
+  const [records, highlightedRecord, legacyResult, highlightedLegacyResult] = await Promise.all([
+    totalCalendar ? prisma.workLog.findMany({
+      where: { AND: [where, calendarBoundaryWhere(boundary)] },
       include: workLogInclude,
-      orderBy: [{ workDate: "desc" }, { startedAt: "desc" }],
-      take: windowSize,
+      orderBy: [{ workDate: direction }, { startedAt: direction }, { id: direction }],
+      take: Math.min(windowSize, totalCalendar),
     }) : Promise.resolve([]),
-    includeCalendar ? prisma.workLog.count({ where }) : Promise.resolve(0),
-    includeCalendar && calendarHighlightedId
+    calendarHighlightedId
       ? prisma.workLog.findFirst({
-          where: { AND: [baseScope, { id: calendarHighlightedId }] },
+          where: { AND: [authorizedScope, { id: calendarHighlightedId }] },
           include: workLogInclude,
         })
       : Promise.resolve(null),
     includeLegacy
       ? readLegacyHistory({
-          legacyUserId: isAdministrator ? undefined : legacyIdentity?.legacyUserId,
+          legacyUserId: isAdministrator ? mappedOwner : legacyIdentity?.legacyUserId,
+          legacyCustomerId: mappedClient ?? undefined,
+          deniedTerritory: sharedTerritory,
+          boundary,
           dateFrom: filters.dateFrom?.toISOString().slice(0, 10),
           dateTo: filters.dateTo?.toISOString().slice(0, 10),
           reference: filters.reference,
           status: filters.status === "CANCELLED" ? undefined : filters.status,
           take: windowSize,
         }).catch((error: unknown) => {
-          if (error instanceof Error && error.message === "LEGACY_DATABASE_URL_REQUIRED") {
+          if (isLegacySchemaUnavailableError(error)) {
             return { items: [], total: 0 };
           }
           throw error;
         })
       : Promise.resolve({ items: [], total: 0 }),
-    includeLegacy && legacyHighlightedId
+    canReadLegacy && legacyHighlightedId
       ? readLegacyHistory({
           legacyUserId: isAdministrator ? undefined : legacyIdentity?.legacyUserId,
           workLogId: legacyHighlightedId,
+          deniedTerritory: sharedTerritory,
           take: 1,
         }).catch((error: unknown) => {
-          if (error instanceof Error && error.message === "LEGACY_DATABASE_URL_REQUIRED") {
+          if (isLegacySchemaUnavailableError(error)) {
             return { items: [], total: 0 };
           }
           throw error;
         })
       : Promise.resolve({ items: [], total: 0 }),
   ]);
-  const distinctRecords = highlightedRecord && !records.some((record) => record.id === highlightedRecord.id)
-    ? [highlightedRecord, ...records]
-    : records;
-  const visibleRecords = (await Promise.all(distinctRecords.map(async (record) => {
-    const resourcePermissions = await getEffectivePermissions(userId, { countryId: record.country.id, teamId: record.team?.id });
-    const canRead = canReadWorkLog({
-      actorUserId: userId,
-      ownerUserId: record.userId,
-      hasReadPermission: resourcePermissions.can("worklog:read"),
-      scopeAllowed: isAdministrator || record.userId === userId,
-    });
-    return canRead ? record : null;
-  }))).filter((record): record is WorkLogWithRelations => Boolean(record));
+  const sharedHighlight = highlightedLegacyResult.items[0];
+  const highlightedItem = sharedHighlight ? serializeLegacyWorkLog(sharedHighlight)
+    : highlightedRecord ? await serializeWorkLogRecord(userId, highlightedRecord) : null;
+  const entries = [
+    ...records.map((record) => ({
+      cursor: { source: "CALENDAR" as const, id: record.id, day: record.workDate.toISOString().slice(0, 10), start: record.startedAt.toISOString() },
+      presentation: () => serializeWorkLogRecord(userId, record),
+    })),
+    ...legacyResult.items.map((record) => ({
+      cursor: { source: "CONTROL_HORARIO" as const, id: record.id, day: record.workDate, start: record.startedAt },
+      presentation: async () => serializeLegacyWorkLog(record),
+    })),
+  ].sort((left, right) => (boundary?.backwards ? -1 : 1) * compareHistoryRows(left.cursor, right.cursor));
+  const selected = entries.slice(0, pageSize);
+  if (boundary?.backwards) selected.reverse();
 
-  const calendarItems = await Promise.all(visibleRecords.map((record) => serializeWorkLogRecord(userId, record)));
-  const legacyItems = [...legacyResult.items, ...highlightedLegacyResult.items]
-    .filter((record, index, all) => all.findIndex((candidate) => candidate.id === record.id) === index)
-    .map(serializeLegacyWorkLog);
-  const merged = [...calendarItems, ...legacyItems]
-    .sort((left, right) => new Date(right.startedAt).getTime() - new Date(left.startedAt).getTime());
-  const items = merged.slice((page - 1) * pageSize, page * pageSize);
+  const items = await Promise.all(selected.map((item) => item.presentation()));
+  const first = selected[0], last = selected.at(-1);
+  const hasNextPage = boundary?.backwards ? Boolean(last) : entries.length > pageSize;
+  const hasPreviousPage = boundary?.backwards ? entries.length > pageSize : Boolean(boundary);
 
   return {
     items,
-    highlightedHistoryId: options.highlightedRecord && merged.some((record) => record.historyId === `${options.highlightedRecord!.source === "CALENDAR" ? "calendar" : CONTROL_HORARIO_SOURCE}:${options.highlightedRecord!.id}`)
-      ? `${options.highlightedRecord.source === "CALENDAR" ? "calendar" : CONTROL_HORARIO_SOURCE}:${options.highlightedRecord.id}`
-      : null,
-    highlightedWorkLogId: visibleRecords.some((record) => record.id === calendarHighlightedId)
-      ? calendarHighlightedId ?? null
-      : null,
+    highlightedItem,
+    highlightedHistoryId: highlightedItem?.historyId ?? null,
+    highlightedWorkLogId: highlightedRecord?.id ?? null,
     page,
     pageSize,
-    total: total + legacyResult.total,
-    hasNextPage: page * pageSize < total + legacyResult.total,
+    total: totalCalendar + legacyResult.total,
+    hasNextPage,
+    nextCursor: hasNextPage && last ? encodeHistoryCursor(last.cursor) : null,
+    previousCursor: hasPreviousPage && first ? encodeHistoryCursor(first.cursor) : null,
   };
 }

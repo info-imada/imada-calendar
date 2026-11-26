@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { getWorkLogHistoryModel, getWorkLogWorkspaceModel } from "@/lib/work-logs/read-model";
 import type { WorkLogSource } from "@/features/work-logs/work-log-types";
 
-type WorkLogPageParams = { activity?: string; workLog?: string; record?: string; dateFrom?: string; dateTo?: string; reference?: string; status?: WorkLogFilterState["status"]; page?: string };
+type WorkLogPageParams = { activity?: string; workLog?: string; record?: string; dateFrom?: string; dateTo?: string; reference?: string; status?: WorkLogFilterState["status"]; page?: string; after?: string; before?: string };
 
 function recordReference(value?: string): { source: WorkLogSource; id: string; historyId: string } | undefined {
   const match = value?.match(/^(calendar|control_horario):(.+)$/);
@@ -32,16 +32,13 @@ export default async function WorkLogsPage({ searchParams }: { searchParams?: Pr
   const params = searchParams ? await searchParams : {};
   const highlightedRecord = recordReference(params.record);
   const filters: WorkLogFilterState = { dateFrom: params.dateFrom ?? "", dateTo: params.dateTo ?? "", reference: params.reference ?? "", status: statusFilter(params.status) };
-  let workspace;
-  try {
-    workspace = await getWorkLogWorkspaceModel(user.id, { initialActivityId: params.activity });
-  } catch {
-    return <AccessDenied />;
-  }
+  // Let the route error boundary distinguish an unavailable data source from
+  // an actual permission denial; neither condition should be disguised.
+  const workspace = await getWorkLogWorkspaceModel(user.id, { initialActivityId: params.activity });
   const canReadLegacyHistory = Boolean(user.legacyIdentity);
   if (!workspace.capabilities.canRead && !workspace.capabilities.canCreate && !workspace.capabilities.canUpdate && !canReadLegacyHistory) return <AccessDenied />;
   const history = workspace.capabilities.canRead || canReadLegacyHistory
-    ? await getWorkLogHistoryModel(user.id, { dateFrom: dateFilter(filters.dateFrom), dateTo: dateFilter(filters.dateTo), reference: filters.reference || undefined, status: filters.status || undefined }, { highlightedWorkLogId: highlightedRecord ? undefined : params.workLog, highlightedRecord, page: Number(params.page) || 1 })
+    ? await getWorkLogHistoryModel(user.id, { dateFrom: dateFilter(filters.dateFrom), dateTo: dateFilter(filters.dateTo), reference: filters.reference || undefined, status: filters.status || undefined }, { highlightedWorkLogId: highlightedRecord ? undefined : params.workLog, highlightedRecord, page: Number(params.page) || 1, after: params.after, before: params.before })
     : { items: [], page: 1, pageSize: 50, total: 0, hasNextPage: false, highlightedWorkLogId: null, highlightedHistoryId: null };
   return <WorkLogPage history={history} initialActivityId={params.activity} initialFilters={filters} initialHistoryId={highlightedRecord?.historyId} initialWorkLogId={params.workLog} workspace={workspace} />;
 }

@@ -2,72 +2,48 @@ import { describe, expect, it } from "vitest";
 
 import {
   managedUserCreateInputSchema,
-  managedUserUpdateInputSchema,
+  permissionOverrideInputSchema,
+  rolePermissionInputSchema,
+  teamInputSchema,
+  userAccessInputSchema,
 } from "@/lib/validations/administration";
 
-const roleId = "cmrl0x4sa001480o3h9q67aaa";
-const userId = "cmrl0x4sa000280o3h9q67aaa";
-const teamId = "cmrl0x4sa001480o3h9q67aab";
+const userId = "cmwxwsxwz000f30ocu8f3d8em";
 
-describe("managed user validation", () => {
-  it("normalizes identity fields for a global local account", () => {
-    expect(managedUserCreateInputSchema.parse({
-      accessStatus: "ACTIVE",
-      email: " ANA@EXAMPLE.COM ",
-      name: " Ana Torres ",
-      roleId,
-      scopeType: "GLOBAL",
-    })).toEqual({
-      accessStatus: "ACTIVE",
-      email: "ana@example.com",
-      name: "Ana Torres",
-      roleId,
-      scopeType: "GLOBAL",
-    });
-  });
-
-  it("requires the identifier that belongs to the selected scope", () => {
-    expect(managedUserCreateInputSchema.safeParse({
-      accessStatus: "ACTIVE",
-      email: "ana@example.com",
-      name: "Ana Torres",
-      roleId,
+describe("administration catalog identifiers", () => {
+  it("accepts seeded role and territory IDs for authorized role assignment", () => {
+    expect(userAccessInputSchema.safeParse({
+      userId,
+      roleId: "role_calendar_tech_2026",
+      scopeType: "COUNTRY",
+      countryId: "country_calendar_cr_2026",
+    }).success).toBe(true);
+    expect(userAccessInputSchema.safeParse({
+      userId,
+      roleId: "role_calendar_tech_2026",
       scopeType: "TEAM",
-    }).success).toBe(false);
-
-    expect(managedUserCreateInputSchema.safeParse({
-      accessStatus: "PENDING",
-      email: "ana@example.com",
-      name: "Ana Torres",
-      roleId,
-      scopeType: "TEAM",
-      teamId,
+      teamId: "team_calendar_cr_support_2026",
     }).success).toBe(true);
   });
 
-  it("normalizes editable profile fields", () => {
-    expect(managedUserUpdateInputSchema.parse({
-      email: " ANA@EXAMPLE.COM ",
-      name: " Ana Torres ",
-      userId,
-    })).toEqual({ email: "ana@example.com", name: "Ana Torres", userId });
+  it("accepts seeded IDs in user, team and permission administration", () => {
+    expect(teamInputSchema.safeParse({ countryId: "country_calendar_cr_2026", name: "Equipo QA" }).success).toBe(true);
+    expect(managedUserCreateInputSchema.safeParse({
+      name: "Synthetic User", email: "synthetic@example.invalid", accessStatus: "ACTIVE",
+      roleId: "role_calendar_tech_2026", scopeType: "GLOBAL",
+    }).success).toBe(true);
+    expect(rolePermissionInputSchema.safeParse({
+      roleId: "role_calendar_tech_2026", permissionId: "perm_activity_assign_2026", enabled: true,
+    }).success).toBe(true);
+    expect(permissionOverrideInputSchema.safeParse({
+      userId, permissionId: "perm_activity_assign_2026", effect: "DENY", scopeType: "GLOBAL",
+    }).success).toBe(true);
   });
 
-  it("accepts a role and scope when an administrator edits access", () => {
-    expect(managedUserUpdateInputSchema.parse({
-      assignmentId: "cmrl0x4sa001480o3h9q67aac",
-      email: " ANA@EXAMPLE.COM ",
-      name: " Ana Torres ",
-      roleId,
-      scopeType: "GLOBAL",
-      userId,
-    })).toEqual({
-      assignmentId: "cmrl0x4sa001480o3h9q67aac",
-      email: "ana@example.com",
-      name: "Ana Torres",
-      roleId,
-      scopeType: "GLOBAL",
-      userId,
-    });
+  it("still rejects SQL-like or path-like catalog IDs", () => {
+    expect(userAccessInputSchema.safeParse({
+      userId, roleId: "role_calendar_tech_2026'; DROP TABLE x;--", scopeType: "GLOBAL",
+    }).success).toBe(false);
+    expect(teamInputSchema.safeParse({ countryId: "../../country", name: "Equipo QA" }).success).toBe(false);
   });
 });

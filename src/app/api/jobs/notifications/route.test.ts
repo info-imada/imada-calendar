@@ -39,10 +39,11 @@ describe("notification job", () => {
     await expect(response.json()).resolves.toEqual({ claimed: 3, sent: 2, failed: 1, skipped: 0 });
   });
 
-  it("accepts Vercel Cron GET requests with CRON_SECRET", async () => {
-    process.env.CRON_SECRET = "a-vercel-cron-secret-123456789";
-    const response = await GET(new Request("https://calendar.example.com/api/jobs/notifications", { method: "GET", headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }));
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ claimed: 3, sent: 2, failed: 1, skipped: 0 });
+  it("does not dispatch notifications via GET", async () => {
+    const response = await GET();
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("POST");
+    expect(mocks.queueDueActivityReminders).not.toHaveBeenCalled();
+    expect(mocks.dispatchPendingNotifications).not.toHaveBeenCalled();
   });
 });

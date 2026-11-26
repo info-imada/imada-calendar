@@ -2,105 +2,92 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ExternalLinkIcon, FileVideoIcon } from "lucide-react";
+import { ExternalLinkIcon, FileTextIcon, FileVideoIcon } from "lucide-react";
 
+import { DetailHeader, MetadataRow } from "@/components/product/detail-header";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import type { WorkLogPresentation } from "@/features/work-logs/work-log-types";
-import { formatDuration, formatWorkLogStatus, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
+import { formatDuration, formatWorkLogStatus, normalizeActivityTitle, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 import { cn } from "@/lib/utils";
 import { formatWorkLogDateTime } from "@/lib/work-logs/time";
 
 export function WorkLogDetail({ workLog }: { workLog: WorkLogPresentation }) {
   return (
-    <article className="card-enterprise min-w-0 p-4 sm:p-5">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
-          <Badge>{formatWorkLogStatus(workLog.status)}</Badge>
-          {workLog.attachments.length ? (
-            <Badge variant="secondary">
-              {workLog.attachments.length} adjunto{workLog.attachments.length === 1 ? "" : "s"}
-            </Badge>
-          ) : null}
-        </div>
-        {workLog.activity ? (
-          <Link
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-            href={`/dashboard?activityId=${workLog.activity.id}`}
-          >
-            {workLog.activity.title}
-            <ExternalLinkIcon aria-label="Abrir actividad" className="size-4" />
-          </Link>
-        ) : null}
+    <article className="min-w-0 space-y-4">
+      <div data-testid="work-log-detail-header">
+        <DetailHeader
+          description={`${workLog.machineReference ?? "Sin referencia"} · ${formatDuration(workLog.durationMinutes) ?? "En curso"}`}
+          eyebrow="Registro de tarea"
+          meta={(
+            <>
+              <Badge>{formatWorkLogStatus(workLog.status)}</Badge>
+              {workLog.attachments.length ? (
+                <Badge variant="secondary">
+                  {workLog.attachments.length} adjunto{workLog.attachments.length === 1 ? "" : "s"}
+                </Badge>
+              ) : null}
+            </>
+          )}
+          title={normalizeCustomerDisplayName(workLog.customer?.name) ?? "Trabajo sin cliente"}
+        />
       </div>
 
       {workLog.source === "CONTROL_HORARIO" ? (
-        <p className="mt-3 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-          Este registro se consulta en modo de solo lectura porque fue creado fuera de Calendar.
+        <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+          Este registro está disponible solo para consulta.
         </p>
       ) : null}
 
-      <h2 className="mt-3 font-display text-lg font-semibold">{normalizeCustomerDisplayName(workLog.customer?.name) ?? "Trabajo sin cliente"}</h2>
-      <dl className="mt-3 grid min-w-0 gap-2 text-sm text-muted-foreground sm:grid-cols-2">
-        <div>
-          <dt className="font-medium text-foreground">Técnico</dt>
-          <dd className="truncate">{workLog.technician.name ?? workLog.technician.email}</dd>
-        </div>
-        <div>
-          <dt className="font-medium text-foreground">Ubicación</dt>
-          <dd>{workLog.customerLocation?.name ?? workLog.location ?? "No indicada"}</dd>
-        </div>
-        <div>
-          <dt className="font-medium text-foreground">Inicio</dt>
-          <dd>{formatWorkLogDateTime(workLog.startedAt, workLog.timezone)}</dd>
-        </div>
-        <div>
-          <dt className="font-medium text-foreground">Fin / duración</dt>
-          <dd>
-            {workLog.endedAt
-              ? `${formatWorkLogDateTime(workLog.endedAt, workLog.timezone)} · ${formatDuration(workLog.durationMinutes) ?? "—"}`
-              : "En curso"}
-          </dd>
-        </div>
-      </dl>
+      <div data-testid="work-log-detail-metadata">
+        <MetadataRow
+          className="text-sm"
+          items={[
+            { label: "Fecha e inicio", value: formatWorkLogDateTime(workLog.startedAt, workLog.timezone) },
+            { label: "Finalización", value: workLog.endedAt ? formatWorkLogDateTime(workLog.endedAt, workLog.timezone) : "En curso" },
+            { label: "Técnico", value: workLog.technician.name ?? workLog.technician.email },
+            { label: "Ubicación", value: workLog.customerLocation?.name ?? workLog.location ?? "No indicada" },
+          ]}
+        />
+      </div>
 
-      {workLog.machineReference ? (
-        <p className="mt-3 text-sm"><span className="font-medium">Modelo o serie:</span> {workLog.machineReference}</p>
-      ) : null}
+      {workLog.status === "COMPLETED" && (
+        <a className={buttonVariants({ variant: "outline", size: "sm" })}
+          href={`/api/work-logs/${encodeURIComponent(workLog.id)}/pdf?source=${workLog.source}`}>
+          <FileTextIcon aria-hidden="true" /> Descargar PDF
+        </a>
+      )}
+
+      {workLog.activity ? <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-w-0 max-w-full justify-start")} href={`/calendar?view=agenda&activityId=${workLog.activity.id}`}><span className="min-w-0 truncate">{normalizeActivityTitle(workLog.activity.title)}</span><ExternalLinkIcon aria-label="Abrir actividad" className="size-4 shrink-0" /></Link> : null}
       {workLog.description ? (
-        <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{workLog.description}</p>
+        <section className="border-t border-border pt-4"><h3 className="text-sm font-semibold">Trabajo realizado</h3><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{workLog.description}</p></section>
       ) : null}
 
       {workLog.attachments.length ? (
-        <div className="mt-4 grid min-w-0 gap-2 min-[420px]:grid-cols-2">
+        <section className="min-w-0 border-t border-border pt-4"><h3 className="mb-2 text-sm font-semibold">Evidencia</h3><div className="grid min-w-0 gap-2 min-[420px]:grid-cols-2">
           {workLog.attachments.map((attachment) => {
             // The source discriminator is explicit. Shared R2 metadata is
             // never exposed through a legacy reference URL when Calendar can
             // mint an authenticated, short-lived download instead.
             const href = `/api/work-logs/${workLog.id}/attachments/${attachment.id}?source=${workLog.source}`;
             return href ? (
-              <a className="group min-w-0 overflow-hidden rounded-lg border border-border bg-muted/30 p-1" href={href} key={attachment.id} rel="noreferrer" target="_blank">
+              <a className="group min-w-0 overflow-hidden rounded-lg border border-border bg-muted/30 p-2 focus-visible:outline-2 focus-visible:outline-primary" href={href} key={attachment.id} rel="noreferrer" target="_blank">
                 {attachment.mimeType.startsWith("image/") ? (
-                  <Image alt={attachment.originalName} className="h-32 w-full object-contain" height={128} src={href} unoptimized width={240} />
+                  <Image alt={attachment.originalName} className="h-24 w-full object-contain" height={96} src={href} unoptimized width={240} />
                 ) : attachment.mimeType.startsWith("video/") ? (
-                  <span className="flex min-h-32 flex-col items-center justify-center gap-2 px-2 text-center text-xs text-muted-foreground">
-                    <FileVideoIcon className="size-6 text-primary" />
-                    <span className="max-w-full truncate">{attachment.originalName}</span>
-                    <span className="font-medium text-primary">Abrir vídeo: {attachment.originalName}</span>
+                  <span className="flex min-h-16 items-center gap-2 text-xs">
+                    <FileVideoIcon className="size-5 shrink-0 text-primary" />
+                    <span className="min-w-0 break-all">Abrir vídeo: {attachment.originalName}</span>
                   </span>
                 ) : (
-                  <span className="flex min-h-32 items-center justify-center px-2 text-center text-xs text-muted-foreground">
-                    {attachment.originalName}<br />Abrir archivo
+                  <span className="flex min-h-16 items-center gap-2 text-xs">
+                    <FileTextIcon className="size-5 shrink-0 text-primary" /><span className="min-w-0 break-all">Abrir archivo: {attachment.originalName}</span>
                   </span>
                 )}
               </a>
-            ) : (
-              <div className="flex min-h-32 items-center justify-center rounded-lg border border-dashed border-border px-2 text-center text-xs text-muted-foreground" key={attachment.id}>
-                {attachment.originalName}<br />Archivo no disponible
-              </div>
-            );
+            ) : null;
           })}
-        </div>
+        </div></section>
       ) : null}
     </article>
   );

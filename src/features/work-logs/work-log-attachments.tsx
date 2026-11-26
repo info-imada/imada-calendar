@@ -25,13 +25,14 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
   onChange: (ids: string[]) => void;
 }) {
   const [pending, setPending] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState("");
   const [captureOpen, setCaptureOpen] = useState(false);
   const [optimisticByWorkLog, setOptimisticByWorkLog] = useState<Record<string, WorkLogAttachmentPresentation[]>>({});
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
-  const optimisticKey = workLogId ?? "new";
+  const optimisticKey = `${source}:${workLogId ?? "new"}`;
   const disabled = pending || !workLogId;
   const local = useMemo(() => {
     const attachmentIds = new Set(attachments.map((attachment) => attachment.id));
@@ -49,9 +50,11 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
     }
 
     setPending(true);
+    setUploadStatus(`Subiendo 1 de ${files.length}…`);
     try {
       const created: WorkLogAttachmentPresentation[] = [];
-      for (const file of files) {
+      for (const [index, file] of files.entries()) {
+        setUploadStatus(`Subiendo ${index + 1} de ${files.length}…`);
         if (file.size > WORK_LOG_ATTACHMENT_MAX_BYTES || !workLogAttachmentMimeTypes.includes(file.type as (typeof workLogAttachmentMimeTypes)[number])) {
           toast.error(`Archivo no permitido: ${file.name}`);
           continue;
@@ -61,7 +64,7 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ source, workLogId, name: file.name, type: file.type, size: file.size }),
         });
-        const data = (await response.json()) as { attachmentId?: string; uploadUrl?: string };
+        const data = (await response.json()) as { attachmentId?: string; uploadUrl?: string; requiresConfirmation?: boolean };
         if (!response.ok || !data.attachmentId || !data.uploadUrl) {
           toast.error("No fue posible preparar el archivo.");
           continue;
@@ -75,6 +78,17 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
           toast.error(`No fue posible subir ${file.name}.`);
           continue;
         }
+        if (data.requiresConfirmation) {
+          const confirmation = await fetch("/api/work-logs/attachments/presign", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "confirm", source, workLogId, attachmentId: data.attachmentId }),
+          });
+          if (!confirmation.ok) {
+            toast.error(`No fue posible confirmar ${file.name}.`);
+            continue;
+          }
+        }
         created.push({ id: data.attachmentId, uploadUuid: "", originalName: file.name, mimeType: file.type, sizeBytes: file.size, referenceUrl: null });
       }
       const next = [...local, ...created];
@@ -83,8 +97,10 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
         [optimisticKey]: next.filter((attachment) => !attachments.some((item) => item.id === attachment.id)),
       }));
       onChange(next.map((item) => item.id));
+      setUploadStatus(created.length ? `${created.length} archivo${created.length === 1 ? "" : "s"} añadido${created.length === 1 ? "" : "s"}.` : "No se añadió ningún archivo.");
     } catch {
       toast.error("No fue posible subir los adjuntos.");
+      setUploadStatus("No fue posible subir los adjuntos.");
     } finally {
       setPending(false);
     }
@@ -124,7 +140,7 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
       <div
         aria-disabled={disabled}
         aria-label="Zona para adjuntar evidencia"
-        className={`flex min-h-28 flex-col items-center justify-center rounded-xl border border-dashed px-4 py-5 text-center text-sm transition-colors ${dragging ? "border-primary bg-primary/10" : "border-primary/35 bg-primary/[0.03] hover:bg-primary/[0.06]"} ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
+        className={`hidden min-h-16 flex-col items-center justify-center rounded-lg border border-dashed px-3 py-3 text-center text-xs transition-colors sm:flex ${dragging ? "border-primary bg-primary/10" : "border-border bg-muted/20 hover:bg-muted/40"} ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
         onClick={openFilePicker}
         onDragEnter={(event) => { event.preventDefault(); if (!disabled) setDragging(true); }}
         onDragLeave={() => setDragging(false)}
@@ -142,10 +158,11 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
       <input accept={imageMimeTypes.join(",")} capture="environment" className="sr-only" data-capture="photo" disabled={disabled} onChange={handleChange} ref={photoInputRef} type="file" />
       <input accept={videoMimeTypes.join(",")} capture="environment" className="sr-only" data-capture="video" disabled={disabled} onChange={handleChange} ref={videoInputRef} type="file" />
 
-      <div className="grid gap-2 sm:flex sm:flex-wrap">
-        <Button disabled={disabled} onClick={() => setCaptureOpen(true)} type="button"><CameraIcon />Abrir cámara</Button>
-        <Button disabled={disabled} onClick={openFilePicker} type="button" variant="outline"><PaperclipIcon />{pending ? "Subiendo…" : "Adjuntar archivos"}</Button>
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <Button className="min-h-11" disabled={disabled} onClick={() => setCaptureOpen(true)} type="button" variant="outline"><CameraIcon />Cámara</Button>
+        <Button className="min-h-11" disabled={disabled} onClick={openFilePicker} type="button" variant="outline"><PaperclipIcon />{pending ? "Subiendo…" : "Archivos"}</Button>
       </div>
+      {uploadStatus ? <p aria-live="polite" className="text-xs text-muted-foreground" role="status">{uploadStatus}</p> : null}
 
       {local.length ? <ul aria-label="Archivos adjuntos" className="grid min-w-0 gap-2 sm:grid-cols-2">{local.map((attachment) => {
         const isVideo = attachment.mimeType.startsWith("video/");
@@ -157,7 +174,7 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
           {isImage && attachmentUrl ? <>
             {/* Authenticated, source-qualified attachment URLs redirect to a short-lived object URL; Next's optimizer cannot forward that session safely. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img alt={`Vista previa de ${attachment.originalName}`} className="size-11 shrink-0 rounded-md border border-border object-cover" src={attachmentUrl} />
+            <img alt={`Vista previa de ${attachment.originalName}`} className="size-11 shrink-0 rounded-md border border-border object-contain" src={attachmentUrl} />
           </> : isVideo ? <FileVideoIcon className="size-4 shrink-0 text-primary" /> : attachment.mimeType === "application/pdf" ? <FileTextIcon className="size-4 shrink-0 text-primary" /> : <FileImageIcon className="size-4 shrink-0 text-primary" />}
           <span className="min-w-0 flex-1"><span className="block truncate">{attachment.originalName}</span><span className="text-muted-foreground">{Math.round(attachment.sizeBytes / 1024)} KB</span></span>
           {attachmentUrl ? <a aria-label={isVideo ? `Abrir vídeo ${attachment.originalName}` : `Abrir archivo ${attachment.originalName}`} className="inline-flex shrink-0 items-center gap-1 font-medium text-primary underline-offset-4 hover:underline" href={attachmentUrl} rel="noreferrer" target="_blank"><ExternalLinkIcon className="size-3.5" />{isVideo ? "Abrir vídeo" : "Abrir"}</a> : null}

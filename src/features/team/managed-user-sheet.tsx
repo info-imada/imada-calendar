@@ -131,51 +131,11 @@ export function ManagedUserSheet({
   const [error, setError] = useState<string | null>(null);
   const [confirmEdit, setConfirmEdit] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [step, setStep] = useState(1);
   const [pending, startTransition] = useTransition();
   const isEditing = Boolean(member);
   const selectedCountry = model.countries.find(
     (country) => country.id === countryId,
   );
-
-  function validateStep(stepToValidate: number) {
-    const nextErrors: Record<string, string> = {};
-    if (stepToValidate === 1) {
-      if (!name.trim()) nextErrors.name = "Indica el nombre completo.";
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
-        nextErrors.email = "Indica un correo electrónico válido.";
-    }
-    if (stepToValidate === 3) {
-      if (!roleId) nextErrors.roleId = "Selecciona un rol inicial.";
-      if (scopeType === "COUNTRY" && !countryId)
-        nextErrors.countryId = "Selecciona un país.";
-      if (scopeType === "TEAM" && !teamId)
-        nextErrors.teamId = "Selecciona un equipo.";
-    }
-    setFieldErrors(nextErrors);
-    return nextErrors;
-  }
-
-  function focusFirstError(errors: Record<string, string>) {
-    const firstField = Object.keys(errors)[0];
-    if (!firstField) return;
-    window.setTimeout(() =>
-      document
-        .querySelector<HTMLElement>(`#managed-user-${firstField}`)
-        ?.focus(),
-    );
-  }
-
-  function goToNextStep() {
-    const errors = validateStep(step);
-    if (Object.keys(errors).length) {
-      setError("Completa los campos obligatorios para continuar.");
-      focusFirstError(errors);
-      return;
-    }
-    setError(null);
-    setStep((current) => Math.min(current + 1, 3));
-  }
 
   function scopeInput() {
     if (scopeType === "COUNTRY") return { scopeType, countryId } as const;
@@ -241,12 +201,6 @@ export function ManagedUserSheet({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    // Keep keyboard/native submits from persisting a partially completed
-    // wizard. Creation is only valid from the explicit final CTA.
-    if (!isEditing && step < 3) {
-      goToNextStep();
-      return;
-    }
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     if (
       !(submitter instanceof HTMLElement) ||
@@ -274,7 +228,7 @@ export function ManagedUserSheet({
         description={
           isEditing
             ? "Actualiza identidad, rol y alcance. Estado y contraseña se gestionan como acciones protegidas."
-            : "Crea la identidad, asigna su acceso y envía la bienvenida por correo."
+            : "Define la identidad y el acceso en un solo paso."
         }
         eyebrow="Equipo"
         onOpenChange={(nextOpen) => {
@@ -283,6 +237,7 @@ export function ManagedUserSheet({
         }}
         open={open}
         title={isEditing ? "Editar usuario" : "Nuevo usuario"}
+        mobileMode="fullscreen"
       >
         {temporaryPassword ? (
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-5 sm:px-6">
@@ -324,210 +279,188 @@ export function ManagedUserSheet({
             className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 py-4 sm:px-6"
             onSubmit={submit}
           >
-            {!isEditing ? (
+            <FormSection
+              className="border-b border-border-subtle pb-4"
+              density="compact"
+              surface="plain"
+              title="Identidad"
+            >
               <div className="space-y-2">
-                <p className="text-sm font-medium">Paso {step} de 3</p>
-                <div aria-hidden="true" className="grid grid-cols-3 gap-1">
-                  {[1, 2, 3].map((item) => (
-                    <span
-                      className={
-                        item <= step
-                          ? "h-1 rounded-full bg-primary"
-                          : "h-1 rounded-full bg-muted"
-                      }
-                      key={item}
-                    />
-                  ))}
-                </div>
+                <Label htmlFor="managed-user-name">Nombre completo</Label>
+                <Input
+                  aria-describedby={
+                    fieldErrors.name ? "managed-user-name-error" : undefined
+                  }
+                  aria-invalid={Boolean(fieldErrors.name)}
+                  autoComplete="name"
+                  id="managed-user-name"
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    setFieldErrors((current) => ({ ...current, name: "" }));
+                  }}
+                  placeholder="Ej. Ana Torres"
+                  required
+                  value={name}
+                />
+                <FieldError error={fieldErrors.name} />
               </div>
-            ) : null}
-            {isEditing || step === 1 ? (
-              <FormSection
-                density="compact"
-                description="Datos visibles y utilizados para identificar la cuenta."
-                title="Identidad"
-              >
-                <div className="space-y-2">
-                  <Label htmlFor="managed-user-name">Nombre completo</Label>
-                  <Input
-                    aria-describedby={
-                      fieldErrors.name ? "managed-user-name-error" : undefined
-                    }
-                    aria-invalid={Boolean(fieldErrors.name)}
-                    autoComplete="name"
-                    id="managed-user-name"
-                    onChange={(event) => {
-                      setName(event.target.value);
-                      setFieldErrors((current) => ({ ...current, name: "" }));
-                    }}
-                    placeholder="Ej. Ana Torres"
-                    required
-                    value={name}
-                  />
-                  <FieldError error={fieldErrors.name} />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="managed-user-email">Correo electrónico</Label>
-                  <Input
-                    aria-describedby={
-                      fieldErrors.email ? "managed-user-email-error" : undefined
-                    }
-                    aria-invalid={Boolean(fieldErrors.email)}
-                    autoComplete="email"
-                    id="managed-user-email"
-                    onChange={(event) => {
-                      setEmail(event.target.value);
-                      setFieldErrors((current) => ({ ...current, email: "" }));
-                    }}
-                    placeholder="ana.torres@combilift.com"
-                    required
-                    type="email"
-                    value={email}
-                  />
-                  <FieldError error={fieldErrors.email} />
-                </div>
-              </FormSection>
-            ) : null}
+              <div className="space-y-2">
+                <Label htmlFor="managed-user-email">Correo electrónico</Label>
+                <Input
+                  aria-describedby={
+                    fieldErrors.email ? "managed-user-email-error" : undefined
+                  }
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  autoComplete="email"
+                  id="managed-user-email"
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    setFieldErrors((current) => ({ ...current, email: "" }));
+                  }}
+                  placeholder="ana.torres@combilift.com"
+                  required
+                  type="email"
+                  value={email}
+                />
+                <FieldError error={fieldErrors.email} />
+              </div>
+            </FormSection>
 
-            {isEditing || step === 2 ? (
-              <FormSection
-                density="compact"
-                description="El rol y el territorio se validan contra tu prioridad administrativa."
-                title="Rol y alcance inicial"
-              >
+            <FormSection
+              className="border-b border-border-subtle pb-4"
+              density="compact"
+              surface="plain"
+              title="Rol y alcance inicial"
+            >
+              <div className="space-y-2">
+                <Label>{isEditing ? "Rol" : "Rol inicial"}</Label>
+                <Select
+                  onValueChange={(value) => {
+                    setRoleId(value ?? "");
+                    setFieldErrors((current) => ({ ...current, roleId: "" }));
+                  }}
+                  value={roleId}
+                >
+                  <SelectTrigger
+                    aria-describedby={
+                      fieldErrors.roleId
+                        ? "managed-user-roleId-error"
+                        : undefined
+                    }
+                    aria-invalid={Boolean(fieldErrors.roleId)}
+                    aria-label={isEditing ? "Rol" : "Rol inicial"}
+                    className="w-full"
+                    id="managed-user-roleId"
+                  >
+                    <SelectValue placeholder="Selecciona un rol">
+                      {assignableRoles.find((role) => role.id === roleId)?.name}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {assignableRoles.map((role) => (
+                      <SelectItem key={role.id} value={role.id}>
+                        {role.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldError error={fieldErrors.roleId} />
+              </div>
+              <div className="space-y-2">
+                <Label>{isEditing ? "Alcance" : "Alcance inicial"}</Label>
+                <Select
+                  onValueChange={(value) =>
+                    setScopeType((value ?? "GLOBAL") as ScopeType)
+                  }
+                  value={scopeType}
+                >
+                  <SelectTrigger
+                    aria-label={isEditing ? "Alcance" : "Alcance inicial"}
+                    className="w-full"
+                  >
+                    <SelectValue>
+                      {scopeType === "GLOBAL"
+                        ? "Global"
+                        : scopeType === "COUNTRY"
+                          ? "País"
+                          : "Equipo"}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="GLOBAL">Global</SelectItem>
+                    <SelectItem value="COUNTRY">País</SelectItem>
+                    <SelectItem value="TEAM">Equipo</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {scopeType !== "GLOBAL" ? (
                 <div className="space-y-2">
-                  <Label>{isEditing ? "Rol" : "Rol inicial"}</Label>
+                  <Label>País</Label>
                   <Select
                     onValueChange={(value) => {
-                      setRoleId(value ?? "");
-                      setFieldErrors((current) => ({ ...current, roleId: "" }));
+                      const next = value ?? "";
+                      setCountryId(next);
+                      setTeamId(
+                        model.countries.find((country) => country.id === next)
+                          ?.teams[0]?.id ?? "",
+                      );
                     }}
-                    value={roleId}
+                    value={countryId}
                   >
                     <SelectTrigger
-                      aria-describedby={
-                        fieldErrors.roleId
-                          ? "managed-user-roleId-error"
-                          : undefined
-                      }
-                      aria-invalid={Boolean(fieldErrors.roleId)}
-                      aria-label={isEditing ? "Rol" : "Rol inicial"}
+                      aria-label={isEditing ? "País" : "País inicial"}
                       className="w-full"
-                      id="managed-user-roleId"
                     >
-                      <SelectValue placeholder="Selecciona un rol">
-                        {
-                          assignableRoles.find((role) => role.id === roleId)
-                            ?.name
-                        }
+                      <SelectValue placeholder="Selecciona un país">
+                        {selectedCountry?.name}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      {assignableRoles.map((role) => (
-                        <SelectItem key={role.id} value={role.id}>
-                          {role.name}
+                      {model.countries.map((country) => (
+                        <SelectItem key={country.id} value={country.id}>
+                          {country.name}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-                  <FieldError error={fieldErrors.roleId} />
                 </div>
+              ) : null}
+              {scopeType === "TEAM" ? (
                 <div className="space-y-2">
-                  <Label>{isEditing ? "Alcance" : "Alcance inicial"}</Label>
+                  <Label>Equipo</Label>
                   <Select
-                    onValueChange={(value) =>
-                      setScopeType((value ?? "GLOBAL") as ScopeType)
-                    }
-                    value={scopeType}
+                    onValueChange={(value) => setTeamId(value ?? "")}
+                    value={teamId}
                   >
                     <SelectTrigger
-                      aria-label={isEditing ? "Alcance" : "Alcance inicial"}
+                      aria-label={isEditing ? "Equipo" : "Equipo inicial"}
                       className="w-full"
                     >
-                      <SelectValue>
-                        {scopeType === "GLOBAL"
-                          ? "Global"
-                          : scopeType === "COUNTRY"
-                            ? "País"
-                            : "Equipo"}
+                      <SelectValue placeholder="Selecciona un equipo">
+                        {
+                          selectedCountry?.teams.find(
+                            (team) => team.id === teamId,
+                          )?.name
+                        }
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="GLOBAL">Global</SelectItem>
-                      <SelectItem value="COUNTRY">País</SelectItem>
-                      <SelectItem value="TEAM">Equipo</SelectItem>
+                      {selectedCountry?.teams.map((team) => (
+                        <SelectItem key={team.id} value={team.id}>
+                          {team.name}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
-                {scopeType !== "GLOBAL" ? (
-                  <div className="space-y-2">
-                    <Label>País</Label>
-                    <Select
-                      onValueChange={(value) => {
-                        const next = value ?? "";
-                        setCountryId(next);
-                        setTeamId(
-                          model.countries.find((country) => country.id === next)
-                            ?.teams[0]?.id ?? "",
-                        );
-                      }}
-                      value={countryId}
-                    >
-                      <SelectTrigger
-                        aria-label={isEditing ? "País" : "País inicial"}
-                        className="w-full"
-                      >
-                        <SelectValue placeholder="Selecciona un país">
-                          {selectedCountry?.name}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {model.countries.map((country) => (
-                          <SelectItem key={country.id} value={country.id}>
-                            {country.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                ) : null}
-                {scopeType === "TEAM" ? (
-                  <div className="space-y-2">
-                    <Label>Equipo</Label>
-                    <Select
-                      onValueChange={(value) => setTeamId(value ?? "")}
-                      value={teamId}
-                    >
-                      <SelectTrigger
-                        aria-label={isEditing ? "Equipo" : "Equipo inicial"}
-                        className="w-full"
-                      >
-                        <SelectValue placeholder="Selecciona un equipo">
-                          {
-                            selectedCountry?.teams.find(
-                              (team) => team.id === teamId,
-                            )?.name
-                          }
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {selectedCountry?.teams.map((team) => (
-                          <SelectItem key={team.id} value={team.id}>
-                            {team.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                ) : null}
-              </FormSection>
-            ) : null}
+              ) : null}
+            </FormSection>
 
-            {!isEditing && step === 3 ? (
+            {!isEditing ? (
               <>
                 <FormSection
                   density="compact"
-                  description="Pendiente bloquea el acceso operativo hasta su activación posterior."
+                  surface="plain"
                   title="Estado inicial"
                 >
                   <Select
@@ -552,31 +485,6 @@ export function ManagedUserSheet({
                     </SelectContent>
                   </Select>
                 </FormSection>
-                <FormSection
-                  density="compact"
-                  description="Confirma que la identidad y el acceso sean correctos."
-                  title="Revisa antes de crear"
-                >
-                  <dl className="space-y-2 text-sm">
-                    <div>
-                      <dt className="text-muted-foreground">Persona</dt>
-                      <dd className="font-medium">
-                        {name || "Sin nombre"} · {email || "Sin correo"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Acceso</dt>
-                      <dd className="font-medium">Cuenta local</dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Rol</dt>
-                      <dd className="font-medium">
-                        {assignableRoles.find((role) => role.id === roleId)
-                          ?.name ?? "Sin rol"}
-                      </dd>
-                    </div>
-                  </dl>
-                </FormSection>
               </>
             ) : null}
 
@@ -588,41 +496,26 @@ export function ManagedUserSheet({
             ) : null}
             <FormActions>
               <Button
-                onClick={() =>
-                  !isEditing && step > 1
-                    ? setStep((current) => current - 1)
-                    : onOpenChange(false)
-                }
+                onClick={() => onOpenChange(false)}
                 type="button"
                 variant="outline"
               >
-                {!isEditing && step > 1 ? "Atrás" : "Cancelar"}
+                Cancelar
               </Button>
-              {!isEditing && step < 3 ? (
-                <Button onClick={goToNextStep} type="button">
-                  Siguiente
+              <div className="flex min-w-0 flex-1 flex-col items-stretch gap-1 sm:items-end">
+                <Button
+                  className="w-full sm:w-auto"
+                  data-form-submit="managed-user-save"
+                  disabled={pending || !canSubmit}
+                  type="submit"
+                >
+                  {pending
+                    ? "Guardando…"
+                    : isEditing
+                      ? "Guardar cambios"
+                      : "Crear usuario"}
                 </Button>
-              ) : (
-                <div className="flex min-w-0 flex-1 flex-col items-stretch gap-1 sm:items-end">
-                  <Button
-                    className="w-full sm:w-auto"
-                    data-form-submit="managed-user-save"
-                    disabled={pending || !canSubmit}
-                    type="submit"
-                  >
-                    {pending
-                      ? "Guardando…"
-                      : isEditing
-                        ? "Guardar cambios"
-                        : "Crear usuario"}
-                  </Button>
-                  {!canSubmit ? (
-                    <p className="text-right text-xs text-muted-foreground">
-                      Completa los campos obligatorios para guardar.
-                    </p>
-                  ) : null}
-                </div>
-              )}
+              </div>
             </FormActions>
           </form>
         )}

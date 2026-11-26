@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { AuthFrame } from "@/features/authentication/auth-frame";
 import { getAuthenticationState } from "@/lib/auth";
 import { authenticationMessages } from "@/messages/common";
 import { SignOutButton } from "@/features/authentication/sign-out-button";
@@ -10,8 +10,8 @@ export default async function AccessPendingPage() {
   if (!state || state.accessDecision === "DENIED") redirect("/login");
   if (state.accessDecision === "ACTIVE") {
     if (state.mustChangePassword) redirect("/change-password");
-    redirect("/dashboard");
+    redirect("/calendar");
   }
 
-  return <main className="flex min-h-screen items-center justify-center bg-background p-4"><Card className="w-full max-w-md"><CardHeader><h1 className="font-display text-xl font-semibold">{authenticationMessages.pending.title}</h1><CardDescription>{authenticationMessages.pending.description} Cuando tu acceso esté listo, podrás entrar con la misma cuenta.</CardDescription></CardHeader><CardContent><SignOutButton /></CardContent></Card></main>;
+  return <AuthFrame description="Tu acceso aún no está habilitado. Comunícate con Administración para confirmar tu rol y alcance." title={authenticationMessages.pending.title}><SignOutButton /></AuthFrame>;
 }

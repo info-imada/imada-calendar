@@ -9,6 +9,10 @@ import {
   type Prisma,
 } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
+
+import { assertControlHorarioSharedMutationCompatible } from "@/lib/control-horario/connection";
+import { classifyVerifiedNativeAccount } from "@/lib/credential-authority/reconcile";
 
 import {
   AuthorizationError,
@@ -78,6 +82,10 @@ export type AuthorizationActionResult =
         | "NOT_FOUND"
         | "UNEXPECTED";
     };
+
+export type TemporaryPasswordResetActionResult =
+  | AuthorizationActionResult
+  | { success: false; errorCode: "LEGACY_PASSWORD_MANAGED_EXTERNALLY" };
 
 function revalidateAuthorization() {
   revalidatePath("/team");
@@ -856,6 +864,7 @@ export async function createManagedUser(
       const user = await transaction.user.create({
         data: {
           accessStatus: parsed.data.accessStatus as AccessStatus,
+          credentialAuthority: "NATIVE",
           email: parsed.data.email,
           name: parsed.data.name,
         },
@@ -1279,7 +1288,7 @@ export async function setManagedUserStatus(
 
 export async function resetTemporaryPassword(
   input: TemporaryPasswordResetInput,
-): Promise<AuthorizationActionResult> {
+): Promise<TemporaryPasswordResetActionResult> {
   const parsed = temporaryPasswordResetInputSchema.safeParse(input);
   if (!parsed.success) return { success: false, errorCode: "VALIDATION" };
 
@@ -1289,14 +1298,21 @@ export async function resetTemporaryPassword(
     if (administrator.actor.id === parsed.data.userId) {
       throw new AuthorizationError();
     }
-    const temporaryPassword = `Combi-${randomBytes(9).toString("base64url")}9!`;
-    const passwordHash = await hashPassword(temporaryPassword);
-    const credentialUser = await getPrisma().$transaction(async (transaction) => {
+    const reset = await getPrisma().$transaction(async (transaction) => {
+      const target = await transaction.user.findUnique({
+        where: { id: parsed.data.userId },
+        select: { credentialAuthority: true, legacyIdentity: { select: { id: true } } },
+      });
+      if (!target) throw new Error("NOT_FOUND");
+      if (target.credentialAuthority !== "NATIVE" || target.legacyIdentity) throw new Error("LEGACY_PASSWORD_MANAGED_EXTERNALLY");
+
       const existing = await transaction.userCredential.findUnique({
         where: { userId: parsed.data.userId },
         select: { userId: true, mustChangePassword: true, changedAt: true },
       });
       if (!existing) throw new Error("NOT_FOUND");
+      const temporaryPassword = `Combi-${randomBytes(9).toString("base64url")}9!`;
+      const passwordHash = await hashPassword(temporaryPassword);
       await transaction.userCredential.update({
         where: { userId: existing.userId },
         data: {
@@ -1320,26 +1336,119 @@ export async function resetTemporaryPassword(
           ),
         },
       });
-      return transaction.user.findUnique({
+      const credentialUser = await transaction.user.findUnique({
         where: { id: existing.userId },
         select: { id: true, email: true, name: true, accessStatus: true },
       });
+      return { credentialUser, temporaryPassword };
     });
-    const emailStatus = credentialUser?.email
+    const emailStatus = reset.credentialUser?.email
       ? await sendEphemeralCredentialEmail({
           kind: "PASSWORD_RESET",
           user: {
-            id: credentialUser.id,
-            email: credentialUser.email,
-            name: credentialUser.name ?? credentialUser.email,
+            id: reset.credentialUser.id,
+            email: reset.credentialUser.email,
+            name: reset.credentialUser.name ?? reset.credentialUser.email,
           },
-          temporaryPassword,
-          accessStatus: credentialUser.accessStatus,
+          temporaryPassword: reset.temporaryPassword,
+          accessStatus: reset.credentialUser.accessStatus,
         })
       : "FAILED";
     revalidateAuthorization();
-    return { success: true, temporaryPassword, emailStatus };
+    return { success: true, temporaryPassword: reset.temporaryPassword, emailStatus };
   } catch (error) {
+    if (error instanceof Error && error.message === "LEGACY_PASSWORD_MANAGED_EXTERNALLY") {
+      return { success: false, errorCode: "LEGACY_PASSWORD_MANAGED_EXTERNALLY" };
+    }
+    return actionError(error);
+  }
+}
+
+/**
+ * Reconciles a historical identity from an explicit ID while the target is
+ * suspended. The caller is responsible for verifying the human identity
+ * before invoking this administrator operation.
+ */
+export async function reconcileHistoricalIdentity(input: unknown): Promise<AuthorizationActionResult> {
+  const parsed = z.object({
+    userId: z.string().cuid(),
+    legacyUserId: z.string().regex(/^[1-9]\d{0,19}$/)
+      .refine((id) => id.length < 20 || id <= "18446744073709551615").nullable(),
+  }).safeParse(input);
+  if (!parsed.success) return { success: false, errorCode: "VALIDATION" };
+
+  try {
+    const administrator = await globalAdministrator();
+    if (!administrator || administrator.actor.id === parsed.data.userId) {
+      return { success: false, errorCode: "FORBIDDEN" };
+    }
+    assertControlHorarioSharedMutationCompatible();
+    const { userId, legacyUserId } = parsed.data;
+    await getPrisma().$transaction(async (tx) => {
+      await requireAdministrationAccess(administrator.actor.id, tx);
+      await tx.$queryRaw`SELECT id FROM calendar_users WHERE id = ${userId} FOR UPDATE`;
+      const user = await tx.user.findUnique({ where: { id: userId }, include: { legacyIdentity: true } });
+      if (!user) throw new Error("NOT_FOUND");
+      if (user.accessStatus !== "SUSPENDED" || user.credentialAuthority === "NATIVE") throw new AuthorizationError();
+
+      const previous = user.legacyIdentity;
+      if (previous?.legacyUserId === legacyUserId || (!previous && !legacyUserId)) return;
+      if (previous) await tx.legacyIdentity.delete({ where: { userId } });
+      if (legacyUserId) {
+        const [legacy] = await tx.$queryRaw<{ email: string }[]>`
+          SELECT email FROM users WHERE id = ${legacyUserId} AND is_active = 1 FOR UPDATE
+        `;
+        if (!legacy?.email) throw new Error("NOT_FOUND");
+        await tx.legacyIdentity.create({
+          data: {
+            userId, source: "control_horario", legacyUserId,
+            legacyEmail: legacy.email.trim().toLowerCase(),
+          },
+        });
+      }
+      await tx.user.update({ where: { id: userId }, data: { credentialAuthority: "CONTROL_HORARIO" } });
+      await tx.passwordRecovery.deleteMany({ where: { userId } });
+      await tx.auditLog.create({
+        data: {
+          actorId: administrator.actor.id, entityType: "LegacyIdentity", entityId: userId,
+          action: !legacyUserId ? "UNLINK_HISTORICAL_IDENTITY" : previous ? "REASSIGN_HISTORICAL_IDENTITY" : "LINK_HISTORICAL_IDENTITY",
+          metadata: { previousLegacyUserId: previous?.legacyUserId ?? null, legacyUserId },
+        },
+      });
+    });
+    revalidateAuthorization();
+    return { success: true };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+/** Classifies a suspended native account only from its positive Calendar creation audit. */
+export async function reconcileNativeCredentialAuthority(input: unknown): Promise<AuthorizationActionResult> {
+  const parsed = z.object({
+    userId: z.string().cuid(), expectedEmail: z.string().trim().toLowerCase().email(),
+    evidenceAuditId: z.string().cuid(),
+  }).safeParse(input);
+  if (!parsed.success) return { success: false, errorCode: "VALIDATION" };
+  try {
+    const administrator = await globalAdministrator();
+    if (!administrator || administrator.actor.id === parsed.data.userId) {
+      return { success: false, errorCode: "FORBIDDEN" };
+    }
+    await getPrisma().$transaction(async (tx) => {
+      await requireAdministrationAccess(administrator.actor.id, tx);
+      await classifyVerifiedNativeAccount(tx, {
+        userId: parsed.data.userId, expectedEmail: parsed.data.expectedEmail,
+        actorId: administrator.actor.id,
+        evidence: { kind: "CALENDAR_CREATION_AUDIT", auditId: parsed.data.evidenceAuditId },
+      });
+    });
+    revalidateAuthorization();
+    return { success: true, entityId: parsed.data.userId };
+  } catch (error) {
+    if (error instanceof Error && error.message === "NATIVE_CLASSIFICATION_FORBIDDEN") {
+      return { success: false, errorCode: "FORBIDDEN" };
+    }
     return actionError(error);
   }
 }

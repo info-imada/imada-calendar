@@ -67,7 +67,8 @@ export type ActivityPresentation = {
   } | null;
   workLog?: {
     id: string;
-    status: "IN_PROGRESS" | "COMPLETION_PENDING" | "COMPLETED" | "CANCELLED";
+    source?: "CALENDAR" | "CONTROL_HORARIO";
+    status: "IN_PROGRESS" | "COMPLETION_PENDING" | "COMPLETED" | "CANCELLED" | null;
     sync: {
       gateActive: boolean;
       isOutOfSync: boolean;
@@ -83,6 +84,7 @@ export type ActivityPresentation = {
     canUpdate: boolean;
     canCreateWorkLog?: boolean;
     canOpenWorkLog?: boolean;
+    canContinueWorkLog?: boolean;
     canResynchronizeWorkLog?: boolean;
   };
 };

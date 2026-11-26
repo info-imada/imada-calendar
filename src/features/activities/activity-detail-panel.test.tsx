@@ -112,9 +112,31 @@ describe("ActivityDetailPanel", () => {
       />,
     );
 
-    expect(screen.getByRole("link", { name: "Abrir registro" })).toHaveAttribute("href", "/work-logs?workLog=work-log-1");
+    expect(screen.getByRole("link", { name: "Ver registro" })).toHaveAttribute("href", "/work-logs?record=calendar%3Awork-log-1");
     expect(error).not.toHaveBeenCalledWith(expect.stringContaining("Base UI: A component that acts as a button expected a native <button>"));
 
     error.mockRestore();
+  });
+
+  it("continues an active journey with its activity already selected", () => {
+    render(<ActivityDetailPanel activity={{ ...linkedActivity, workLog: { ...linkedActivity.workLog!, status: "IN_PROGRESS" }, capabilities: { ...linkedActivity.capabilities, canContinueWorkLog: true } }} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
+    expect(screen.getByRole("link", { name: "Continuar registro" })).toHaveAttribute("href", `/work-logs?activity=${activity.id}`);
+  });
+
+  it("opens a shared numeric work log using its explicit source", () => {
+    render(<ActivityDetailPanel activity={{ ...linkedActivity, workLog: { ...linkedActivity.workLog!, id: "71", source: "CONTROL_HORARIO" } }} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
+    expect(screen.getByRole("link", { name: "Ver registro" })).toHaveAttribute("href", "/work-logs?record=control_horario%3A71");
+  });
+
+  it("shows schedule, assignee and linked work log before secondary detail", () => {
+    render(<ActivityDetailPanel activity={{ ...linkedActivity, customer: { id: "imada", name: "IMADA — Control Horario" } }} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
+    const overview = screen.getByRole("region", { name: "Datos principales de la actividad" });
+    expect(overview).toHaveTextContent("Planificada");
+    expect(overview).toHaveTextContent("Sin técnico asignado");
+    expect(overview).toHaveTextContent("Registro completado");
+    expect(overview.querySelector('[data-slot="metadata-row"]')).toBeTruthy();
+    expect(overview.compareDocumentPosition(screen.getByRole("tablist", { name: "Secciones del detalle" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("IMADA")).toBeVisible();
+    expect(screen.queryByText("IMADA — Control Horario")).not.toBeInTheDocument();
   });
 });

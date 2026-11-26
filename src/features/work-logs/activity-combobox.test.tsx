@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ActivityCombobox } from "@/features/work-logs/activity-combobox";
+import type { WorkLogActivityOption } from "@/features/work-logs/work-log-types";
 
 class ResizeObserverStub {
   observe() {}
@@ -20,8 +21,9 @@ afterAll(() => vi.unstubAllGlobals());
 afterAll(() => {
   HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
 });
+afterEach(cleanup);
 
-const activities = [
+const activities: WorkLogActivityOption[] = [
   {
     id: "activity-1",
     title: "Revisión de montacargas",
@@ -64,5 +66,17 @@ describe("ActivityCombobox", () => {
     fireEvent.click(screen.getByText("Diagnóstico eléctrico"));
 
     expect(onValueChange).toHaveBeenCalledWith("activity-2");
+  });
+
+  it("shows a short customer name while still matching the raw customer name", () => {
+    const activity = activities[0]!;
+    render(<ActivityCombobox activities={[{ ...activity, customer: { id: "customer-1", name: "IMADA — Control Horario", code: null, isActive: true } }]} onValueChange={vi.fn()} value="activity-1" />);
+
+    expect(screen.getByRole("combobox", { name: "Actividad para registrar" })).toHaveTextContent("IMADA");
+    expect(screen.getByRole("combobox", { name: "Actividad para registrar" })).not.toHaveTextContent("Control Horario");
+    fireEvent.click(screen.getByRole("combobox", { name: "Actividad para registrar" }));
+    expect(screen.getByText(/IMADA · Panamá/)).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText("Buscar por actividad, cliente o país"), { target: { value: "Control Horario" } });
+    expect(screen.getByText("Revisión de montacargas")).toBeInTheDocument();
   });
 });

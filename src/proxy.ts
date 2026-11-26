@@ -1,13 +1,6 @@
 import { withAuth } from "next-auth/middleware";
-import { NextResponse } from "next/server";
 
 export default withAuth(
-  function proxy(request) {
-    if (request.nextauth.token?.mustChangePassword && request.nextUrl.pathname !== "/change-password") {
-      return NextResponse.redirect(new URL("/change-password", request.url));
-    }
-    return NextResponse.next();
-  },
   {
     pages: { signIn: "/login" },
     callbacks: { authorized: ({ token }) => Boolean(token) },
@@ -15,5 +8,5 @@ export default withAuth(
 );
 
 export const config = {
-  matcher: ["/((?!api/auth|api/health|login|access-pending|change-password|_next|favicon.ico|.*\\.[^/]+$).*)"],
+  matcher: ["/((?!api/auth|api/health|api/jobs/notifications$|api/email/work-logs/|login|recover-password|access-pending|change-password|_next|favicon.ico|.*\\.[^/]+$).*)"],
 };

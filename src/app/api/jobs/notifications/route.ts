@@ -45,8 +45,8 @@ async function processNotifications(request: Request) {
   }
 }
 
-export async function GET(request: Request) {
-  return processNotifications(request);
+export async function GET() {
+  return NextResponse.json({ error: "METHOD_NOT_ALLOWED" }, { status: 405, headers: { Allow: "POST" } });
 }
 
 export async function POST(request: Request) {

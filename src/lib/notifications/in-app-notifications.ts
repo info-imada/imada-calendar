@@ -19,7 +19,7 @@ export function buildNotificationHref(
     return `/work-logs?record=${encodeURIComponent(`${prefix}:${entityId}`)}`;
   }
   if (entityType === "User") return "/team";
-  return "/dashboard";
+  return "/calendar?view=agenda";
 }
 
 /**
@@ -32,7 +32,7 @@ export function safeNotificationHref(value: string | undefined, fallback: string
   try {
     const url = new URL(value, "https://calendar.invalid");
     if (url.origin !== "https://calendar.invalid") return fallback;
-    const allowed = url.pathname === "/dashboard"
+    const allowed = url.pathname === "/calendar"
       || url.pathname === "/team"
       || url.pathname.startsWith("/activities/")
       || url.pathname === "/work-logs";
@@ -109,7 +109,7 @@ export async function getNotificationInbox(
       // A notification may predate the href guard. Sanitize again at the
       // presentation boundary so persisted historical data cannot turn the
       // inbox into an external or script navigation vector.
-      href: item.href ? safeNotificationHref(item.href, "/dashboard") : null,
+      href: item.href ? safeNotificationHref(item.href, "/calendar?view=agenda") : null,
       readAt: item.readAt?.toISOString() ?? null,
       createdAt: item.createdAt.toISOString(),
     })),

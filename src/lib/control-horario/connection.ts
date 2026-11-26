@@ -1,12 +1,9 @@
 import "server-only";
 
-import { createPool, type Pool } from "mariadb";
+import { getCalendarMariaDbPool } from "@/lib/database/mariadb-pool";
 
 import { ControlHorarioDomainError } from "@/lib/control-horario/errors";
 import type { ControlHorarioConfig, ControlHorarioQueryable } from "@/lib/control-horario/types";
-
-let cachedPool: Pool | null = null;
-let cachedPoolUrl: string | null = null;
 
 /** The driver accepts mariadb:// while Prisma configuration conventionally uses mysql://. */
 export function normalizeControlHorarioConnectionUrl(value: string) {
@@ -55,9 +52,30 @@ export function assertControlHorarioTransactionCompatible(
   if (!config.writesEnabled) {
     throw new ControlHorarioDomainError("CONTROL_HORARIO_WRITE_DISABLED");
   }
+  assertSameCalendarDatabase(config.databaseUrl, values);
+}
+
+/**
+ * Existing shared rows remain writable during rollback. This check deliberately
+ * omits the create-writes flag while retaining the same-transaction guarantee.
+ */
+export function assertControlHorarioSharedMutationCompatible(
+  values: Record<string, string | undefined> = process.env,
+) {
+  const config = getControlHorarioConfig(values);
+  if (!config.databaseUrl) {
+    throw new ControlHorarioDomainError("CONTROL_HORARIO_DATABASE_URL_REQUIRED");
+  }
+  assertSameCalendarDatabase(config.databaseUrl, values);
+}
+
+function assertSameCalendarDatabase(
+  sharedDatabaseUrl: string,
+  values: Record<string, string | undefined>,
+) {
   const calendarUrl = values.DATABASE_URL?.trim();
   if (!calendarUrl) throw new ControlHorarioDomainError("CONTROL_HORARIO_DATABASE_URL_REQUIRED");
-  const shared = new URL(config.databaseUrl);
+  const shared = new URL(sharedDatabaseUrl);
   const calendar = new URL(calendarUrl);
   if (
     shared.hostname !== calendar.hostname
@@ -81,12 +99,7 @@ export function assertControlHorarioReadOnlySql(sql: string) {
 
 function getPool() {
   const { databaseUrl } = getControlHorarioConfig();
-  if (!cachedPool || cachedPoolUrl !== databaseUrl) {
-    cachedPool?.end().catch(() => undefined);
-    cachedPool = createPool(normalizeControlHorarioConnectionUrl(databaseUrl));
-    cachedPoolUrl = databaseUrl;
-  }
-  return cachedPool;
+  return getCalendarMariaDbPool(normalizeControlHorarioConnectionUrl(databaseUrl));
 }
 
 export async function selectControlHorario<T>(

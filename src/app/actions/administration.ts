@@ -48,7 +48,7 @@ class TerritoryDependencyError extends Error {
 
 function revalidateAdministration() {
   revalidatePath("/settings");
-  revalidatePath("/dashboard");
+  revalidatePath("/calendar");
   revalidatePath("/calendar");
 }
 

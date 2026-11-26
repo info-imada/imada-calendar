@@ -98,7 +98,7 @@ describe("in-app notifications", () => {
 
     await expect(getNotificationInbox(transaction, "user-1")).resolves.toMatchObject({
       unreadCount: 1,
-      items: [expect.objectContaining({ href: "/dashboard" })],
+      items: [expect.objectContaining({ href: "/calendar?view=agenda" })],
     });
   });
 });

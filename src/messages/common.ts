@@ -1,6 +1,6 @@
 export const commonMessages = {
   metadata: {
-    title: "Calendar",
+    title: "Registro de Tarea",
     description: "Agenda operativa para Soporte Técnico LATAM.",
   },
   navigation: {
@@ -9,7 +9,7 @@ export const commonMessages = {
     activities: "Actividades",
     team: "Equipo",
     settings: "Administración",
-    productName: "Calendar",
+    productName: "Registro de Tarea",
     productDescription: "Soporte Técnico LATAM",
     primaryLabel: "Navegación principal",
     workspaceLabel: "Operación",
@@ -102,7 +102,7 @@ export const agendaMessages = {
 export const authenticationMessages = {
   login: {
     eyebrow: "Acceso seguro",
-    title: "Inicia sesión en Calendar",
+    title: "Inicia sesión en Registro de Tarea",
     description: "Accede con las credenciales asignadas por Administración.",
     email: "Correo electrónico",
     password: "Contraseña",
@@ -130,6 +130,7 @@ export const authenticationMessages = {
     locked: "Has superado el límite de intentos. Inténtalo nuevamente en unos minutos.",
     passwordMismatch: "Las contraseñas no coinciden.",
     passwordInvalid: "La contraseña debe tener al menos 12 caracteres.",
+    legacyPasswordManagedExternally: "El cambio de contraseña está temporalmente bloqueado para evitar desincronizar tus accesos. Contacta con un administrador.",
     unexpected: "No fue posible completar la operación. Inténtalo nuevamente.",
   },
 } as const;
@@ -177,7 +178,7 @@ export const activityMessages = {
   form: {
     createTitle: "Nueva actividad",
     editTitle: "Editar actividad",
-    description: "Los cambios se validan contra permisos, catálogos y disponibilidad del técnico.",
+    // description: "Los cambios se validan contra permisos, catálogos y disponibilidad del técnico.",
     title: "Título",
     details: "Descripción",
     startsAt: "Inicio",

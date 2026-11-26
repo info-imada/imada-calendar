@@ -23,7 +23,7 @@ export default defineConfig({
   ],
   use: {
     baseURL,
-    trace: "retain-on-failure",
+    trace: process.env.IMADA_ISOLATED_EMAIL_QA === "1" ? "off" : "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
   },

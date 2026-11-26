@@ -4,6 +4,9 @@ import type { ActivityWorkspaceModel } from "@/features/activities/activity-type
 import {
   buildCalendarEvents,
   buildTechnicianResources,
+  clearCalendarFilters,
+  countCalendarFilters,
+  matchesCalendarSearch,
   UNASSIGNED_RESOURCE_ID,
 } from "@/features/calendar/calendar-model";
 
@@ -93,5 +96,25 @@ describe("calendar model", () => {
       { id: "tech-mx", title: "Luis Vega" },
       { id: UNASSIGNED_RESOURCE_ID, title: "Sin asignar" },
     ]);
+  });
+
+  it("keeps the calendar filter state serializable and clears only active filters", () => {
+    expect(countCalendarFilters({
+      countryId: "country-pa",
+      technicianId: "ALL",
+      search: "mantenimiento",
+    })).toBe(2);
+    expect(clearCalendarFilters()).toEqual({
+      countryId: "ALL",
+      technicianId: "ALL",
+      search: "",
+    });
+  });
+
+  it("matches activity search across title, customer and technician without mutating data", () => {
+    expect(matchesCalendarSearch(model.activities[0], "panamá")).toBe(true);
+    expect(matchesCalendarSearch(model.activities[0], "ana@example.com")).toBe(true);
+    expect(matchesCalendarSearch(model.activities[0], "sin coincidencia")).toBe(false);
+    expect(matchesCalendarSearch(model.activities[0], "")).toBe(true);
   });
 });

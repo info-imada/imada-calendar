@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth";
 import { getEffectivePermissions } from "@/lib/permissions";
@@ -18,17 +18,21 @@ function htmlResponse(status: number, title: string, description: string) {
 }
 
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ activityId: string }> },
 ) {
+  const { activityId } = await params;
   const currentUser = await getCurrentUser();
   if (!currentUser) {
-    return NextResponse.redirect(
-      new URL("/login?callbackUrl=/dashboard", request.url),
-    );
+    return new Response(null, {
+      status: 307,
+      headers: {
+        location: `/login?callbackUrl=${encodeURIComponent(`/activities/${activityId}`)}`,
+        "cache-control": "private, no-store",
+      },
+    });
   }
 
-  const { activityId } = await params;
   const activity = await getPrisma().activity.findUnique({
     where: { id: activityId },
     select: { countryId: true, teamId: true },
@@ -50,7 +54,11 @@ export async function GET(
     );
   }
 
-  return NextResponse.redirect(
-    new URL(`/dashboard?activityId=${encodeURIComponent(activityId)}`, request.url),
-  );
+  return new Response(null, {
+    status: 307,
+    headers: {
+      location: `/calendar?view=agenda&activityId=${encodeURIComponent(activityId)}`,
+      "cache-control": "private, no-store",
+    },
+  });
 }

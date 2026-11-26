@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 const cuid = z.string().cuid();
+const catalogReferenceId = z.string().trim().min(1).max(191).regex(/^[a-zA-Z0-9_-]+$/);
 
 export const countryInputSchema = z.object({
   code: z
@@ -12,17 +13,16 @@ export const countryInputSchema = z.object({
 });
 
 export const teamInputSchema = z.object({
-  countryId: cuid,
+  countryId: catalogReferenceId,
   name: z.string().trim().min(2).max(120),
 });
 
 export const teamUpdateInputSchema = teamInputSchema.extend({
-  teamId: cuid,
+  teamId: catalogReferenceId,
 });
 
-const territoryReferenceId = z.string().trim().min(1).max(191).regex(/^[a-zA-Z0-9_-]+$/);
-export const teamDeleteInputSchema = z.object({ teamId: territoryReferenceId });
-export const countryDeleteInputSchema = z.object({ countryId: territoryReferenceId });
+export const teamDeleteInputSchema = z.object({ teamId: catalogReferenceId });
+export const countryDeleteInputSchema = z.object({ countryId: catalogReferenceId });
 
 export const customerInputSchema = z.object({
   name: z.string().trim().min(2).max(160),
@@ -47,7 +47,7 @@ export const customerLocationReorderInputSchema = z.object({ customerId: cuid, l
 
 const accessAssignmentBase = {
   userId: cuid,
-  roleId: cuid,
+  roleId: catalogReferenceId,
 };
 
 export const userAccessInputSchema = z.discriminatedUnion("scopeType", [
@@ -55,12 +55,12 @@ export const userAccessInputSchema = z.discriminatedUnion("scopeType", [
   z.object({
     ...accessAssignmentBase,
     scopeType: z.literal("COUNTRY"),
-    countryId: cuid,
+    countryId: catalogReferenceId,
   }),
   z.object({
     ...accessAssignmentBase,
     scopeType: z.literal("TEAM"),
-    teamId: cuid,
+    teamId: catalogReferenceId,
   }),
 ]);
 
@@ -81,20 +81,20 @@ export const roleCreateInputSchema = z.object({
 });
 
 export const roleUpdateInputSchema = roleCreateInputSchema.extend({
-  roleId: cuid,
+  roleId: catalogReferenceId,
 });
 
-export const roleDeleteInputSchema = z.object({ roleId: cuid });
+export const roleDeleteInputSchema = z.object({ roleId: catalogReferenceId });
 
 export const rolePermissionInputSchema = z.object({
-  roleId: cuid,
-  permissionId: cuid,
+  roleId: catalogReferenceId,
+  permissionId: catalogReferenceId,
   enabled: z.boolean(),
 });
 
 const permissionOverrideBase = {
   userId: cuid,
-  permissionId: cuid,
+  permissionId: catalogReferenceId,
   effect: z.enum(["GRANT", "DENY"]),
 };
 
@@ -105,12 +105,12 @@ export const permissionOverrideInputSchema = z.discriminatedUnion(
     z.object({
       ...permissionOverrideBase,
       scopeType: z.literal("COUNTRY"),
-      countryId: cuid,
+      countryId: catalogReferenceId,
     }),
     z.object({
       ...permissionOverrideBase,
       scopeType: z.literal("TEAM"),
-      teamId: cuid,
+      teamId: catalogReferenceId,
     }),
   ],
 );
@@ -129,7 +129,7 @@ const managedUserCreateBase = {
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().toLowerCase().email().max(254),
   accessStatus: z.enum(["PENDING", "ACTIVE"]),
-  roleId: cuid,
+  roleId: catalogReferenceId,
 };
 
 export const managedUserCreateInputSchema = z.discriminatedUnion("scopeType", [
@@ -137,12 +137,12 @@ export const managedUserCreateInputSchema = z.discriminatedUnion("scopeType", [
   z.object({
     ...managedUserCreateBase,
     scopeType: z.literal("COUNTRY"),
-    countryId: cuid,
+    countryId: catalogReferenceId,
   }),
   z.object({
     ...managedUserCreateBase,
     scopeType: z.literal("TEAM"),
-    teamId: cuid,
+    teamId: catalogReferenceId,
   }),
 ]);
 
@@ -152,10 +152,10 @@ export const managedUserUpdateInputSchema = z
     name: z.string().trim().min(2).max(120),
     email: z.string().trim().toLowerCase().email().max(254),
     assignmentId: cuid.optional(),
-    roleId: cuid.optional(),
+    roleId: catalogReferenceId.optional(),
     scopeType: z.enum(["GLOBAL", "COUNTRY", "TEAM"]).optional(),
-    countryId: cuid.optional(),
-    teamId: cuid.optional(),
+    countryId: catalogReferenceId.optional(),
+    teamId: catalogReferenceId.optional(),
   })
   .superRefine((value, context) => {
     const hasAccessFields = Boolean(

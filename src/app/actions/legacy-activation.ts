@@ -1,20 +1,20 @@
 "use server";
 
-import { AccessStatus, ScopeType } from "@prisma/client";
+import { AccessStatus } from "@prisma/client";
 import { z } from "zod";
 
 import { getLegacyActivationRole } from "@/lib/legacy-control-horario/activation";
 import {
   CONTROL_HORARIO_SOURCE,
+  LegacyUserEmailAmbiguousError,
   findLegacyUserByEmail,
-  normalizeLegacyPasswordHash,
 } from "@/lib/legacy-control-horario/reader";
 import { assertLoginAllowed, recordLoginAttempt } from "@/lib/login-attempts";
-import { hashPassword, verifyPassword } from "@/lib/password";
+import { verifyLegacyPassword } from "@/lib/legacy-control-horario/credentials";
 import { getPrisma } from "@/lib/prisma";
 
 // A legacy password may predate Calendar's current password policy. It is
-// verified only once and never persisted in its legacy form.
+// used for linking here and checked again against Laravel at login.
 const legacyActivationInputSchema = z.object({
   email: z.string().trim().email().max(320).transform((value) => value.toLowerCase()),
   password: z.string().min(1).max(128),
@@ -39,7 +39,7 @@ export async function activateLegacyAccount(input: {
     const validPassword = Boolean(
       legacy?.isActive
       && legacy.passwordHash
-      && await verifyPassword(normalizeLegacyPasswordHash(legacy.passwordHash), password),
+      && await verifyLegacyPassword(legacy.passwordHash, password),
     );
     if (!legacy || !validPassword) {
       await recordLoginAttempt(email, false);
@@ -50,7 +50,7 @@ export async function activateLegacyAccount(input: {
       const [existingUser, existingIdentity] = await Promise.all([
         transaction.user.findUnique({
           where: { email },
-          include: { credential: true, legacyIdentity: true },
+          select: { id: true },
         }),
         transaction.legacyIdentity.findUnique({
           where: {
@@ -61,33 +61,21 @@ export async function activateLegacyAccount(input: {
           },
         }),
       ]);
-      if (existingUser?.credential) return "ALREADY_ACTIVATED" as const;
-      if (existingIdentity && existingIdentity.userId !== existingUser?.id) {
-        return "ALREADY_ACTIVATED" as const;
-      }
+      if (existingUser || existingIdentity) return "ALREADY_ACTIVATED" as const;
 
       const role = getLegacyActivationRole(legacy.roles);
-      const user = existingUser
-        ? await transaction.user.update({
-            where: { id: existingUser.id },
-            data: {
-              name: legacy.name,
-              timezone: legacy.timezone,
-              accessStatus: AccessStatus.ACTIVE,
-            },
-          })
-        : await transaction.user.create({
-            data: {
-              email: legacy.email,
-              name: legacy.name,
-              timezone: legacy.timezone,
-              accessStatus: AccessStatus.ACTIVE,
-            },
-          });
+      const user = await transaction.user.create({
+        data: {
+          email: legacy.email,
+          name: legacy.name,
+          timezone: legacy.timezone,
+          accessStatus: AccessStatus.PENDING,
+          credentialAuthority: "CONTROL_HORARIO",
+        },
+      });
 
-      await transaction.legacyIdentity.upsert({
-        where: { source_legacyUserId: { source: CONTROL_HORARIO_SOURCE, legacyUserId: legacy.id } },
-        create: {
+      await transaction.legacyIdentity.create({
+        data: {
           userId: user.id,
           source: CONTROL_HORARIO_SOURCE,
           legacyUserId: legacy.id,
@@ -95,35 +83,7 @@ export async function activateLegacyAccount(input: {
           legacyRoleKey: role.legacyRoleKey,
           requestedRoleKey: role.requestedRoleKey,
         },
-        update: {
-          userId: user.id,
-          legacyEmail: legacy.email,
-          legacyRoleKey: role.legacyRoleKey,
-          requestedRoleKey: role.requestedRoleKey,
-        },
       });
-      await transaction.userCredential.create({
-        data: { userId: user.id, passwordHash: await hashPassword(password), mustChangePassword: false },
-      });
-
-      if (role.grantsGlobalRole) {
-        const adminRole = await transaction.role.findUnique({ where: { key: "ADMIN" }, select: { id: true } });
-        if (!adminRole) throw new Error("LEGACY_ACTIVATION_ADMIN_ROLE_MISSING");
-        await transaction.userRoleAssignment.upsert({
-          where: {
-            userId_roleId_scopeKey: { userId: user.id, roleId: adminRole.id, scopeKey: "GLOBAL" },
-          },
-          create: {
-            userId: user.id,
-            roleId: adminRole.id,
-            scopeType: ScopeType.GLOBAL,
-            scopeKey: "GLOBAL",
-            createdById: user.id,
-          },
-          update: {},
-        });
-      }
-
       await transaction.auditLog.create({
         data: {
           actorId: user.id,
@@ -135,7 +95,6 @@ export async function activateLegacyAccount(input: {
             legacyUserId: legacy.id,
             legacyRoleKey: role.legacyRoleKey,
             requestedRoleKey: role.requestedRoleKey,
-            grantsGlobalRole: role.grantsGlobalRole,
           },
         },
       });
@@ -148,8 +107,12 @@ export async function activateLegacyAccount(input: {
     await recordLoginAttempt(email, true);
     return { success: true };
   } catch (error) {
+    if (error instanceof LegacyUserEmailAmbiguousError) {
+      await recordLoginAttempt(email, false);
+      return { success: false, errorCode: "INVALID_CREDENTIALS" };
+    }
     console.error("Legacy account activation failed", {
-      code: error instanceof Error ? error.message : "UNKNOWN",
+      code: error instanceof Error ? error.name : "UNKNOWN",
     });
     return { success: false, errorCode: "UNAVAILABLE" };
   }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
   const transaction = {
+    $queryRaw: vi.fn(),
     country: { findUnique: vi.fn() },
     team: { findFirst: vi.fn() },
     activity: { findUnique: vi.fn(), update: vi.fn() },
@@ -31,12 +32,14 @@ const mocks = vi.hoisted(() => {
     revalidatePath: vi.fn(),
     getControlHorarioConfig: vi.fn(),
     assertControlHorarioTransactionCompatible: vi.fn(),
+    assertControlHorarioSharedMutationCompatible: vi.fn(),
     assertControlHorarioWriteContract: vi.fn(),
     resolveControlHorarioIdentity: vi.fn(),
     resolveControlHorarioCustomer: vi.fn(),
     resolveControlHorarioLocation: vi.fn(),
     createControlHorarioWorkLog: vi.fn(),
     createPrismaControlHorarioExecutor: vi.fn(),
+    findActiveControlHorarioWorkLogId: vi.fn().mockResolvedValue(null),
     readControlHorarioWorkLogForOwner: vi.fn(),
     updateControlHorarioWorkLog: vi.fn(),
     finishControlHorarioWorkLog: vi.fn(),
@@ -56,6 +59,7 @@ vi.mock("@/lib/activities/work-log-activity-sync", () => ({ synchronizeActivityF
 vi.mock("@/lib/control-horario/connection", () => ({
   getControlHorarioConfig: mocks.getControlHorarioConfig,
   assertControlHorarioTransactionCompatible: mocks.assertControlHorarioTransactionCompatible,
+  assertControlHorarioSharedMutationCompatible: mocks.assertControlHorarioSharedMutationCompatible,
 }));
 vi.mock("@/lib/control-horario/schema-guard", () => ({ assertControlHorarioWriteContract: mocks.assertControlHorarioWriteContract }));
 vi.mock("@/lib/control-horario/identity-resolver", () => ({ resolveControlHorarioIdentity: mocks.resolveControlHorarioIdentity }));
@@ -66,6 +70,7 @@ vi.mock("@/lib/control-horario/customer-resolver", () => ({
 vi.mock("@/lib/control-horario/work-log-writer", () => ({
   createControlHorarioWorkLog: mocks.createControlHorarioWorkLog,
   createPrismaControlHorarioExecutor: mocks.createPrismaControlHorarioExecutor,
+  findActiveControlHorarioWorkLogId: mocks.findActiveControlHorarioWorkLogId,
   readControlHorarioWorkLogForOwner: mocks.readControlHorarioWorkLogForOwner,
   updateControlHorarioWorkLog: mocks.updateControlHorarioWorkLog,
   finishControlHorarioWorkLog: mocks.finishControlHorarioWorkLog,
@@ -189,6 +194,36 @@ describe("work log lifecycle actions", () => {
     mocks.transaction.workLog.findFirst.mockResolvedValue({ id: "already-active" });
 
     await expect(startWorkLog({ activityId })).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
+  });
+
+  it("blocks Calendar start when the linked Control Horario identity already has an unlinked active row", async () => {
+    mocks.getCurrentUser.mockResolvedValue({
+      ...user,
+      legacyIdentity: { source: "control_horario", legacyUserId: "42" },
+    });
+    mocks.findActiveControlHorarioWorkLogId.mockResolvedValue(901n);
+
+    await expect(startWorkLog({ activityId })).resolves.toMatchObject({
+      success: false,
+      errorCode: "CONFLICT",
+    });
+
+    expect(mocks.findActiveControlHorarioWorkLogId).toHaveBeenCalledWith({}, 42n);
+    expect(mocks.transaction.workLog.create).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when it cannot check a linked Control Horario identity for an active row", async () => {
+    mocks.getCurrentUser.mockResolvedValue({
+      ...user,
+      legacyIdentity: { source: "control_horario", legacyUserId: "42" },
+    });
+    mocks.findActiveControlHorarioWorkLogId.mockRejectedValue(new Error("schema unavailable"));
+
+    await expect(startWorkLog({ activityId })).resolves.toMatchObject({
+      success: false,
+      errorCode: "UNEXPECTED",
+    });
+    expect(mocks.transaction.workLog.create).not.toHaveBeenCalled();
   });
 
   it("copies context and synchronizes the linked activity when the jornada begins", async () => {
@@ -327,6 +362,96 @@ describe("work log lifecycle actions", () => {
         sharedWorkLog: expect.objectContaining({ source: "CONTROL_HORARIO", id: sharedId }),
       }),
     );
+  });
+
+  it("routes an already-linked numeric work log to the shared writer with new shared starts disabled", async () => {
+    const sharedId = "901";
+
+    await expect(saveWorkLogDraft({
+      workLogId: sharedId,
+      description: "progreso",
+      attachmentIds: [],
+    })).resolves.toMatchObject({
+      success: true,
+      workLogId: sharedId,
+    });
+
+    expect(mocks.assertControlHorarioSharedMutationCompatible).toHaveBeenCalled();
+    expect(mocks.updateControlHorarioWorkLog).toHaveBeenCalledTimes(1);
+    expect(mocks.transaction.workLog.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("does not treat a numeric client ID as a Calendar ID when no shared bridge exists", async () => {
+    mocks.transaction.controlHorarioWorkLogLink.findUnique.mockResolvedValue(null);
+
+    await expect(saveWorkLogDraft({
+      workLogId: "71",
+      description: "progreso",
+      attachmentIds: [],
+    })).resolves.toMatchObject({ success: false, errorCode: "NOT_FOUND" });
+
+    expect(mocks.transaction.workLog.findUnique).not.toHaveBeenCalled();
+    expect(mocks.transaction.workLog.update).not.toHaveBeenCalled();
+  });
+
+  it("continues an owned row without an activity only with explicit source and global permission", async () => {
+    mocks.transaction.controlHorarioWorkLogLink.findUnique.mockResolvedValue(null);
+    await expect(finishWorkLog({ source: "CONTROL_HORARIO", workLogId: "901" }))
+      .resolves.toMatchObject({ success: true, activityId: null, status: "COMPLETION_PENDING" });
+    expect(mocks.requirePermission).toHaveBeenCalledWith(user.id, "worklog:finish", undefined);
+    expect(mocks.readControlHorarioWorkLogForOwner).toHaveBeenCalledWith(
+      expect.anything(), { workLogId: 901n, legacyUserId: 42n },
+    );
+    expect(mocks.synchronizeActivityFromWorkLog).not.toHaveBeenCalled();
+    expect(mocks.transaction.workLog.update).not.toHaveBeenCalled();
+
+    mocks.readControlHorarioWorkLogForOwner.mockResolvedValue(null);
+    await expect(finishWorkLog({ source: "CONTROL_HORARIO", workLogId: "902" }))
+      .resolves.toMatchObject({ success: false, errorCode: "NOT_FOUND" });
+    expect(mocks.finishControlHorarioWorkLog).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps save, finish, and complete on the same shared row after shared starts are disabled", async () => {
+    const sharedId = "901";
+    mocks.transaction.customer.findFirst.mockResolvedValue({ id: "cmrl0x4sa001480o3h9q67aad" });
+    mocks.transaction.customerLocation.findFirst.mockResolvedValue({ id: "cmrl0x4sa001480o3h9q67aae" });
+
+    await expect(saveWorkLogDraft({
+      workLogId: sharedId,
+      description: "guardado",
+      attachmentIds: [],
+    })).resolves.toMatchObject({ success: true, workLogId: sharedId });
+
+    mocks.readControlHorarioWorkLogForOwner.mockResolvedValueOnce({
+      workLogId: 901n, legacyUserId: 42n, legacyCustomerId: 71n, legacyLocationId: 72n,
+      workDate: "2026-09-24", timezone: "America/Panama", startedAt: new Date(Date.now() - 60_000),
+      endedAt: null, durationMinutes: null, completedAt: null, status: "in_progress",
+      activeKey: "user:42", draftNotifiedAt: null, machineReference: null, location: null, description: null,
+    });
+    await expect(finishWorkLog({ workLogId: sharedId }))
+      .resolves.toMatchObject({ success: true, workLogId: sharedId, status: "COMPLETION_PENDING" });
+
+    mocks.readControlHorarioWorkLogForOwner.mockResolvedValueOnce({
+      workLogId: 901n, legacyUserId: 42n, legacyCustomerId: 71n, legacyLocationId: 72n,
+      workDate: "2026-09-24", timezone: "America/Panama", startedAt: new Date(Date.now() - 60_000),
+      endedAt: new Date(), durationMinutes: 1, completedAt: null, status: "completion_pending",
+      activeKey: "user:42", draftNotifiedAt: null, machineReference: null, location: null, description: null,
+    });
+    await expect(completeWorkLog({
+      workLogId: sharedId,
+      customerId: "cmrl0x4sa001480o3h9q67aad",
+      customerLocationId: "cmrl0x4sa001480o3h9q67aae",
+      machineReference: "IMADA-901",
+      description: "completado",
+      attachmentIds: [],
+    })).resolves.toMatchObject({ success: true, workLogId: sharedId, status: "COMPLETED" });
+
+    expect(mocks.assertControlHorarioSharedMutationCompatible).toHaveBeenCalledTimes(3);
+    expect(mocks.updateControlHorarioWorkLog).toHaveBeenCalledTimes(1);
+    expect(mocks.finishControlHorarioWorkLog).toHaveBeenCalledTimes(1);
+    expect(mocks.completeControlHorarioWorkLog).toHaveBeenCalledTimes(1);
+    expect(mocks.transaction.workLog.create).not.toHaveBeenCalled();
+    expect(mocks.transaction.workLog.update).not.toHaveBeenCalled();
   });
 
   it("does not reach the database when completion fields are missing", async () => {

@@ -2,7 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard" }));
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false, useViewportMode: () => "desktop" }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: vi.fn().mockResolvedValue({ id: "active-user", email: "ana@combilift.com", name: "Ana Torres" }) }));
 vi.mock("@/lib/permissions", () => ({ canAccessPermissionAnywhere: vi.fn().mockResolvedValue(true), requireAdministrationAccess: vi.fn().mockRejectedValue(new Error("FORBIDDEN")) }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: vi.fn(() => ({})) }));

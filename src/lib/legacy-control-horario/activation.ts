@@ -3,25 +3,22 @@ import "server-only";
 export type LegacyActivationRole = {
   legacyRoleKey: "admin" | "tecnico";
   requestedRoleKey: "ADMIN" | "TECNICO";
-  grantsGlobalRole: boolean;
 };
 
 /**
- * Laravel's `admin` keeps its global operational meaning. A technician is
- * deliberately activated without a Calendar scope: it can only use the
- * legacy-history capability until an administrator grants a territory.
+ * Preserve the legacy role as a review hint, but never turn an external role
+ * name into privileged Calendar access automatically. An administrator grants
+ * the effective Calendar role and scope after activation.
  */
 export function getLegacyActivationRole(roles: string[]): LegacyActivationRole {
   if (roles.some((role) => role.toLowerCase() === "admin")) {
     return {
       legacyRoleKey: "admin",
       requestedRoleKey: "ADMIN",
-      grantsGlobalRole: true,
     };
   }
   return {
     legacyRoleKey: "tecnico",
     requestedRoleKey: "TECNICO",
-    grantsGlobalRole: false,
   };
 }

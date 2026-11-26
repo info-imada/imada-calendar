@@ -94,6 +94,32 @@ describe("queueWorkLogNotification", () => {
     }));
   });
 
+  it("leaves shared completion email to PHP when it owns delivery", async () => {
+    vi.stubEnv("CONTROL_HORARIO_COMPLETION_EMAIL_OWNER", "php");
+    const transaction = {
+      user: { findMany: vi.fn().mockResolvedValue([]) },
+      notification: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      emailNotification: { upsert: vi.fn() },
+    };
+    try {
+      await expect(queueWorkLogNotification(transaction as never, {
+        eventId: "completed:71", kind: "WORK_LOG_COMPLETED", actorId: "technician-1",
+        sharedWorkLog: {
+          source: "CONTROL_HORARIO", id: "71",
+          technician: { id: "technician-1", name: "Técnico", email: "tech@example.com" },
+          country: "Panamá", team: null, customer: "IMADA", location: null, reference: null,
+          workDate: "2026-09-24", timezone: "America/Panama", startedAt: "2026-09-24T12:00:00.000Z",
+          endedAt: "2026-09-24T13:00:00.000Z", durationMinutes: 60, status: "COMPLETED",
+          description: null, attachments: [], resource: { countryId: "country-1", teamId: null },
+        },
+      })).resolves.toEqual([]);
+      expect(transaction.emailNotification.upsert).not.toHaveBeenCalled();
+      expect(transaction.notification.createMany).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("adds a source-qualified started notice to the inbox without an email row", async () => {
     const transaction = {
       notification: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },

@@ -1,10 +1,12 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+const viewport = vi.hoisted(() => ({ mobile: false, toastError: vi.fn() }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.mobile }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
+vi.mock("sonner", () => ({ toast: { error: viewport.toastError, success: vi.fn() } }));
 vi.mock("@/app/actions/authorization", () => ({
   assignUserRole: vi.fn(),
   createManagedUser: vi.fn(),
@@ -17,6 +19,7 @@ vi.mock("@/app/actions/authorization", () => ({
 }));
 
 import { TeamWorkspace } from "@/features/team/team-workspace";
+import { resetTemporaryPassword } from "@/app/actions/authorization";
 
 const members = [
   {
@@ -39,6 +42,25 @@ const members = [
 
 describe("TeamWorkspace", () => {
   afterEach(cleanup);
+  beforeEach(() => { viewport.mobile = false; vi.clearAllMocks(); });
+
+  it("keeps search visible and includes access and availability in each mobile person row", () => {
+    viewport.mobile = true;
+    render(<TeamWorkspace members={members} />);
+
+    expect(screen.getByRole("textbox", { name: "Buscar personas" })).toBeVisible();
+    const ana = screen.getByRole("button", { name: /Ana Torres/ });
+    expect(ana).toHaveTextContent("Panamá · Soporte técnico");
+    expect(ana).toHaveTextContent("Disponible");
+    const luis = screen.getByRole("button", { name: /Luis Mora/ });
+    expect(luis).toHaveTextContent("Ausencia 18 jul");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Buscar personas" }), {
+      target: { value: "México" },
+    });
+    expect(screen.queryByRole("button", { name: /Ana Torres/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Luis Mora/ })).toBeVisible();
+  });
 
   it("uses a surface-free operational toolbar and filters technicians", () => {
     render(<TeamWorkspace members={members} />);
@@ -162,5 +184,46 @@ describe("TeamWorkspace", () => {
     fireEvent.click(screen.getByRole("combobox", { name: "Rol a asignar" }));
 
     expect(await screen.findByRole("option", { name: "Administrador" })).toBeVisible();
+  });
+
+  it("explains when a linked account cannot receive a Calendar-only password reset", async () => {
+    vi.mocked(resetTemporaryPassword).mockResolvedValue({
+      success: false,
+      errorCode: "LEGACY_PASSWORD_MANAGED_EXTERNALLY",
+    });
+    render(
+      <TeamWorkspace
+        model={{
+          actorPriority: 500,
+          canManageUsers: true,
+          countries: [],
+          currentUserId: "admin",
+          isGlobalAdmin: true,
+          members: [{
+            accessStatus: "ACTIVE",
+            activities: 0,
+            assignments: [],
+            email: "ana@example.com",
+            hasLocalCredential: true,
+            id: "ana",
+            name: "Ana Torres",
+            nextAbsence: null,
+            overrides: [],
+            permissionScopes: [],
+          }],
+          permissions: [],
+          roles: [],
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Ana Torres/ }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Configuración" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Contraseña temporal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Generar contraseña" }));
+
+    await waitFor(() => expect(viewport.toastError).toHaveBeenCalledWith(
+      "El restablecimiento de esta cuenta está temporalmente bloqueado para evitar desincronizar sus accesos.",
+    ));
   });
 });

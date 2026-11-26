@@ -69,7 +69,7 @@ class ActivityDomainError extends Error {
 function revalidateActivityRoutes() {
   revalidatePath("/");
   revalidatePath("/activities");
-  revalidatePath("/dashboard");
+  revalidatePath("/calendar");
   revalidatePath("/calendar");
   revalidatePath("/work-logs");
 }

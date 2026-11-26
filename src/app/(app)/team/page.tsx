@@ -85,7 +85,7 @@ export default async function TeamPage() {
       permissions.can("availability:read"),
     )
   ) {
-    redirect("/dashboard");
+    redirect("/calendar");
   }
 
   const usersWhere: Prisma.UserWhereInput | undefined = hasGlobalScope

@@ -3,6 +3,7 @@ import "server-only";
 import { Resend } from "resend";
 
 import { getEmailConfig } from "@/lib/email/config";
+import { isolatedResendBaseUrl } from "@/lib/email/isolated-provider";
 import { sanitizeHeader } from "@/lib/email/escape-html";
 import { resolveEffectiveEmailRecipients } from "@/lib/notifications/recipients";
 
@@ -25,7 +26,8 @@ let resendClientKey: string | null = null;
 
 function getResendClient(apiKey: string) {
   if (!resendClient || resendClientKey !== apiKey) {
-    resendClient = new Resend(apiKey);
+    const isolatedBaseUrl = isolatedResendBaseUrl();
+    resendClient = new Resend(apiKey, isolatedBaseUrl ? { baseUrl: isolatedBaseUrl } : undefined);
     resendClientKey = apiKey;
   }
   return resendClient;

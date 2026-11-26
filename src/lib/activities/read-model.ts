@@ -6,6 +6,7 @@ import type { ActivityWorkspaceModel } from "@/features/activities/activity-type
 import { getActivityStatusSyncDecision } from "@/lib/activities/work-log-status-sync";
 import { getEffectivePermissions, type PermissionResource } from "@/lib/permissions";
 import { getPrisma } from "@/lib/prisma";
+import { loadSharedWorkLogSummaries } from "@/lib/activities/shared-work-log-summary";
 
 type ScopeAssignment = {
   scopeType: ScopeType;
@@ -56,7 +57,7 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
         },
       };
 
-  const [activities, countries, technicians, types, statuses, priorities, customers] = await Promise.all([
+  const [activities, countries, technicians, types, statuses, priorities, customers, legacyIdentity] = await Promise.all([
     prisma.activity.findMany({
       where: activityWhere,
       include: {
@@ -69,6 +70,7 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
         assignedTo: { select: { id: true, email: true, name: true } },
         createdBy: { select: { id: true, email: true, name: true } },
         workLog: { select: { id: true, status: true, userId: true } },
+        controlHorarioWorkLogLink: { select: { workLogId: true } },
         series: { include: { recurrenceRule: true } },
         comments: {
           include: { author: { select: { id: true, email: true, name: true } } },
@@ -92,7 +94,12 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
     prisma.activityStatus.findMany({ where: { isActive: true }, select: { id: true, code: true, name: true, color: true }, orderBy: { sortOrder: "asc" } }),
     prisma.priority.findMany({ where: { isActive: true }, select: { id: true, code: true, name: true, color: true, level: true }, orderBy: { sortOrder: "asc" } }),
     prisma.customer.findMany({ where: { isActive: true }, select: { id: true, name: true, code: true, isActive: true }, orderBy: { name: "asc" } }),
+    prisma.legacyIdentity.findUnique({ where: { userId }, select: { legacyUserId: true } }),
   ]);
+  const sharedIds = activities.flatMap((activity) => activity.controlHorarioWorkLogLink
+    ? [activity.controlHorarioWorkLogLink.workLogId.toString()]
+    : []);
+  const sharedSummaries = await loadSharedWorkLogSummaries(sharedIds);
   const activityIds = activities.map((activity) => activity.id);
   const audit = activityIds.length
     ? await prisma.auditLog.findMany({
@@ -145,7 +152,14 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
     types,
     statuses,
     priorities,
-    activities: activities.map((activity, index) => ({
+    activities: activities.map((activity, index) => {
+      const sharedId = activity.controlHorarioWorkLogLink?.workLogId.toString();
+      const sharedSummary = sharedId ? sharedSummaries.get(sharedId) : undefined;
+      const hasWorkLog = Boolean(activity.workLog || sharedId);
+      const isOwner = activity.workLog?.userId === userId
+        || Boolean(sharedSummary && legacyIdentity?.legacyUserId === sharedSummary.userId);
+      const canOpenWorkLog = hasWorkLog && (isOwner || activityPermissions[index].can("worklog:read"));
+      return ({
       ...activity,
       startsAt: activity.startsAt.toISOString(),
       endsAt: activity.endsAt.toISOString(),
@@ -171,20 +185,22 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
         canComment: activityPermissions[index].can("activity:comment"),
         canReadAudit: activityPermissions[index].can("audit:read"),
         canUpdate: activityPermissions[index].can("activity:update"),
-        canCreateWorkLog: activityPermissions[index].can("worklog:create") && !activity.workLog,
-        canOpenWorkLog: Boolean(activity.workLog) && (activity.workLog?.userId === userId || activityPermissions[index].can("worklog:read")),
+        canCreateWorkLog: activityPermissions[index].can("worklog:create") && !hasWorkLog,
+        canOpenWorkLog,
+        canContinueWorkLog: isOwner && (activity.workLog?.status === "IN_PROGRESS" || activity.workLog?.status === "COMPLETION_PENDING" || sharedSummary?.status === "IN_PROGRESS" || sharedSummary?.status === "COMPLETION_PENDING"),
         canResynchronizeWorkLog: Boolean(activity.workLog)
           && Boolean(activity.workLogStatusOverrideAt)
           && activityPermissions[index].roles.includes("ADMIN")
           && activityPermissions[index].can("worklog:admin-update"),
       },
-      workLog: activity.workLog ? {
-        id: activity.workLog.id,
-        status: activity.workLog.status,
+      workLog: hasWorkLog ? {
+        id: activity.workLog?.id ?? sharedId!,
+        source: activity.workLog ? "CALENDAR" as const : "CONTROL_HORARIO" as const,
+        status: activity.workLog?.status ?? sharedSummary?.status ?? null,
         sync: {
-          gateActive: Boolean(activity.workLogStatusOverrideAt),
+          gateActive: Boolean(activity.workLog && activity.workLogStatusOverrideAt),
           isOutOfSync: (() => {
-            if (!activity.workLogStatusOverrideAt) return false;
+            if (!activity.workLog || !activity.workLogStatusOverrideAt) return false;
             const decision = getActivityStatusSyncDecision({
               activityStatusCode: activity.status.code,
               workLogStatus: activity.workLog.status,
@@ -194,6 +210,7 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
           })(),
         },
       } : null,
-    })),
+    });
+    }),
   };
 }

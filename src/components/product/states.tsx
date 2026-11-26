@@ -15,7 +15,7 @@ type StateProps = {
 
 export function EmptyState({ action, className, description, icon, title }: StateProps) {
   return (
-    <div className={cn("flex min-h-52 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 px-5 py-10 text-center", className)}>
+    <div className={cn("flex min-h-44 flex-col items-center justify-center rounded-lg border border-dashed border-border px-5 py-8 text-center", className)}>
       <span className="mb-3 grid size-10 place-items-center rounded-xl bg-muted text-muted-foreground [&_svg]:size-5">
         {icon ?? <InboxIcon aria-hidden="true" />}
       </span>

@@ -9,7 +9,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { WorkLogStatus } from "@/features/work-logs/work-log-types";
 import { formatWorkLogStatus } from "@/lib/presentation/formatters";
-import { CalendarDaysIcon, XIcon } from "lucide-react";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { CalendarDaysIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { useState } from "react";
 
 export type WorkLogFilterState = { dateFrom: string; dateTo: string; reference: string; status: "" | WorkLogStatus };
 
@@ -30,7 +32,33 @@ function DateFilter({ id, label, value, onChange }: { id: string; label: string;
 
 const workLogStatuses: WorkLogStatus[] = ["IN_PROGRESS", "COMPLETION_PENDING", "COMPLETED", "CANCELLED"];
 
-export function WorkLogFilters({ value, onChange }: { value: WorkLogFilterState; onChange: (value: WorkLogFilterState) => void }) {
+export function WorkLogFilters({ value, onChange, showClear = true }: { value: WorkLogFilterState; onChange: (value: WorkLogFilterState) => void; showClear?: boolean }) {
+  const isMobile = useIsMobile();
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const activeCount = Object.values(value).filter(Boolean).length;
-  return <FilterBar activeCount={activeCount} title="Filtros del historial"><div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4"><DateFilter id="history-date-from" label="Desde" onChange={(dateFrom) => onChange({ ...value, dateFrom })} value={value.dateFrom} /><DateFilter id="history-date-to" label="Hasta" onChange={(dateTo) => onChange({ ...value, dateTo })} value={value.dateTo} /><div className="min-w-0 space-y-1.5"><Label htmlFor="history-reference">Modelo o serie</Label><Input id="history-reference" onChange={(event) => onChange({ ...value, reference: event.target.value })} placeholder="Buscar referencia" value={value.reference} /></div><div className="min-w-0 space-y-1.5"><Label htmlFor="history-status">Estado</Label><Select onValueChange={(status) => onChange({ ...value, status: (status ?? "") as WorkLogFilterState["status"] })} value={value.status}><SelectTrigger aria-label="Estado" className="w-full" id="history-status"><SelectValue placeholder="Todos los estados" /></SelectTrigger><SelectContent><SelectItem value="">Todos los estados</SelectItem>{workLogStatuses.map((status) => <SelectItem key={status} value={status}>{formatWorkLogStatus(status)}</SelectItem>)}</SelectContent></Select></div>{activeCount ? <Button className="w-full sm:col-span-2 sm:w-fit lg:col-span-4" onClick={() => onChange(emptyFilters)} variant="ghost"><XIcon aria-hidden="true" /> Limpiar filtros</Button> : null}</div></FilterBar>;
+  const secondaryFilters = <>
+    <div className="min-w-0 space-y-1.5 sm:w-44">
+      <Label htmlFor="history-status">Estado</Label>
+      <Select onValueChange={(status) => onChange({ ...value, status: (status ?? "") as WorkLogFilterState["status"] })} value={value.status}>
+        <SelectTrigger aria-label="Estado" className="w-full" id="history-status"><SelectValue placeholder="Todos los estados" /></SelectTrigger>
+        <SelectContent><SelectItem value="">Todos los estados</SelectItem>{workLogStatuses.map((status) => <SelectItem key={status} value={status}>{formatWorkLogStatus(status)}</SelectItem>)}</SelectContent>
+      </Select>
+    </div>
+    <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+      <DateFilter id="history-date-from" label="Desde" onChange={(dateFrom) => onChange({ ...value, dateFrom })} value={value.dateFrom} />
+      <DateFilter id="history-date-to" label="Hasta" onChange={(dateTo) => onChange({ ...value, dateTo })} value={value.dateTo} />
+    </div>
+  </>;
+
+  return <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+    <div className="min-w-0 flex-1 space-y-1.5 sm:max-w-xs">
+      <Label htmlFor="history-reference">Modelo o serie</Label>
+      <Input id="history-reference" onChange={(event) => onChange({ ...value, reference: event.target.value })} placeholder="Buscar por modelo o serie" value={value.reference} />
+    </div>
+    {isMobile ? <FilterBar activeCount={activeCount} className="sm:w-auto" title="Filtrar historial">{secondaryFilters}</FilterBar> : <>
+      <Button aria-expanded={filtersOpen} aria-label={filtersOpen ? "Ocultar filtros" : "Mostrar filtros"} onClick={() => setFiltersOpen((open) => !open)} type="button" variant="outline"><SlidersHorizontalIcon aria-hidden="true" /> Filtros{activeCount ? ` (${activeCount})` : ""}</Button>
+      {filtersOpen ? secondaryFilters : null}
+    </>}
+    {activeCount && showClear ? <Button className="min-h-11 self-start sm:self-auto" onClick={() => onChange(emptyFilters)} type="button" variant="ghost"><XIcon aria-hidden="true" /> Limpiar filtros</Button> : null}
+  </div>;
 }

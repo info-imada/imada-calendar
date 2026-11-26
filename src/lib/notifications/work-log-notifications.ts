@@ -125,10 +125,7 @@ export async function queueWorkLogNotification(
       };
   const directRecipients = shared ? [shared.technician] : [workLog!.user];
 
-  const administrators = await resolveWorkLogAdministrators(transaction, {
-    countryId: resource.countryId,
-    teamId: resource.teamId,
-  });
+  const administrators = resource ? await resolveWorkLogAdministrators(transaction, resource) : [];
   const recipients = composeEmailRecipients({
     directRecipients,
     supervisors: administrators,
@@ -139,7 +136,9 @@ export async function queueWorkLogNotification(
     actorId: input.actorId ?? null,
   };
   const dedupeKey = notificationDedupeKey(input.eventId, input.kind as NotificationKind);
-  const row = await transaction.emailNotification.upsert({
+  const delegatedCompletion = shared && input.kind === "WORK_LOG_COMPLETED"
+    && process.env.CONTROL_HORARIO_COMPLETION_EMAIL_OWNER === "php";
+  const row = delegatedCompletion ? null : await transaction.emailNotification.upsert({
     where: { dedupeKey },
     update: {},
     create: {
@@ -173,5 +172,5 @@ export async function queueWorkLogNotification(
         : "Un administrador actualizó tu registro de tarea.",
     });
   }
-  return [row.id];
+  return row ? [row.id] : [];
 }

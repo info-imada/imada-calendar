@@ -7,6 +7,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { synchronizeActivityFromWorkLog } from "@/lib/activities/work-log-activity-sync";
 import { getActivityStatusRestoreDecision } from "@/lib/activities/work-log-status-sync";
 import {
+  assertControlHorarioSharedMutationCompatible,
   assertControlHorarioTransactionCompatible,
   getControlHorarioConfig,
 } from "@/lib/control-horario/connection";
@@ -23,9 +24,12 @@ import {
   createPrismaControlHorarioExecutor,
   findControlHorarioWorkLogAttachment,
   finishControlHorarioWorkLog,
+  findActiveControlHorarioWorkLogId,
   readControlHorarioWorkLogForOwner,
+  resetControlHorarioWorkLogStart,
   updateControlHorarioWorkLog,
 } from "@/lib/control-horario/work-log-writer";
+import { CONTROL_HORARIO_SOURCE } from "@/lib/control-horario/types";
 import { getEffectivePermissions, requirePermission } from "@/lib/permissions";
 import { queueActivityNotification } from "@/lib/notifications/activity-notifications";
 import { dispatchNotificationIds } from "@/lib/notifications/dispatcher";
@@ -142,7 +146,7 @@ function revalidateWorkLogRoutes() {
   revalidatePath("/");
   revalidatePath("/work-logs");
   revalidatePath("/activities");
-  revalidatePath("/dashboard");
+  revalidatePath("/calendar");
   revalidatePath("/calendar");
 }
 
@@ -160,7 +164,9 @@ function dateOnlyUtc(workDate: string) {
 }
 
 function isSharedControlHorarioWorkLogId(workLogId: string) {
-  return getControlHorarioConfig().writesEnabled && /^\d+$/.test(workLogId);
+  // Numeric shape selects only the bridge lookup below; source is established
+  // by that server-side link and owner check, never by the client ID alone.
+  return /^\d+$/.test(workLogId);
 }
 
 function asCalendarWorkLogStatus(status: "in_progress" | "completion_pending" | "completed") {
@@ -174,6 +180,7 @@ async function getSharedControlHorarioWorkLogForMutation(
   user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
   workLogId: string,
   permission: string,
+  source?: "CALENDAR" | "CONTROL_HORARIO",
 ) {
   const link = await transaction.controlHorarioWorkLogLink.findUnique({
     where: { workLogId: BigInt(workLogId) },
@@ -190,9 +197,9 @@ async function getSharedControlHorarioWorkLogForMutation(
       },
     },
   });
-  if (!link) throw new WorkLogDomainError("NOT_FOUND");
+  if (source === "CALENDAR" || (!link && source !== "CONTROL_HORARIO")) throw new WorkLogDomainError("NOT_FOUND");
 
-  await requirePermission(user.id, permission, resource(link.activity.countryId, link.activity.teamId));
+  await requirePermission(user.id, permission, link ? resource(link.activity.countryId, link.activity.teamId) : undefined);
   const identity = await resolveControlHorarioIdentity(user.id);
   const workLog = await readControlHorarioWorkLogForOwner(
     createPrismaControlHorarioExecutor(transaction),
@@ -208,6 +215,7 @@ function sharedNotificationInput(
     workLogId: string;
     existing: Awaited<ReturnType<typeof getSharedControlHorarioWorkLogForMutation>>;
     status: WorkLogStatus;
+    customerName?: string | null;
     completedAt?: Date | null;
     attachments: { id: string; originalName: string; mimeType: string }[];
   },
@@ -221,9 +229,9 @@ function sharedNotificationInput(
       name: input.user.name,
       email: existing.identity.legacyEmail || input.user.email,
     },
-    country: existing.link.activity.country?.name ?? "Sin país",
-    team: existing.link.activity.team?.name ?? null,
-    customer: existing.link.activity.customer?.name ?? null,
+    country: existing.link?.activity.country?.name ?? "Sin país",
+    team: existing.link?.activity.team?.name ?? null,
+    customer: input.customerName ?? existing.link?.activity.customer?.name ?? null,
     location: existing.workLog.location,
     reference: existing.workLog.machineReference,
     workDate: existing.workLog.workDate,
@@ -235,10 +243,10 @@ function sharedNotificationInput(
     status: input.status,
     description: existing.workLog.description,
     attachments: input.attachments,
-    resource: {
+    resource: existing.link ? {
       countryId: existing.link.activity.countryId,
       teamId: existing.link.activity.teamId,
-    },
+    } : undefined,
   };
 }
 
@@ -259,7 +267,7 @@ async function validateCustomerReferences(
   }
   const customer = await transaction.customer.findFirst({
     where: { id: input.customerId, isActive: true },
-    select: { id: true },
+    select: { id: true, name: true },
   });
   if (!customer) throw new WorkLogDomainError("NOT_FOUND");
   if (input.customerLocationId) {
@@ -273,6 +281,7 @@ async function validateCustomerReferences(
     });
     if (!location) throw new WorkLogDomainError("NOT_FOUND");
   }
+  return customer;
 }
 
 async function validateAttachments(
@@ -392,6 +401,10 @@ async function startSharedControlHorarioWorkLog(
   await assertControlHorarioWriteContract();
 
   return getPrisma().$transaction(async (transaction) => {
+    await transaction.$queryRaw`SELECT id FROM calendar_users WHERE id = ${user.id} FOR UPDATE`;
+    if (await transaction.workLog.findFirst({ where: { userId: user.id, activeKey: { not: null } }, select: { id: true } })) {
+      throw new WorkLogDomainError("CONFLICT");
+    }
     const activity = await transaction.activity.findUnique({
       where: { id: activityId },
       select: {
@@ -501,6 +514,7 @@ export async function startWorkLog(
       };
     }
     const result = await getPrisma().$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT id FROM calendar_users WHERE id = ${user.id} FOR UPDATE`;
       const activity = await transaction.activity.findUnique({
           where: { id: parsed.data.activityId },
           select: {
@@ -521,6 +535,14 @@ export async function startWorkLog(
         throw new WorkLogDomainError("CONFLICT");
       }
       await requirePermission(user.id, "worklog:create", resource(activity.countryId, activity.teamId));
+      if (user.legacyIdentity?.source === CONTROL_HORARIO_SOURCE) {
+        const identity = await resolveControlHorarioIdentity(user.id);
+        const activeSharedWorkLogId = await findActiveControlHorarioWorkLogId(
+          createPrismaControlHorarioExecutor(transaction),
+          identity.legacyUserId,
+        );
+        if (activeSharedWorkLogId !== null) throw new WorkLogDomainError("CONFLICT");
+      }
       const activityId = activity.id;
       const countryId = activity.countryId;
       const teamId = activity.teamId;
@@ -606,9 +628,12 @@ export async function saveWorkLogDraft(
   const parsed = draftWorkLogInputSchema.safeParse(input);
   if (!parsed.success)
     return validationFailure(parsed.error.flatten().fieldErrors);
+  if (parsed.data.source === "CONTROL_HORARIO" && !isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
+    return { success: false, errorCode: "NOT_FOUND" };
+  }
   try {
     if (isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
-      assertControlHorarioTransactionCompatible();
+      assertControlHorarioSharedMutationCompatible();
       await assertControlHorarioWriteContract();
       const result = await getPrisma().$transaction(async (transaction) => {
         const existing = await getSharedControlHorarioWorkLogForMutation(
@@ -616,6 +641,7 @@ export async function saveWorkLogDraft(
           user,
           parsed.data.workLogId,
           "worklog:update",
+          parsed.data.source,
         );
         if (existing.workLog.status === "completed") throw new WorkLogDomainError("CONFLICT");
         await validateSharedControlHorarioAttachments(transaction, {
@@ -634,7 +660,8 @@ export async function saveWorkLogDraft(
           workLogId: existing.workLog.workLogId,
           legacyUserId: existing.identity.legacyUserId,
           legacyCustomerId: customer?.legacyCustomerId ?? existing.workLog.legacyCustomerId,
-          legacyLocationId: location?.legacyLocationId ?? existing.workLog.legacyLocationId,
+          legacyLocationId: location?.legacyLocationId ?? (customer && customer.legacyCustomerId !== existing.workLog.legacyCustomerId
+            ? null : existing.workLog.legacyLocationId),
           machineReference: parsed.data.machineReference === undefined
             ? existing.workLog.machineReference
             : parsed.data.machineReference || null,
@@ -654,12 +681,12 @@ export async function saveWorkLogDraft(
             entityType: "ControlHorarioWorkLog",
             entityId: parsed.data.workLogId,
             action: "UPDATE_SHARED_WORK_LOG_DRAFT",
-            metadata: { activityId: existing.link.activityId },
+            metadata: { activityId: existing.link?.activityId ?? null },
           },
         });
         return {
           status: asCalendarWorkLogStatus(existing.workLog.status),
-          activityId: existing.link.activityId,
+          activityId: existing.link?.activityId ?? null,
           notificationIds: [],
         };
       }, workLogTransactionOptions);
@@ -745,7 +772,40 @@ export async function resetWorkLogStart(
   if (!parsed.success)
     return validationFailure(parsed.error.flatten().fieldErrors);
   const now = new Date();
+  if (parsed.data.source === "CONTROL_HORARIO" && !isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
+    return { success: false, errorCode: "NOT_FOUND" };
+  }
   try {
+    if (isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
+      assertControlHorarioSharedMutationCompatible();
+      await assertControlHorarioWriteContract();
+      const activityId = await getPrisma().$transaction(async (transaction) => {
+        const existing = await getSharedControlHorarioWorkLogForMutation(
+          transaction, user, parsed.data.workLogId, "worklog:update", parsed.data.source,
+        );
+        const resetAt = new Date();
+        const changed = await resetControlHorarioWorkLogStart(createPrismaControlHorarioExecutor(transaction), {
+          workLogId: existing.workLog.workLogId,
+          legacyUserId: existing.identity.legacyUserId,
+          now: resetAt,
+          workDate: getWorkDate(resetAt, existing.workLog.timezone),
+        });
+        if (!changed) throw new WorkLogDomainError("CONFLICT");
+        const linkedActivityId = existing.link?.activityId ?? null;
+        await transaction.auditLog.create({
+          data: {
+            actorId: user.id,
+            entityType: "ControlHorarioWorkLog",
+            entityId: parsed.data.workLogId,
+            action: "RESET_SHARED_WORK_LOG_START",
+            metadata: { activityId: linkedActivityId },
+          },
+        });
+        return linkedActivityId;
+      }, workLogTransactionOptions);
+      revalidateWorkLogRoutes();
+      return { success: true, workLogId: parsed.data.workLogId, status: WorkLogStatus.IN_PROGRESS, activityId };
+    }
     const result = await getPrisma().$transaction(
       async (transaction) => {
         const existing = await getWorkLogForMutation(
@@ -805,9 +865,12 @@ export async function finishWorkLog(
   if (!parsed.success)
     return validationFailure(parsed.error.flatten().fieldErrors);
   const now = new Date();
+  if (parsed.data.source === "CONTROL_HORARIO" && !isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
+    return { success: false, errorCode: "NOT_FOUND" };
+  }
   try {
     if (isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
-      assertControlHorarioTransactionCompatible();
+      assertControlHorarioSharedMutationCompatible();
       await assertControlHorarioWriteContract();
       const result = await getPrisma().$transaction(async (transaction) => {
         const existing = await getSharedControlHorarioWorkLogForMutation(
@@ -815,18 +878,20 @@ export async function finishWorkLog(
           user,
           parsed.data.workLogId,
           "worklog:finish",
+          parsed.data.source,
         );
         if (existing.workLog.status !== "in_progress" || !existing.workLog.activeKey) {
           throw new WorkLogDomainError("CONFLICT");
         }
+        const endedAt = new Date();
         const durationMinutes = Math.max(
           0,
-          Math.floor((now.getTime() - existing.workLog.startedAt.getTime()) / 60_000),
+          Math.floor((endedAt.getTime() - existing.workLog.startedAt.getTime()) / 60_000),
         );
         await finishControlHorarioWorkLog(createPrismaControlHorarioExecutor(transaction), {
           workLogId: existing.workLog.workLogId,
           legacyUserId: existing.identity.legacyUserId,
-          endedAt: now,
+          endedAt,
           durationMinutes,
         });
         await transaction.auditLog.create({
@@ -835,10 +900,10 @@ export async function finishWorkLog(
             entityType: "ControlHorarioWorkLog",
             entityId: parsed.data.workLogId,
             action: "FINISH_SHARED_WORK_LOG",
-            metadata: { durationMinutes, activityId: existing.link.activityId },
+            metadata: { durationMinutes, activityId: existing.link?.activityId ?? null },
           },
         });
-        const synchronization = await synchronizeActivityFromWorkLog({
+        const synchronization = existing.link && await synchronizeActivityFromWorkLog({
           transaction,
           activityId: existing.link.activityId,
           workLogId: parsed.data.workLogId,
@@ -848,7 +913,7 @@ export async function finishWorkLog(
         });
         return {
           durationMinutes,
-          activityId: existing.link.activityId,
+          activityId: existing.link?.activityId ?? null,
           notificationIds: synchronization?.notificationIds ?? [],
         };
       }, workLogTransactionOptions);
@@ -936,9 +1001,12 @@ export async function completeWorkLog(
   const parsed = completeWorkLogInputSchema.safeParse(input);
   if (!parsed.success)
     return validationFailure(parsed.error.flatten().fieldErrors);
+  if (parsed.data.source === "CONTROL_HORARIO" && !isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
+    return { success: false, errorCode: "NOT_FOUND" };
+  }
   try {
     if (isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
-      assertControlHorarioTransactionCompatible();
+      assertControlHorarioSharedMutationCompatible();
       await assertControlHorarioWriteContract();
       const result = await getPrisma().$transaction(async (transaction) => {
         const existing = await getSharedControlHorarioWorkLogForMutation(
@@ -946,6 +1014,7 @@ export async function completeWorkLog(
           user,
           parsed.data.workLogId,
           "worklog:complete",
+          parsed.data.source,
         );
         if (existing.workLog.status !== "completion_pending" || !existing.workLog.endedAt) {
           throw new WorkLogDomainError("CONFLICT");
@@ -955,7 +1024,7 @@ export async function completeWorkLog(
           legacyUserId: existing.identity.legacyUserId,
           attachmentIds: parsed.data.attachmentIds,
         });
-        await validateCustomerReferences(transaction, parsed.data, { requireCustomer: true });
+        const customerDisplay = await validateCustomerReferences(transaction, parsed.data, { requireCustomer: true });
         const customer = await resolveControlHorarioCustomer(parsed.data.customerId);
         const location = parsed.data.customerLocationId
           ? await resolveControlHorarioLocation(parsed.data.customerLocationId)
@@ -977,10 +1046,10 @@ export async function completeWorkLog(
             entityType: "ControlHorarioWorkLog",
             entityId: parsed.data.workLogId,
             action: "COMPLETE_SHARED_WORK_LOG",
-            metadata: { activityId: existing.link.activityId },
+            metadata: { activityId: existing.link?.activityId ?? null },
           },
         });
-        const synchronization = await synchronizeActivityFromWorkLog({
+        const synchronization = existing.link && await synchronizeActivityFromWorkLog({
           transaction,
           activityId: existing.link.activityId,
           workLogId: parsed.data.workLogId,
@@ -1008,13 +1077,14 @@ export async function completeWorkLog(
               },
             },
             status: WorkLogStatus.COMPLETED,
+            customerName: customerDisplay?.name,
             attachments,
             completedAt,
           }),
         });
         return {
           durationMinutes: existing.workLog.durationMinutes ?? undefined,
-          activityId: existing.link.activityId,
+          activityId: existing.link?.activityId ?? null,
           notificationIds: [
             ...(synchronization?.notificationIds ?? []),
             ...workLogNotificationIds,

@@ -67,6 +67,12 @@ const workspace: WorkLogWorkspaceModel = {
 };
 
 describe("WorkLogForm", () => {
+  it("explains an empty activity queue and provides a direct path back to Calendar", () => {
+    render(<WorkLogForm workspace={{ ...workspace, activities: [], capabilities: { ...workspace.capabilities, canCreate: false } }} />);
+    expect(screen.getByRole("heading", { name: "No hay actividades listas para registrar" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Ir al calendario" })).toHaveAttribute("href", "/calendar");
+    expect(screen.queryByRole("combobox", { name: "Actividad para registrar" })).not.toBeInTheDocument();
+  });
   it("preselects the activity from a deep link and starts it without native selects", async () => {
     const user = userEvent.setup();
     mocks.startWorkLog.mockResolvedValue({ success: true, workLogId: "work-log-1", status: "IN_PROGRESS" });
@@ -88,12 +94,110 @@ describe("WorkLogForm", () => {
     expect(screen.getByText("Selecciona una actividad para iniciar la jornada.")).toBeVisible();
   });
 
+  it("shows only the activity choice before a journey starts", async () => {
+    const user = userEvent.setup();
+    render(<WorkLogForm workspace={workspace} />);
+
+    const start = screen.getByRole("button", { name: /iniciar jornada/i });
+    expect(screen.queryByRole("heading", { name: "Datos y evidencia" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "Actividad para registrar" }));
+    await user.click(screen.getByText(activity.title));
+    expect(screen.getByRole("combobox", { name: "Actividad para registrar" })).toHaveTextContent(activity.title);
+    expect(start).toBeVisible();
+  });
+
+  it("places the active journey and its next action before intervention fields", () => {
+    render(<WorkLogForm workspace={{
+      ...workspace,
+      activeWorkLog: {
+        id: "work-log-1", historyId: "calendar:work-log-1", source: "CALENDAR",
+        userId: workspace.currentUser.id,
+        technician: { id: workspace.currentUser.id, name: "Ana", email: "ana@example.com" },
+        activityId: activity.id, activity: { id: activity.id, title: activity.title },
+        country: activity.country, team: null, customer: activity.customer, customerLocation: null,
+        workDate: "2026-09-03", timezone: "America/Panama", startedAt: "2026-09-03T10:00:00.000Z",
+        endedAt: null, durationMinutes: null, status: "IN_PROGRESS", startResetUsedAt: null,
+        completedAt: null, cancelledAt: null, draftNotifiedAt: null,
+        machineReference: null, location: null, description: null, attachments: [],
+        createdAt: "2026-09-03T10:00:00.000Z", updatedAt: "2026-09-03T10:00:00.000Z",
+        capabilities: { canUpdate: true, canFinish: true, canComplete: false, canAdminUpdate: false, canCancel: true, canUnlink: true, canDelete: false },
+      },
+    }} />);
+
+    const nextAction = screen.getByText(/siguiente paso: marcar finalización/i);
+    const data = screen.getByRole("heading", { name: "Datos y evidencia" });
+    expect(nextAction.compareDocumentPosition(data) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByLabelText("Tiempo transcurrido")).toBeVisible();
+  });
+
   it("keeps intervention data in one compact evidence section after the journey starts", () => {
     render(<WorkLogForm initialActivityId={activity.id} workspace={workspace} />);
 
-    expect(screen.getByRole("heading", { name: "Datos y evidencia" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Datos y evidencia" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Cliente y ubicación" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Modelo o número de serie" })).not.toBeInTheDocument();
+  });
+
+  it("normalizes customer labels in the selected activity and editable customer control", () => {
+    const sharedCustomer = { ...activity.customer, name: "IMADA — Control Horario" };
+    render(<WorkLogForm initialActivityId={activity.id} workspace={{
+      ...workspace,
+      customers: [{ ...sharedCustomer, locations: [] }],
+      activities: [{ ...activity, customer: sharedCustomer }],
+      activeWorkLog: {
+        id: "work-log-1", historyId: "calendar:work-log-1", source: "CALENDAR",
+        userId: workspace.currentUser.id,
+        technician: { id: workspace.currentUser.id, name: "Ana", email: "ana@example.com" },
+        activityId: activity.id, activity: { id: activity.id, title: activity.title },
+        country: activity.country, team: null, customer: sharedCustomer, customerLocation: null,
+        workDate: "2026-09-03", timezone: "America/Panama", startedAt: "2026-09-03T10:00:00.000Z",
+        endedAt: null, durationMinutes: null, status: "IN_PROGRESS", startResetUsedAt: null,
+        completedAt: null, cancelledAt: null, draftNotifiedAt: null,
+        machineReference: null, location: null, description: null, attachments: [],
+        createdAt: "2026-09-03T10:00:00.000Z", updatedAt: "2026-09-03T10:00:00.000Z",
+        capabilities: { canUpdate: true, canFinish: true, canComplete: false, canAdminUpdate: false, canCancel: false, canUnlink: false, canDelete: false },
+      },
+    }} />);
+
+    expect(screen.getByRole("combobox", { name: /Cliente/ })).toHaveTextContent("IMADA");
+    expect(screen.getByRole("combobox", { name: /Cliente/ })).not.toHaveTextContent("Control Horario");
+  });
+
+  it("shows the normalized selected activity customer before the journey starts", () => {
+    const sharedCustomer = { ...activity.customer, name: "IMADA — Control Horario" };
+    render(<WorkLogForm initialActivityId={activity.id} workspace={{
+      ...workspace,
+      activities: [{ ...activity, customer: sharedCustomer }],
+    }} />);
+
+    expect(screen.getByText("IMADA")).toBeInTheDocument();
+    expect(screen.queryByText("IMADA — Control Horario")).not.toBeInTheDocument();
+  });
+
+  it("offers a direct return to the activity after completing the same record", async () => {
+    const user = userEvent.setup();
+    mocks.completeWorkLog.mockResolvedValue({ success: true, workLogId: "71", status: "COMPLETED" });
+    render(<WorkLogForm workspace={{
+      ...workspace,
+      activeWorkLog: {
+        id: "71", historyId: "control_horario:71", source: "CONTROL_HORARIO",
+        userId: workspace.currentUser.id,
+        technician: { id: workspace.currentUser.id, name: "Ana", email: "ana@example.com" },
+        activityId: activity.id, activity: { id: activity.id, title: activity.title },
+        country: activity.country, team: null, customer: activity.customer, customerLocation: null,
+        workDate: "2026-09-03", timezone: "America/Panama", startedAt: "2026-09-03T10:00:00.000Z",
+        endedAt: "2026-09-03T11:00:00.000Z", durationMinutes: 60, status: "COMPLETION_PENDING", startResetUsedAt: null,
+        completedAt: null, cancelledAt: null, draftNotifiedAt: null,
+        machineReference: "IMADA-12345", location: "Taller", description: "Mantenimiento", attachments: [],
+        createdAt: "2026-09-03T10:00:00.000Z", updatedAt: "2026-09-03T11:00:00.000Z",
+        capabilities: { canUpdate: false, canFinish: false, canComplete: true, canAdminUpdate: false, canCancel: false, canUnlink: false, canDelete: false },
+      },
+    }} />);
+
+    await user.click(screen.getByRole("button", { name: /completar registro/i }));
+    await waitFor(() => expect(mocks.completeWorkLog).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("link", { name: "Volver a la actividad" })).toHaveAttribute("href", `/calendar?activityId=${activity.id}`);
+    expect(screen.getByRole("link", { name: "Ver registro completado" })).toHaveAttribute("href", "/work-logs?record=control_horario%3A71");
   });
 
   it("requires a cancellation reason before preserving and cancelling an active work log", async () => {

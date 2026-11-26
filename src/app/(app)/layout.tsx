@@ -12,6 +12,7 @@ export default async function AuthenticatedAppLayout({ children }: { children: R
   if (!user) {
     const authenticationState = await getAuthenticationState();
     if (authenticationState?.accessDecision === "PENDING") redirect("/access-pending");
+    if (authenticationState?.accessDecision === "ACTIVE" && authenticationState.mustChangePassword) redirect("/change-password");
     redirect("/login");
   }
 
@@ -23,7 +24,7 @@ export default async function AuthenticatedAppLayout({ children }: { children: R
       canAccessPermissionAnywhere(user.id, "worklog:create"),
       canAccessPermissionAnywhere(user.id, "worklog:update"),
     ]).then((permissions) => permissions.some(Boolean)),
-    getNotificationInbox(getPrisma(), user.id).catch(() => ({ unreadCount: 0, items: [] })),
+    getNotificationInbox(getPrisma(), user.id).catch(() => ({ unreadCount: 0, items: [], unavailable: true })),
   ]);
 
   return (

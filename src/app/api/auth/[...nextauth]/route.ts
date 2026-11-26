@@ -4,6 +4,8 @@ import { createAuthOptions } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
-const handler = NextAuth(createAuthOptions());
+function handler(request: Request, context: { params: Promise<{ nextauth: string[] }> }) {
+  return NextAuth(createAuthOptions())(request, context);
+}
 
 export { handler as GET, handler as POST };

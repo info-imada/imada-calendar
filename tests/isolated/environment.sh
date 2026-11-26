@@ -1,0 +1,21 @@
+# Source from a shell dedicated to synthetic Calendar QA.
+export IMADA_ISOLATED_QA=1
+export DATABASE_URL='mysql://fixture:fixture@127.0.0.1:33317/imada_qa_disposable'
+export DIRECT_DATABASE_URL="$DATABASE_URL"
+export CONTROL_HORARIO_DATABASE_URL="$DATABASE_URL"
+export LEGACY_DATABASE_URL="$DATABASE_URL"
+export SHADOW_DATABASE_URL='mysql://fixture:fixture@127.0.0.1:1/unused'
+export CONTROL_HORARIO_TEST_DATABASE_URL=''
+export RUN_DATABASE_INTEGRATION_TESTS=0
+export RUN_CALENDAR_DEV_INTEGRATION=false
+export NEXTAUTH_SECRET='synthetic-qa-secret-never-for-production'
+export NEXTAUTH_URL='http://127.0.0.1:39261'
+export CONTROL_HORARIO_PASSWORD_WRITE_CONTRACT=''
+export CONTROL_HORARIO_WORK_LOG_WRITES_ENABLED=false
+export RESEND_API_KEY=''
+export R2_ENDPOINT='http://127.0.0.1:1'
+export R2_BUCKET='fixture'
+export R2_ACCESS_KEY_ID='fixture'
+export R2_SECRET_ACCESS_KEY='fixture'
+export E2E_EMAIL_RECIPIENT_OVERRIDE=''
+export CONTROL_HORARIO_COMPLETION_EMAIL_OWNER=calendar

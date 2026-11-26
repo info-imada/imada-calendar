@@ -11,6 +11,38 @@ export type CalendarFilters = {
   technicianId: string;
 };
 
+export type CalendarFilterState = CalendarFilters & {
+  search: string;
+};
+
+export function clearCalendarFilters(): CalendarFilterState {
+  return {
+    countryId: ALL_CALENDAR_FILTER,
+    technicianId: ALL_CALENDAR_FILTER,
+    search: "",
+  };
+}
+
+export function countCalendarFilters(filters: CalendarFilterState): number {
+  return [filters.countryId, filters.technicianId].filter(
+    (value) => value !== ALL_CALENDAR_FILTER,
+  ).length + Number(Boolean(filters.search.trim()));
+}
+
+export function matchesCalendarSearch(
+  activity: ActivityPresentation,
+  search: string,
+): boolean {
+  const query = search.trim().toLocaleLowerCase("es");
+  if (!query) return true;
+  return [
+    activity.title,
+    activity.customer?.name,
+    activity.assignedTo?.name,
+    activity.assignedTo?.email,
+  ].some((value) => value?.toLocaleLowerCase("es").includes(query));
+}
+
 export type CalendarEvent = {
   activity: ActivityPresentation;
   allDay: boolean;

@@ -7,10 +7,11 @@ import type { ActivityWorkspaceModel } from "@/features/activities/activity-type
 const mocks = vi.hoisted(() => ({
   changeActivityStatus: vi.fn(),
   refresh: vi.fn(),
+  mobile: false,
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mocks.mobile }));
 vi.mock("@/app/actions/activities", () => ({
   changeActivityStatus: mocks.changeActivityStatus,
   createActivity: vi.fn(),
@@ -78,6 +79,7 @@ describe("AgendaView", () => {
 
   beforeEach(() => {
     localStorage.clear();
+    mocks.mobile = false;
     mocks.changeActivityStatus.mockReset();
     mocks.refresh.mockReset();
   });
@@ -106,6 +108,14 @@ describe("AgendaView", () => {
     expect(screen.getByText("Ana Torres")).toBeVisible();
   });
 
+  it("opens mobile status view on a populated state instead of an empty first column", async () => {
+    mocks.mobile = true;
+    localStorage.setItem(AGENDA_VIEW_STORAGE_KEY, "kanban");
+    render(<AgendaView model={{ ...model, activities: [{ ...model.activities[0], status: catalog.statuses[2] }] }} />);
+    expect(screen.getByRole("combobox", { name: "Estado a mostrar" })).toHaveTextContent("Completada");
+    expect(screen.getByText("Mantenimiento Panamá")).toBeVisible();
+  });
+
   it("optimistically moves a card and rolls back when persistence fails", async () => {
     let resolveStatus!: (value: { success: false; errorCode: string }) => void;
     mocks.changeActivityStatus.mockReturnValue(new Promise((resolve) => { resolveStatus = resolve; }));
@@ -129,17 +139,22 @@ describe("AgendaView", () => {
     expect(screen.getAllByRole("button", { name: "Nueva actividad" })[0]).toBeEnabled();
   });
 
-  it("uses the shared surface-free toolbar and responsive filter grid", () => {
+  it("keeps secondary filters progressive on desktop while leaving search visible", async () => {
+    const user = userEvent.setup();
     render(<AgendaView model={model} />);
 
     const toolbar = screen.getByRole("toolbar", {
       name: "Herramientas de agenda",
     });
     expect(toolbar).not.toHaveClass("card-enterprise");
-    expect(screen.getByLabelText("Filtros")).toHaveClass("agenda-filter-grid");
     expect(screen.getByRole("textbox", { name: "Buscar agenda" }).parentElement).toHaveClass(
       "agenda-filter-search",
     );
+    expect(screen.queryByRole("combobox", { name: "Todos los técnicos" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /filtros/i }));
+    expect(screen.getByLabelText("Filtros")).toHaveClass("agenda-filter-grid");
+    expect(screen.getByRole("combobox", { name: "Todos los técnicos" })).toBeVisible();
   });
 
   it("replaces summary metrics with actionable quick filters", async () => {
@@ -164,5 +179,64 @@ describe("AgendaView", () => {
         screen.getByRole("button", { name: /Arrastrar Mantenimiento/ }),
       ).toHaveAttribute("aria-describedby", "agenda-kanban"),
     );
+  });
+
+  it("keeps search visible on mobile and lets the user choose a status in kanban", async () => {
+    mocks.mobile = true;
+    const user = userEvent.setup();
+    render(<AgendaView model={model} />);
+
+    expect(screen.getByRole("textbox", { name: "Buscar agenda" })).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Por estado" }));
+    expect(screen.getByRole("combobox", { name: "Estado a mostrar" })).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Actividades Planificada" })).getByText("Mantenimiento Panamá")).toBeVisible();
+    await user.click(screen.getByRole("combobox", { name: "Estado a mostrar" }));
+    await user.click(await screen.findByRole("option", { name: "En progreso" }));
+    expect(within(screen.getByRole("region", { name: "Actividades En progreso" })).queryByText("Mantenimiento Panamá")).not.toBeInTheDocument();
+  });
+
+  it("does not offer movement or creation without effective capabilities", async () => {
+    const user = userEvent.setup();
+    render(<AgendaView model={{ ...model, canCreate: false, activities: [{ ...model.activities[0], capabilities: { canUpdate: false, canComment: false } }] }} />);
+    expect(screen.queryByRole("button", { name: "Nueva actividad" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Por estado" }));
+    expect(screen.queryByRole("button", { name: /Arrastrar/ })).not.toBeInTheDocument();
+    await user.click(within(screen.getByTestId("status-column-PLANNED")).getByRole("button", { name: "Acciones de Mantenimiento Panamá" }));
+    expect(screen.queryByRole("menuitem", { name: /Mover a/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the normalized customer name while retaining the full activity title", () => {
+    const longTitle = "Mantenimiento preventivo de equipos y verificación completa de la instalación en Panamá";
+    render(<AgendaView model={{ ...model, activities: [{ ...model.activities[0], title: longTitle, customer: { id: "imada", name: "IMADA — Control Horario", isActive: true } }] }} />);
+    const activityButton = screen.getByRole("button", { name: (name) => name.startsWith(longTitle) });
+    expect(activityButton).toHaveTextContent("IMADA");
+    expect(activityButton).not.toHaveTextContent("IMADA — Control Horario");
+  });
+
+  it("does not show a linked shared record with an unavailable status as active", () => {
+    render(<AgendaView model={{
+      ...model,
+      activities: [{
+        ...model.activities[0],
+        workLog: {
+          id: "71",
+          source: "CONTROL_HORARIO",
+          status: null,
+          sync: { gateActive: false, isOutOfSync: false },
+        },
+      }],
+    }} />);
+
+    expect(screen.getByLabelText("Registro disponible")).toBeVisible();
+    expect(screen.queryByLabelText("Registro en curso")).not.toBeInTheDocument();
+  });
+
+  it("places optional leading content immediately after the page heading", () => {
+    render(<AgendaView leadingContent={<aside aria-label="En foco">Vista previa</aside>} model={model} />);
+    const heading = screen.getByRole("heading", { name: "Agenda del equipo" });
+    const preview = screen.getByRole("complementary", { name: "En foco" });
+    const filters = screen.getByLabelText("Filtros rápidos");
+    expect(heading.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(preview.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

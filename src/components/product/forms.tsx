@@ -37,32 +37,62 @@ export function FormSection({
   className,
   description,
   density = "default",
+  surface = "card",
   title,
 }: {
   children: ReactNode;
   className?: string;
   description?: string;
   density?: "default" | "compact";
+  surface?: "card" | "plain";
   title: string;
 }) {
   return (
-    <section className={cn("min-w-0 space-y-4 overflow-hidden rounded-xl border border-border bg-card p-4", density === "compact" && "form-section-compact space-y-3 p-3", className)}>
+    <section
+      className={cn(
+        "min-w-0 space-y-4 overflow-hidden",
+        surface === "card" && "rounded-xl border border-border bg-card p-4",
+        surface === "plain" && "py-2",
+        density === "compact" && "space-y-3",
+        density === "compact" && surface === "card" && "form-section-compact",
+        density === "compact" && surface === "card" && "p-3",
+        className,
+      )}
+    >
       <div>
         <h2 className="font-display text-sm font-semibold">{title}</h2>
-        {description ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p> : null}
+        {description ? (
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            {description}
+          </p>
+        ) : null}
       </div>
       {children}
     </section>
   );
 }
 
-export function FormActions({ children, className }: { children: ReactNode; className?: string }) {
+export function FormActions({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <div className={cn("sticky bottom-0 z-10 -mx-4 mt-auto flex min-w-0 flex-col-reverse gap-2 border-t border-border bg-background/96 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur [&>*]:min-h-11 [&>*]:w-full sm:flex-row sm:justify-end sm:[&>*]:w-auto", className)}>
+    <div
+      className={cn(
+        "sticky bottom-0 z-10 -mx-4 mt-auto flex min-w-0 flex-col-reverse gap-2 border-t border-border bg-background/96 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur [*:min-h-11 *:w-full sm:flex-row sm:justify-end sm:*:w-auto",
+        className,
+      )}
+      data-slot="sticky-form-actions"
+    >
       {children}
     </div>
   );
 }
+
+export const StickyFormActions = FormActions;
 
 type ResponsiveSheetProps = {
   ariaLabel?: string;
@@ -94,16 +124,28 @@ export function ResponsiveSheet({
   if (isMobile) {
     return (
       <Drawer onOpenChange={onOpenChange} open={open} showSwipeHandle>
-        <DrawerContent aria-label={ariaLabel ?? title} className={cn("max-h-[96dvh] min-w-0 overflow-hidden", mobileMode === "fullscreen" && "h-dvh! max-h-dvh! rounded-none! border-0!")}>
-          <DrawerHeader className="relative min-w-0 gap-1 border-b border-border pr-12 text-left [&>*]:min-w-0">
+        <DrawerContent
+          aria-label={ariaLabel ?? title}
+          className={cn(
+            "max-h-[96dvh] min-w-0 overflow-hidden",
+            mobileMode === "fullscreen" &&
+              "h-dvh! max-h-dvh! rounded-none! border-0!",
+          )}
+          data-scroll-surface="responsive"
+        >
+          <DrawerHeader className="relative min-w-0 gap-1 border-b border-border pr-12 text-left *:min-w-0">
             {eyebrow ? <p className="label-overline">{eyebrow}</p> : null}
-            <DrawerTitle className={cn(heading && "label-overline")}>{title}</DrawerTitle>
+            <DrawerTitle className={cn(heading && "label-overline")}>
+              {title}
+            </DrawerTitle>
             {heading ? (
               <h2 className="font-display text-lg font-semibold text-foreground">
                 {heading}
               </h2>
             ) : null}
-            {description ? <DrawerDescription>{description}</DrawerDescription> : null}
+            {description ? (
+              <DrawerDescription>{description}</DrawerDescription>
+            ) : null}
             {metadata}
             <DrawerClose
               aria-label="Cerrar"
@@ -121,16 +163,24 @@ export function ResponsiveSheet({
 
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
-      <SheetContent aria-label={ariaLabel ?? title} className="w-full! min-w-0 overflow-hidden sm:max-w-2xl!">
+      <SheetContent
+        aria-label={ariaLabel ?? title}
+        className="w-full! min-w-0 overflow-hidden sm:max-w-2xl!"
+        data-scroll-surface="responsive"
+      >
         <SheetHeader className="gap-1 border-b border-border pr-12">
           {eyebrow ? <p className="label-overline">{eyebrow}</p> : null}
-          <SheetTitle className={cn(heading && "label-overline")}>{title}</SheetTitle>
+          <SheetTitle className={cn(heading && "label-overline")}>
+            {title}
+          </SheetTitle>
           {heading ? (
             <h2 className="font-display text-lg font-semibold text-foreground">
               {heading}
             </h2>
           ) : null}
-          {description ? <SheetDescription>{description}</SheetDescription> : null}
+          {description ? (
+            <SheetDescription>{description}</SheetDescription>
+          ) : null}
           {metadata}
         </SheetHeader>
         {children}
@@ -138,6 +188,8 @@ export function ResponsiveSheet({
     </Sheet>
   );
 }
+
+export const ResponsiveDialogSheet = ResponsiveSheet;
 
 type ConfirmActionDialogProps = {
   cancelLabel?: string;
@@ -169,7 +221,12 @@ export function ConfirmActionDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm} variant={destructive ? "destructive" : "default"}>{confirmLabel}</AlertDialogAction>
+          <AlertDialogAction
+            onClick={onConfirm}
+            variant={destructive ? "destructive" : "default"}
+          >
+            {confirmLabel}
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

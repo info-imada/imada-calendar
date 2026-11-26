@@ -1,14 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { buildAuthenticationState, createAuthOptions } from "@/lib/auth";
 import { AccessStatus } from "@prisma/client";
 
 describe("local authentication", () => {
   it("offers credentials as the only sign-in provider", () => {
-    expect(createAuthOptions().providers?.map((provider) => provider.id)).toEqual([
-      "credentials",
-    ]);
+    vi.stubEnv("NEXTAUTH_SECRET", "synthetic-unit-test-secret");
+    try {
+      expect(createAuthOptions().providers?.map((provider) => provider.id)).toEqual(["credentials"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
+  it("fails closed without an explicit secret", () => {
+    vi.stubEnv("NEXTAUTH_SECRET", "");
+    try {
+      expect(() => createAuthOptions()).toThrow("NEXTAUTH_SECRET_REQUIRED");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
 });
 
 describe("fresh authentication state", () => {

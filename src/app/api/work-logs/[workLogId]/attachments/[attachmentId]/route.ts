@@ -26,21 +26,26 @@ export async function GET(_request: Request, context: RouteContext) {
       where: { workLogId: BigInt(workLogId) },
       select: { activity: { select: { countryId: true, teamId: true } } },
     });
-    if (!link) return NextResponse.json({ errorCode: "NOT_FOUND" }, { status: 404 });
-    const identity = await resolveControlHorarioIdentity(user.id);
+    const identity = user.legacyIdentity ? await resolveControlHorarioIdentity(user.id) : null;
     const rows = await selectControlHorario<{ userId: string | number | bigint }>(
       "SELECT user_id AS userId FROM work_logs WHERE id = ? LIMIT 1",
       [workLogId],
     );
     if (!rows[0]) return NextResponse.json({ errorCode: "NOT_FOUND" }, { status: 404 });
-    const permissions = await getEffectivePermissions(user.id, { countryId: link.activity.countryId, teamId: link.activity.teamId });
-    if (BigInt(rows[0].userId) !== identity.legacyUserId && !permissions.can("worklog:read")) {
+    const ownerId = BigInt(rows[0].userId);
+    const globalPermissions = await getEffectivePermissions(user.id);
+    const permissions = await getEffectivePermissions(user.id, link
+      ? { countryId: link.activity.countryId, teamId: link.activity.teamId }
+      : undefined);
+    const canReadOther = globalPermissions.roles.includes("ADMIN")
+      && globalPermissions.can("worklog:read") && permissions.can("worklog:read");
+    if (ownerId !== identity?.legacyUserId && !canReadOther) {
       return NextResponse.json({ errorCode: "FORBIDDEN" }, { status: 403 });
     }
     const attachment = await findControlHorarioWorkLogAttachment({ query: selectControlHorario }, {
       workLogId: BigInt(workLogId), attachmentId: BigInt(attachmentId),
     });
-    if (!attachment) return NextResponse.json({ errorCode: "NOT_FOUND" }, { status: 404 });
+    if (!attachment || attachment.legacyUserId !== ownerId) return NextResponse.json({ errorCode: "NOT_FOUND" }, { status: 404 });
     try {
       const metadata = await headR2Object(attachment.objectKey);
       const url = await getWorkLogAttachmentDownloadUrl(attachment.objectKey);
@@ -54,8 +59,12 @@ export async function GET(_request: Request, context: RouteContext) {
     select: { objectKey: true, mimeType: true, originalName: true, workLog: { select: { userId: true, countryId: true, teamId: true } } },
   });
   if (!attachment?.workLog) return NextResponse.json({ errorCode: "NOT_FOUND" }, { status: 404 });
+  const globalPermissions = await getEffectivePermissions(user.id);
   const permissions = await getEffectivePermissions(user.id, { countryId: attachment.workLog.countryId, teamId: attachment.workLog.teamId });
-  if (attachment.workLog.userId !== user.id && !permissions.can("worklog:read")) return NextResponse.json({ errorCode: "FORBIDDEN" }, { status: 403 });
+  if (attachment.workLog.userId !== user.id && !(globalPermissions.roles.includes("ADMIN")
+    && globalPermissions.can("worklog:read") && permissions.can("worklog:read"))) {
+    return NextResponse.json({ errorCode: "FORBIDDEN" }, { status: 403 });
+  }
   try {
     const metadata = await headR2Object(attachment.objectKey);
     const url = await getWorkLogAttachmentDownloadUrl(attachment.objectKey);

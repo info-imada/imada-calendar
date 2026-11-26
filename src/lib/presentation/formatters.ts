@@ -13,6 +13,13 @@ const workLogStatusLabels: Record<string, string> = {
   CANCELLED: "Cancelada",
 };
 
+export type WorkLogIndicatorTone = "danger" | "neutral" | "success" | "warning";
+
+export type WorkLogIndicatorPresentation = {
+  label: string;
+  tone: WorkLogIndicatorTone;
+};
+
 function normalizedCode(value: string | null | undefined) {
   return value?.trim().toUpperCase() ?? "";
 }
@@ -31,6 +38,25 @@ export function formatActivityStatus(value: string | null | undefined) {
 export function formatWorkLogStatus(value: string | null | undefined) {
   const code = normalizedCode(value);
   return workLogStatusLabels[code] ?? (value?.trim() || "Sin estado");
+}
+
+export function formatWorkLogIndicator(
+  value: string | null | undefined,
+  isOutOfSync = false,
+): WorkLogIndicatorPresentation {
+  if (isOutOfSync) return { label: "Registro desincronizado", tone: "danger" };
+
+  switch (normalizedCode(value)) {
+    case "COMPLETED":
+      return { label: "Registro completado", tone: "success" };
+    case "CANCELLED":
+      return { label: "Registro cancelado", tone: "danger" };
+    case "COMPLETION_PENDING":
+    case "IN_PROGRESS":
+      return { label: "Registro en curso", tone: "warning" };
+    default:
+      return { label: "Registro disponible", tone: "neutral" };
+  }
 }
 
 export function formatDate(value: Date | string, timezone = "America/Panama") {
@@ -78,4 +104,16 @@ export function formatDuration(minutes: number | null | undefined) {
 export function normalizeCustomerDisplayName(value: string | null | undefined) {
   if (!value) return value ?? null;
   return value.replace(/\s+—\s+Control Horario\s*$/iu, "").trim() || value;
+}
+
+/** Remove transition branding from user-facing copy without changing persisted data. */
+export function normalizePresentationText(value: string | null | undefined) {
+  if (!value) return value ?? null;
+  return value
+    .replace(/IMADA\s*—\s*Control Horario/giu, "IMADA")
+    .replace(/\bControl Horario\b/giu, "IMADA");
+}
+
+export function normalizeActivityTitle(value: string | null | undefined) {
+  return normalizePresentationText(value);
 }

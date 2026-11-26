@@ -101,13 +101,17 @@ async function main() {
     });
   }));
 
+  const existingSeedAdministrator = await prisma.user.findUnique({ where: { email: seedAdminUser.email } });
+  if (existingSeedAdministrator && existingSeedAdministrator.credentialAuthority !== "NATIVE") {
+    throw new Error("Seed administrator requires a verified native Calendar account");
+  }
   const administrator = await prisma.user.upsert({
     where: { email: seedAdminUser.email },
-    create: { email: seedAdminUser.email, name: seedAdminUser.name, accessStatus: AccessStatus.ACTIVE },
+    create: { credentialAuthority: "NATIVE", email: seedAdminUser.email, name: seedAdminUser.name, accessStatus: AccessStatus.ACTIVE },
     update: { name: seedAdminUser.name, accessStatus: AccessStatus.ACTIVE },
   });
   const seedAdminPassword = process.env[seedAdminUser.passwordEnvironmentVariable];
-  if (seedAdminPassword) {
+  if (seedAdminPassword && administrator.credentialAuthority === "NATIVE") {
     if (seedAdminPassword.length < 12) {
       throw new Error(`${seedAdminUser.passwordEnvironmentVariable} must contain at least 12 characters.`);
     }

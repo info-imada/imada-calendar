@@ -5,11 +5,27 @@ import {
   createControlHorarioWorkLogAttachment,
   createControlHorarioWorkLog,
   finishControlHorarioWorkLog,
+  findActiveControlHorarioWorkLogId,
   listControlHorarioWorkLogAttachments,
+  resetControlHorarioWorkLogStart,
   updateControlHorarioWorkLog,
 } from "@/lib/control-horario/work-log-writer";
 
 describe("Control Horario work log writer", () => {
+  it("checks for an existing active row using a parameterized server-side identity", async () => {
+    const query = vi.fn().mockResolvedValue([{ id: "901" }]);
+
+    await expect(findActiveControlHorarioWorkLogId({ execute: vi.fn(), query }, 42n))
+      .resolves.toBe(901n);
+
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("user_id = ? AND active_key IS NOT NULL"),
+      ["42"],
+    );
+    expect(query.mock.calls[0]?.[0]).not.toContain("42");
+    expect(query.mock.calls[0]?.[0]).not.toMatch(/FOR UPDATE/i);
+  });
+
   it("uses parameterized SQL and the legacy user id to create the active work log", async () => {
     const execute = vi.fn().mockResolvedValue(1);
     const query = vi.fn().mockResolvedValue([{ id: 901 }]);
@@ -32,7 +48,9 @@ describe("Control Horario work log writer", () => {
   });
 
   it("surfaces a duplicate active key as a domain conflict", async () => {
-    const duplicate = Object.assign(new Error("duplicate"), { code: "ER_DUP_ENTRY" });
+    const duplicate = Object.assign(new Error("duplicate"), { code: "P2010", meta: {
+      driverAdapterError: { cause: { originalCode: "1062", kind: "UniqueConstraintViolation", constraint: { index: "active_key" } } },
+    } });
     await expect(createControlHorarioWorkLog({
       execute: vi.fn().mockRejectedValue(duplicate),
       query: vi.fn(),
@@ -47,6 +65,16 @@ describe("Control Horario work log writer", () => {
       location: null,
       description: null,
     })).rejects.toMatchObject({ code: "ACTIVE_WORK_LOG_EXISTS" });
+  });
+
+  it("does not turn another unique constraint failure into an active work log conflict", async () => {
+    const duplicate = Object.assign(new Error("duplicate"), { code: "P2010", meta: {
+      driverAdapterError: { cause: { originalCode: "1062", kind: "UniqueConstraintViolation", constraint: { index: "upload_uuid" } } },
+    } });
+    await expect(createControlHorarioWorkLog({ execute: vi.fn().mockRejectedValue(duplicate), query: vi.fn() }, {
+      legacyUserId: 42n, legacyCustomerId: null, legacyLocationId: null, workDate: "2026-09-24",
+      timezone: "America/Panama", startedAt: new Date(), machineReference: null, location: null, description: null,
+    })).rejects.toMatchObject({ code: "CONTROL_HORARIO_WRITE_FAILED" });
   });
 
   it("updates draft fields on the existing shared row without creating another row", async () => {
@@ -68,6 +96,20 @@ describe("Control Horario work log writer", () => {
       expect.arrayContaining(["71", "72", "901", "42"]),
     );
     expect(execute.mock.calls[0][0]).not.toContain("901");
+  });
+
+  it("checks the reset window and one-use invariant in the owner-qualified update", async () => {
+    const now = new Date("2026-11-26T05:00:30.000Z");
+    const execute = vi.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    const reset = () => resetControlHorarioWorkLogStart({ execute, query: vi.fn() }, {
+      workLogId: 901n, legacyUserId: 42n, now, workDate: "2026-11-26",
+    });
+    await expect(reset()).resolves.toBe(true);
+    await expect(reset()).resolves.toBe(false);
+    expect(execute).toHaveBeenCalledWith(
+      expect.stringContaining("start_reset_used_at IS NULL AND started_at >= ? AND started_at <= ?"),
+      [now, "2026-11-26", now, "901", "42", "user:42", new Date("2026-11-26T04:58:30.000Z"), now],
+    );
   });
 
   it("finishes and completes the same shared row while preserving the server-calculated duration", async () => {

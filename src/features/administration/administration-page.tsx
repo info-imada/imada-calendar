@@ -32,6 +32,7 @@ import {
 } from "@/app/actions/authorization";
 import {
   ConfirmActionDialog,
+  FormActions,
   FormSection,
   ResponsiveSheet,
 } from "@/components/product/forms";
@@ -62,6 +63,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 import { administrationMessages } from "@/messages/common";
 
 export type AdministrationModel = {
@@ -128,9 +130,15 @@ function CountrySheet() {
       <Button className="w-full sm:w-auto" onClick={() => setOpen(true)}>
         <PlusIcon /> {administrationMessages.countries.add}
       </Button>
-      <ResponsiveSheet description="Añade un territorio disponible para equipos y actividades." onOpenChange={setOpen} open={open} title={administrationMessages.forms.createCountry}>
+      <ResponsiveSheet
+        description="Añade un territorio disponible para equipos y actividades."
+        mobileMode="fullscreen"
+        onOpenChange={setOpen}
+        open={open}
+        title={administrationMessages.forms.createCountry}
+      >
         <form
-          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6"
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6"
           onSubmit={(event) => {
             event.preventDefault();
             startTransition(async () => {
@@ -145,17 +153,46 @@ function CountrySheet() {
             });
           }}
         >
-          <FormSection description="Usa el código ISO corto y un nombre reconocible." title="Identificación">
+          <FormSection
+            description="Usa el código ISO corto y un nombre reconocible."
+            title="Identificación"
+          >
             <div className="space-y-2">
-              <Label htmlFor="country-code">{administrationMessages.forms.code}</Label>
-              <Input id="country-code" maxLength={3} name="code" onChange={(event) => setCode(event.target.value)} placeholder="Ej. PA" required value={code} />
+              <Label htmlFor="country-code">
+                {administrationMessages.forms.code}
+              </Label>
+              <Input
+                id="country-code"
+                maxLength={3}
+                name="code"
+                onChange={(event) => setCode(event.target.value)}
+                placeholder="Ej. PA"
+                required
+                value={code}
+              />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="country-name">{administrationMessages.forms.name}</Label>
-              <Input id="country-name" name="name" onChange={(event) => setName(event.target.value)} placeholder="Ej. Panamá" required value={name} />
+              <Label htmlFor="country-name">
+                {administrationMessages.forms.name}
+              </Label>
+              <Input
+                id="country-name"
+                name="name"
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Ej. Panamá"
+                required
+                value={name}
+              />
             </div>
           </FormSection>
-          <Button disabled={pending || !code.trim() || !name.trim()} type="submit">{pending ? "Guardando…" : administrationMessages.forms.save}</Button>
+          <FormActions>
+            <Button
+              disabled={pending || !code.trim() || !name.trim()}
+              type="submit"
+            >
+              {pending ? "Guardando…" : administrationMessages.forms.save}
+            </Button>
+          </FormActions>
         </form>
       </ResponsiveSheet>
     </>
@@ -171,7 +208,9 @@ function TeamSheet({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(team?.name ?? "");
-  const [countryId, setCountryId] = useState(team?.countryId ?? countries[0]?.id ?? "");
+  const [countryId, setCountryId] = useState(
+    team?.countryId ?? countries[0]?.id ?? "",
+  );
   const [pending, startTransition] = useTransition();
   if (!countries.length) return null;
 
@@ -181,7 +220,11 @@ function TeamSheet({
   return (
     <>
       <Button
-        aria-label={isEditing ? `Editar equipo ${team?.name}` : administrationMessages.countries.addTeam}
+        aria-label={
+          isEditing
+            ? `Editar equipo ${team?.name}`
+            : administrationMessages.countries.addTeam
+        }
         className={isEditing ? "w-auto" : "w-full sm:w-auto"}
         onClick={() => setOpen(true)}
         size={isEditing ? "sm" : "default"}
@@ -191,13 +234,15 @@ function TeamSheet({
         {isEditing ? "Editar" : administrationMessages.countries.addTeam}
       </Button>
       <ResponsiveSheet
-        description="Vincula el equipo a un territorio operativo existente."
+        mobileMode="fullscreen"
         onOpenChange={setOpen}
         open={open}
-        title={isEditing ? "Editar equipo" : administrationMessages.forms.createTeam}
+        title={
+          isEditing ? "Editar equipo" : administrationMessages.forms.createTeam
+        }
       >
         <form
-          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6"
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6"
           onSubmit={(event) => {
             event.preventDefault();
             startTransition(async () => {
@@ -205,30 +250,83 @@ function TeamSheet({
                 ? await updateTeam({ teamId: team.id, countryId, name })
                 : await createTeam({ countryId, name });
               if (result.success) {
-                toast.success(isEditing ? "Equipo actualizado" : "Equipo creado y registrado en auditoría");
+                toast.success(
+                  isEditing
+                    ? "Equipo actualizado"
+                    : "Equipo creado y registrado en auditoría",
+                );
                 router.refresh();
                 if (!isEditing) setName("");
                 setOpen(false);
               } else {
-                toast.error(result.errorCode === "CONFLICT" ? "Ya existe un equipo con ese nombre en el país" : "No fue posible guardar el equipo");
+                toast.error(
+                  result.errorCode === "CONFLICT"
+                    ? "Ya existe un equipo con ese nombre en el país"
+                    : "No fue posible guardar el equipo",
+                );
               }
             });
           }}
         >
-          <FormSection description="Selecciona el país y usa un nombre operativo específico." title="Ubicación y nombre">
+          <FormSection
+            description="Selecciona el país y usa un nombre operativo específico."
+            title="Ubicación y nombre"
+          >
             <div className="space-y-2">
-              <Label htmlFor={`team-country-${formKey}`}>{administrationMessages.forms.country}</Label>
-              <Select onValueChange={(value) => setCountryId(value ?? "")} value={countryId}>
-                <SelectTrigger aria-label={administrationMessages.forms.country} className="w-full" id={`team-country-${formKey}`}><SelectValue placeholder="Selecciona un país">{countries.find((country) => country.id === countryId)?.name}</SelectValue></SelectTrigger>
-                <SelectContent>{countries.map((country) => <SelectItem key={country.id} value={country.id}>{country.name}</SelectItem>)}</SelectContent>
+              <Label htmlFor={`team-country-${formKey}`}>
+                {administrationMessages.forms.country}
+              </Label>
+              <Select
+                onValueChange={(value) => setCountryId(value ?? "")}
+                value={countryId}
+              >
+                <SelectTrigger
+                  aria-label={administrationMessages.forms.country}
+                  className="w-full"
+                  id={`team-country-${formKey}`}
+                >
+                  <SelectValue placeholder="Selecciona un país">
+                    {
+                      countries.find((country) => country.id === countryId)
+                        ?.name
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {countries.map((country) => (
+                    <SelectItem key={country.id} value={country.id}>
+                      {country.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor={`team-name-${formKey}`}>{administrationMessages.forms.team}</Label>
-              <Input id={`team-name-${formKey}`} name="name" onChange={(event) => setName(event.target.value)} placeholder="Ej. Soporte Técnico Panamá" required value={name} />
+              <Label htmlFor={`team-name-${formKey}`}>
+                {administrationMessages.forms.team}
+              </Label>
+              <Input
+                id={`team-name-${formKey}`}
+                name="name"
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Ej. Soporte Técnico Panamá"
+                required
+                value={name}
+              />
             </div>
           </FormSection>
-          <Button disabled={pending || !countryId || !name.trim()} type="submit">{pending ? "Guardando…" : isEditing ? "Guardar cambios" : administrationMessages.forms.save}</Button>
+          <FormActions>
+            <Button
+              disabled={pending || !countryId || !name.trim()}
+              type="submit"
+            >
+              {pending
+                ? "Guardando…"
+                : isEditing
+                  ? "Guardar cambios"
+                  : administrationMessages.forms.save}
+            </Button>
+          </FormActions>
         </form>
       </ResponsiveSheet>
     </>
@@ -338,7 +436,11 @@ function CountryDeleteButton({
   );
 }
 
-function CustomerSheet({ customer }: { customer?: NonNullable<AdministrationModel["customers"]>[number] }) {
+function CustomerSheet({
+  customer,
+}: {
+  customer?: NonNullable<AdministrationModel["customers"]>[number];
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(customer?.name ?? "");
@@ -355,29 +457,89 @@ function CustomerSheet({ customer }: { customer?: NonNullable<AdministrationMode
         toast.success(customer ? "Cliente actualizado" : "Cliente creado");
         setOpen(false);
         router.refresh();
-      } else toast.error(result.errorCode === "CONFLICT" ? "Ya existe un cliente con ese código" : "No fue posible guardar el cliente");
+      } else
+        toast.error(
+          result.errorCode === "CONFLICT"
+            ? "Ya existe un cliente con ese código"
+            : "No fue posible guardar el cliente",
+        );
     });
   }
 
   return (
     <>
-      <Button onClick={() => setOpen(true)} variant={customer ? "outline" : "default"}>
-        {customer ? "Editar" : <><PlusIcon /> Nuevo cliente</>}
+      <Button
+        className={
+          customer
+            ? "min-h-11 sm:min-h-0"
+            : "min-h-11 w-full sm:min-h-0 sm:w-auto"
+        }
+        onClick={() => setOpen(true)}
+        variant={customer ? "outline" : "default"}
+      >
+        {customer ? (
+          "Editar"
+        ) : (
+          <>
+            <PlusIcon /> Nuevo cliente
+          </>
+        )}
       </Button>
-      <ResponsiveSheet description="Los clientes activos aparecen al crear una actividad." onOpenChange={setOpen} open={open} title={customer ? "Editar cliente" : "Nuevo cliente"}>
-        <form className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6" onSubmit={save}>
-          <FormSection description="Usa el nombre que reconocerán técnicos y coordinadores." title="Datos del cliente">
-            <div className="space-y-2"><Label htmlFor={`customer-name-${customer?.id ?? "new"}`}>Nombre</Label><Input id={`customer-name-${customer?.id ?? "new"}`} onChange={(event) => setName(event.target.value)} placeholder="Ej. Cliente industrial" required value={name} /></div>
-            <div className="space-y-2"><Label htmlFor={`customer-code-${customer?.id ?? "new"}`}>Código (opcional)</Label><Input id={`customer-code-${customer?.id ?? "new"}`} onChange={(event) => setCode(event.target.value)} placeholder="Ej. CLI-001" value={code} /></div>
+      <ResponsiveSheet
+        description="Los clientes activos aparecen al crear una actividad."
+        mobileMode="fullscreen"
+        onOpenChange={setOpen}
+        open={open}
+        title={customer ? "Editar cliente" : "Nuevo cliente"}
+      >
+        <form
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6"
+          onSubmit={save}
+        >
+          <FormSection
+            description="Usa el nombre que reconocerán técnicos y coordinadores."
+            title="Datos del cliente"
+          >
+            <div className="space-y-2">
+              <Label htmlFor={`customer-name-${customer?.id ?? "new"}`}>
+                Nombre
+              </Label>
+              <Input
+                id={`customer-name-${customer?.id ?? "new"}`}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Ej. Cliente industrial"
+                required
+                value={name}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor={`customer-code-${customer?.id ?? "new"}`}>
+                Código (opcional)
+              </Label>
+              <Input
+                id={`customer-code-${customer?.id ?? "new"}`}
+                onChange={(event) => setCode(event.target.value)}
+                placeholder="Ej. CLI-001"
+                value={code}
+              />
+            </div>
           </FormSection>
-          <Button disabled={pending || !name.trim()} type="submit">{pending ? "Guardando…" : "Guardar cliente"}</Button>
+          <FormActions>
+            <Button disabled={pending || !name.trim()} type="submit">
+              {pending ? "Guardando…" : "Guardar cliente"}
+            </Button>
+          </FormActions>
         </form>
       </ResponsiveSheet>
     </>
   );
 }
 
-function CustomerDeleteButton({ customer }: { customer: NonNullable<AdministrationModel["customers"]>[number] }) {
+function CustomerDeleteButton({
+  customer,
+}: {
+  customer: NonNullable<AdministrationModel["customers"]>[number];
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -390,7 +552,13 @@ function CustomerDeleteButton({ customer }: { customer: NonNullable<Administrati
         toast.success("Cliente eliminado");
         router.refresh();
       } else {
-        toast.error(result.errorCode === "NOT_FOUND" ? "El cliente ya no existe" : result.errorCode === "CONFLICT" ? "No se puede eliminar un cliente con registros históricos; desactívalo." : "No fue posible eliminar el cliente");
+        toast.error(
+          result.errorCode === "NOT_FOUND"
+            ? "El cliente ya no existe"
+            : result.errorCode === "CONFLICT"
+              ? "No se puede eliminar un cliente con registros históricos; desactívalo."
+              : "No fue posible eliminar el cliente",
+        );
       }
     });
   }
@@ -398,7 +566,7 @@ function CustomerDeleteButton({ customer }: { customer: NonNullable<Administrati
   return (
     <>
       <Button
-        aria-label={`Eliminar cliente ${customer.name}`}
+        aria-label={`Eliminar cliente ${normalizeCustomerDisplayName(customer.name)}`}
         disabled={pending}
         onClick={() => setOpen(true)}
         size="sm"
@@ -409,7 +577,7 @@ function CustomerDeleteButton({ customer }: { customer: NonNullable<Administrati
       </Button>
       <ConfirmActionDialog
         confirmLabel="Eliminar cliente"
-        description={`Se eliminará “${customer.name}” y se quitará su referencia de las actividades existentes. Esta acción no se puede deshacer.`}
+        description={`Se eliminará “${normalizeCustomerDisplayName(customer.name)}” y se quitará su referencia de las actividades existentes. Esta acción no se puede deshacer.`}
         destructive
         onConfirm={confirmDelete}
         onOpenChange={setOpen}
@@ -420,7 +588,11 @@ function CustomerDeleteButton({ customer }: { customer: NonNullable<Administrati
   );
 }
 
-function CustomerLocationsEditor({ customer }: { customer: NonNullable<AdministrationModel["customers"]>[number] }) {
+function CustomerLocationsEditor({
+  customer,
+}: {
+  customer: NonNullable<AdministrationModel["customers"]>[number];
+}) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [pending, startTransition] = useTransition();
@@ -430,52 +602,220 @@ function CustomerLocationsEditor({ customer }: { customer: NonNullable<Administr
     event.preventDefault();
     if (!name.trim()) return;
     startTransition(async () => {
-      const result = await createCustomerLocation({ customerId: customer.id, name });
-      if (result.success) { setName(""); router.refresh(); toast.success("Ubicación añadida"); }
-      else toast.error(result.errorCode === "CONFLICT" ? "Ya existe esa ubicación para el cliente" : "No fue posible añadir la ubicación");
+      const result = await createCustomerLocation({
+        customerId: customer.id,
+        name,
+      });
+      if (result.success) {
+        setName("");
+        router.refresh();
+        toast.success("Ubicación añadida");
+      } else
+        toast.error(
+          result.errorCode === "CONFLICT"
+            ? "Ya existe esa ubicación para el cliente"
+            : "No fue posible añadir la ubicación",
+        );
     });
   }
 
   return (
-    <div className="mt-3 rounded-lg bg-muted/35 p-3">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ubicaciones</p>
-      <div className="mt-2 space-y-2">
-        {locations.map((location) => <CustomerLocationRow customerId={customer.id} key={location.id} location={location} />)}
-        {!locations.length ? <p className="text-xs text-muted-foreground">Sin ubicaciones registradas.</p> : null}
+    <details className="group mt-2 min-w-0 border-t border-border-subtle pt-2">
+      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-muted-foreground focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-ring">
+        Ubicaciones ({locations.length})
+      </summary>
+      <div className="space-y-2 pb-1">
+        {locations.map((location) => (
+          <CustomerLocationRow
+            customerId={customer.id}
+            key={location.id}
+            location={location}
+          />
+        ))}
+        {!locations.length ? (
+          <p className="text-xs text-muted-foreground">
+            Sin ubicaciones registradas.
+          </p>
+        ) : null}
       </div>
-      <form className="mt-3 flex min-w-0 flex-col gap-2 sm:flex-row" onSubmit={addLocation}>
-        <Input aria-label={`Nueva ubicación para ${customer.name}`} className="min-w-0 flex-1 bg-background" onChange={(event) => setName(event.target.value)} placeholder="Ej. Planta Madrid" value={name} />
-        <Button disabled={pending || !name.trim()} size="sm" type="submit">Añadir</Button>
+      <form
+        className="mt-3 flex min-w-0 flex-col gap-2 sm:flex-row"
+        onSubmit={addLocation}
+      >
+        <Input
+          aria-label={`Nueva ubicación para ${normalizeCustomerDisplayName(customer.name)}`}
+          className="min-w-0 flex-1 bg-background"
+          onChange={(event) => setName(event.target.value)}
+          placeholder="Ej. Planta Madrid"
+          value={name}
+        />
+        <Button disabled={pending || !name.trim()} size="sm" type="submit">
+          Añadir
+        </Button>
       </form>
-    </div>
+    </details>
   );
 }
 
-function CustomerLocationRow({ customerId, location }: { customerId: string; location: { id: string; name: string; isActive: boolean } }) {
+function CustomerLocationRow({
+  customerId,
+  location,
+}: {
+  customerId: string;
+  location: { id: string; name: string; isActive: boolean };
+}) {
   const router = useRouter();
   const [name, setName] = useState(location.name);
   const [pending, startTransition] = useTransition();
   const dirty = name.trim() !== location.name;
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border/70 bg-background p-2 sm:flex-row sm:items-center">
-      <Input aria-label={`Nombre de ubicación ${location.name}`} className="min-w-0 flex-1" disabled={pending} onChange={(event) => setName(event.target.value)} value={name} />
+      <Input
+        aria-label={`Nombre de ubicación ${location.name}`}
+        className="min-w-0 flex-1"
+        disabled={pending}
+        onChange={(event) => setName(event.target.value)}
+        value={name}
+      />
       <div className="flex shrink-0 flex-wrap items-center gap-1">
-        <Badge variant={location.isActive ? "secondary" : "outline"}>{location.isActive ? "Activa" : "Inactiva"}</Badge>
-        {dirty ? <Button disabled={pending || !name.trim()} onClick={() => startTransition(async () => { const result = await updateCustomerLocation({ locationId: location.id, customerId, name }); if (result.success) { router.refresh(); toast.success("Ubicación actualizada"); } else toast.error("No fue posible actualizar la ubicación"); })} size="sm" variant="ghost">Guardar</Button> : null}
-        <Button disabled={pending} onClick={() => startTransition(async () => { const result = await setCustomerLocationStatus({ locationId: location.id, isActive: !location.isActive }); if (result.success) { router.refresh(); toast.success(location.isActive ? "Ubicación desactivada" : "Ubicación activada"); } else toast.error("No fue posible actualizar la ubicación"); })} size="sm" variant="ghost">{location.isActive ? "Desactivar" : "Activar"}</Button>
+        <Badge variant={location.isActive ? "secondary" : "outline"}>
+          {location.isActive ? "Activa" : "Inactiva"}
+        </Badge>
+        {dirty ? (
+          <Button
+            disabled={pending || !name.trim()}
+            onClick={() =>
+              startTransition(async () => {
+                const result = await updateCustomerLocation({
+                  locationId: location.id,
+                  customerId,
+                  name,
+                });
+                if (result.success) {
+                  router.refresh();
+                  toast.success("Ubicación actualizada");
+                } else toast.error("No fue posible actualizar la ubicación");
+              })
+            }
+            size="sm"
+            variant="ghost"
+          >
+            Guardar
+          </Button>
+        ) : null}
+        <Button
+          disabled={pending}
+          onClick={() =>
+            startTransition(async () => {
+              const result = await setCustomerLocationStatus({
+                locationId: location.id,
+                isActive: !location.isActive,
+              });
+              if (result.success) {
+                router.refresh();
+                toast.success(
+                  location.isActive
+                    ? "Ubicación desactivada"
+                    : "Ubicación activada",
+                );
+              } else toast.error("No fue posible actualizar la ubicación");
+            })
+          }
+          size="sm"
+          variant="ghost"
+        >
+          {location.isActive ? "Desactivar" : "Activar"}
+        </Button>
       </div>
     </div>
   );
 }
 
-function CustomerCatalog({ customers = [] }: Pick<AdministrationModel, "customers">) {
+function CustomerCatalog({
+  customers = [],
+}: Pick<AdministrationModel, "customers">) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<string | null>(null);
   return (
     <Card className="card-enterprise">
-      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><CardTitle>Clientes</CardTitle><CardDescription>Catálogo usado para asociar actividades.</CardDescription></div><CustomerSheet /></CardHeader>
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <CardTitle>Clientes</CardTitle>
+          <CardDescription>
+            Catálogo usado para asociar actividades.
+          </CardDescription>
+        </div>
+        <CustomerSheet />
+      </CardHeader>
       <CardContent>
-        {customers.length ? <div className="space-y-2">{customers.map((customer) => <div className="rounded-xl border border-border p-3" key={customer.id}><div className="flex min-w-0 items-start justify-between gap-3"><div className="min-w-0"><p className="truncate font-medium">{customer.name}</p><p className="text-xs text-muted-foreground">{customer.code || "Sin código"} · {customer.isActive ? "Activo" : "Inactivo"}</p></div><div className="flex shrink-0 flex-wrap justify-end gap-2"><CustomerSheet customer={customer} /><Button disabled={pendingId === customer.id} onClick={() => { setPendingId(customer.id); void setCustomerStatus({ customerId: customer.id, isActive: !customer.isActive }).then((result) => { setPendingId(null); if (result.success) { toast.success(customer.isActive ? "Cliente desactivado" : "Cliente activado"); router.refresh(); } else toast.error("No fue posible actualizar el cliente"); }).catch(() => { setPendingId(null); toast.error("No fue posible actualizar el cliente"); }); }} size="sm" variant="ghost">{customer.isActive ? "Desactivar" : "Activar"}</Button><CustomerDeleteButton customer={customer} /></div></div><CustomerLocationsEditor customer={customer} /></div>)}</div> : <Alert><Building2Icon /><AlertTitle>No hay clientes</AlertTitle><AlertDescription>Crea el primer cliente para asociarlo a nuevas actividades.</AlertDescription></Alert>}
+        {customers.length ? (
+          <div className="divide-y divide-border-subtle">
+            {customers.map((customer) => (
+              <div
+                className="min-w-0 py-3 first:pt-0 last:pb-0"
+                key={customer.id}
+              >
+                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="wrap-break-word font-medium">
+                      {normalizeCustomerDisplayName(customer.name)}
+                    </p>
+                    <p className="wrap-break-word text-xs text-muted-foreground">
+                      {customer.code || "Sin código"} ·{" "}
+                      {customer.isActive ? "Activo" : "Inactivo"}
+                    </p>
+                  </div>
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <CustomerSheet customer={customer} />
+                    <Button
+                      className="min-h-11 sm:min-h-0"
+                      disabled={pendingId === customer.id}
+                      onClick={() => {
+                        setPendingId(customer.id);
+                        void setCustomerStatus({
+                          customerId: customer.id,
+                          isActive: !customer.isActive,
+                        })
+                          .then((result) => {
+                            setPendingId(null);
+                            if (result.success) {
+                              toast.success(
+                                customer.isActive
+                                  ? "Cliente desactivado"
+                                  : "Cliente activado",
+                              );
+                              router.refresh();
+                            } else
+                              toast.error(
+                                "No fue posible actualizar el cliente",
+                              );
+                          })
+                          .catch(() => {
+                            setPendingId(null);
+                            toast.error("No fue posible actualizar el cliente");
+                          });
+                      }}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      {customer.isActive ? "Desactivar" : "Activar"}
+                    </Button>
+                    <CustomerDeleteButton customer={customer} />
+                  </div>
+                </div>
+                <CustomerLocationsEditor customer={customer} />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <Alert>
+            <Building2Icon />
+            <AlertTitle>No hay clientes</AlertTitle>
+            <AlertDescription>
+              Crea el primer cliente para asociarlo a nuevas actividades.
+            </AlertDescription>
+          </Alert>
+        )}
       </CardContent>
     </Card>
   );
@@ -492,10 +832,21 @@ function CreateRoleSheet({ actorPriority }: { actorPriority: number }) {
 
   return (
     <>
-      <Button onClick={() => setOpen(true)}><PlusIcon /> Nuevo rol</Button>
-      <ResponsiveSheet description="Crea un rol adicional por debajo de tu nivel de privilegio." onOpenChange={setOpen} open={open} title="Nuevo rol">
+      <Button
+        className="min-h-11 w-full sm:min-h-0 sm:w-auto"
+        onClick={() => setOpen(true)}
+      >
+        <PlusIcon /> Nuevo rol
+      </Button>
+      <ResponsiveSheet
+        description="Crea un rol adicional por debajo de tu nivel de privilegio."
+        mobileMode="fullscreen"
+        onOpenChange={setOpen}
+        open={open}
+        title="Nuevo rol"
+      >
         <form
-          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6"
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6"
           onSubmit={(event) => {
             event.preventDefault();
             startTransition(async () => {
@@ -513,19 +864,86 @@ function CreateRoleSheet({ actorPriority }: { actorPriority: number }) {
                 setDescription("");
                 setPriority("");
                 setOpen(false);
-              } else toast.error(result.errorCode === "FORBIDDEN" ? "La prioridad excede tu nivel" : "No fue posible crear el rol");
+              } else
+                toast.error(
+                  result.errorCode === "FORBIDDEN"
+                    ? "La prioridad excede tu nivel"
+                    : "No fue posible crear el rol",
+                );
             });
           }}
         >
-          <FormSection description="La clave es estable; el nombre y descripción se muestran en la interfaz." title="Identidad del rol">
+          <FormSection
+            description="La clave es estable; el nombre y descripción se muestran en la interfaz."
+            title="Identidad del rol"
+          >
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2"><Label htmlFor="role-key">Clave</Label><Input id="role-key" name="key" onChange={(event) => setKey(event.target.value)} placeholder="Ej. SUPERVISOR_CAMPO" required value={key} /></div>
-              <div className="space-y-2"><Label htmlFor="role-name">Nombre</Label><Input id="role-name" name="name" onChange={(event) => setRoleName(event.target.value)} placeholder="Ej. Supervisor de campo" required value={roleName} /></div>
+              <div className="space-y-2">
+                <Label htmlFor="role-key">Clave</Label>
+                <Input
+                  id="role-key"
+                  name="key"
+                  onChange={(event) => setKey(event.target.value)}
+                  placeholder="Ej. SUPERVISOR_CAMPO"
+                  required
+                  value={key}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="role-name">Nombre</Label>
+                <Input
+                  id="role-name"
+                  name="name"
+                  onChange={(event) => setRoleName(event.target.value)}
+                  placeholder="Ej. Supervisor de campo"
+                  required
+                  value={roleName}
+                />
+              </div>
             </div>
-            <div className="space-y-2"><Label htmlFor="role-description">Descripción</Label><Textarea id="role-description" name="description" onChange={(event) => setDescription(event.target.value)} placeholder="Ej. Supervisa la ejecución regional sin administrar el catálogo." value={description} /></div>
-            <div className="space-y-2"><Label htmlFor="role-priority">Prioridad</Label><Input id="role-priority" max={Math.max(actorPriority - 1, 1)} min={1} name="priority" onChange={(event) => setPriority(event.target.value)} placeholder={`Ej. ${Math.max(actorPriority - 50, 1)}`} required type="number" value={priority} /><p className="text-xs text-muted-foreground">Debe ser menor que {actorPriority}.</p></div>
+            <div className="space-y-2">
+              <Label htmlFor="role-description">Descripción</Label>
+              <Textarea
+                id="role-description"
+                name="description"
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder="Ej. Supervisa la ejecución regional sin administrar el catálogo."
+                value={description}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="role-priority">Prioridad</Label>
+              <Input
+                id="role-priority"
+                max={Math.max(actorPriority - 1, 1)}
+                min={1}
+                name="priority"
+                onChange={(event) => setPriority(event.target.value)}
+                placeholder={`Ej. ${Math.max(actorPriority - 50, 1)}`}
+                required
+                type="number"
+                value={priority}
+              />
+              <p className="text-xs text-muted-foreground">
+                Debe ser menor que {actorPriority}.
+              </p>
+            </div>
           </FormSection>
-          <Button disabled={pending || !key.trim() || !roleName.trim() || !priority || Number(priority) < 1 || Number(priority) >= actorPriority} type="submit">{pending ? "Creando…" : "Crear rol"}</Button>
+          <FormActions>
+            <Button
+              disabled={
+                pending ||
+                !key.trim() ||
+                !roleName.trim() ||
+                !priority ||
+                Number(priority) < 1 ||
+                Number(priority) >= actorPriority
+              }
+              type="submit"
+            >
+              {pending ? "Creando…" : "Crear rol"}
+            </Button>
+          </FormActions>
         </form>
       </ResponsiveSheet>
     </>
@@ -534,23 +952,41 @@ function CreateRoleSheet({ actorPriority }: { actorPriority: number }) {
 
 function PermissionMatrix({ model }: { model: AdministrationModel }) {
   const router = useRouter();
-  const permissions = useMemo(() => model.permissions ?? [], [model.permissions]);
+  const permissions = useMemo(
+    () => model.permissions ?? [],
+    [model.permissions],
+  );
   const [mobileRoleId, setMobileRoleId] = useState(model.roles[0]?.id ?? "");
-  const [confirmation, setConfirmation] = useState<PermissionConfirmation | null>(null);
+  const [confirmation, setConfirmation] =
+    useState<PermissionConfirmation | null>(null);
   const [pending, startTransition] = useTransition();
   const grouped = useMemo(
-    () => permissions.reduce((groups, permission) => {
-      const group = groups.get(permission.category) ?? [];
-      group.push(permission);
-      groups.set(permission.category, group);
-      return groups;
-    }, new Map<string, typeof permissions>()),
+    () =>
+      permissions.reduce((groups, permission) => {
+        const group = groups.get(permission.category) ?? [];
+        group.push(permission);
+        groups.set(permission.category, group);
+        return groups;
+      }, new Map<string, typeof permissions>()),
     [permissions],
   );
-  const mobileRole = model.roles.find((role) => role.id === mobileRoleId) ?? model.roles[0];
+  const mobileRole =
+    model.roles.find((role) => role.id === mobileRoleId) ?? model.roles[0];
+  const canEditRole = (role: AdministrationModel["roles"][number]) =>
+    !role.isSystem && (role.priority ?? 0) < (model.actorPriority ?? 0);
 
-  function requestToggle(role: AdministrationModel["roles"][number], permission: NonNullable<AdministrationModel["permissions"]>[number], enabled: boolean) {
-    setConfirmation({ roleId: role.id, roleName: role.name ?? role.key, permissionId: permission.id, permissionLabel: permission.label, enabled });
+  function requestToggle(
+    role: AdministrationModel["roles"][number],
+    permission: NonNullable<AdministrationModel["permissions"]>[number],
+    enabled: boolean,
+  ) {
+    setConfirmation({
+      roleId: role.id,
+      roleName: role.name ?? role.key,
+      permissionId: permission.id,
+      permissionLabel: permission.label,
+      enabled,
+    });
   }
 
   function commitToggle() {
@@ -558,35 +994,118 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
     const input = confirmation;
     setConfirmation(null);
     startTransition(async () => {
-      const result: AuthorizationActionResult = await setRolePermission({ roleId: input.roleId, permissionId: input.permissionId, enabled: input.enabled });
+      const result: AuthorizationActionResult = await setRolePermission({
+        roleId: input.roleId,
+        permissionId: input.permissionId,
+        enabled: input.enabled,
+      });
       if (result.success) {
         toast.success("Matriz actualizada y auditada");
         router.refresh();
-      } else toast.error(result.errorCode === "FORBIDDEN" ? "No puedes conceder un permiso que no posees" : "No fue posible actualizar la matriz");
+      } else
+        toast.error(
+          result.errorCode === "FORBIDDEN"
+            ? "No puedes conceder un permiso que no posees"
+            : "No fue posible actualizar la matriz",
+        );
     });
   }
 
   if (!model.roles.length || !permissions.length) {
-    return <Alert><ShieldCheckIcon /><AlertTitle>Matriz no disponible</AlertTitle><AlertDescription>Ejecuta el seed para crear roles y permisos base.</AlertDescription></Alert>;
+    return (
+      <Alert>
+        <ShieldCheckIcon />
+        <AlertTitle>Matriz no disponible</AlertTitle>
+        <AlertDescription>
+          Ejecuta el seed para crear roles y permisos base.
+        </AlertDescription>
+      </Alert>
+    );
   }
 
   return (
     <>
       <div className="space-y-3">
-        <div className="space-y-2"><Label>Rol visible</Label><Select onValueChange={(value) => setMobileRoleId(value ?? "")} value={mobileRole?.id}><SelectTrigger className="w-full" aria-label="Rol de la matriz"><SelectValue>{mobileRole?.name ?? mobileRole?.key}</SelectValue></SelectTrigger><SelectContent>{model.roles.map((role) => <SelectItem key={role.id} value={role.id}>{role.name ?? role.key}</SelectItem>)}</SelectContent></Select></div>
-        {mobileRole ? [...grouped.entries()].map(([category, categoryPermissions]) => (
-          <FormSection density="compact" key={category} title={category}>
-            <div className="divide-y divide-border-subtle">
-              {categoryPermissions.map((permission) => {
-                const enabled = mobileRole.permissionIds?.includes(permission.id) ?? false;
-                return <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2" key={permission.id}><span className="text-sm font-medium">{permission.label}</span><Checkbox aria-label={`${permission.label} para ${mobileRole.name ?? mobileRole.key}`} checked={enabled} disabled={pending} onCheckedChange={(checked) => requestToggle(mobileRole, permission, Boolean(checked))} /></label>;
-              })}
-            </div>
-          </FormSection>
-        )) : null}
+        <div className="space-y-2">
+          <Label>Rol visible</Label>
+          <Select
+            onValueChange={(value) => setMobileRoleId(value ?? "")}
+            value={mobileRole?.id}
+          >
+            <SelectTrigger className="w-full" aria-label="Rol de la matriz">
+              <SelectValue>{mobileRole?.name ?? mobileRole?.key}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {model.roles.map((role) => (
+                <SelectItem key={role.id} value={role.id}>
+                  {role.name ?? role.key}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {mobileRole ? (
+          <p className="text-xs text-muted-foreground">
+            {canEditRole(mobileRole)
+              ? "Los cambios requieren confirmación."
+              : mobileRole.isSystem
+                ? "Rol de sistema · solo lectura"
+                : "Prioridad protegida · solo lectura"}
+          </p>
+        ) : null}
+        {mobileRole
+          ? [...grouped.entries()].map(([category, categoryPermissions]) => (
+              <FormSection density="compact" key={category} title={category}>
+                <div className="divide-y divide-border-subtle">
+                  {categoryPermissions.map((permission) => {
+                    const enabled =
+                      mobileRole.permissionIds?.includes(permission.id) ??
+                      false;
+                    return (
+                      <div
+                        className="flex min-h-11 items-center justify-between gap-3 py-1"
+                        key={permission.id}
+                      >
+                        <span className="min-w-0 wrap-break-word text-sm font-medium">
+                          {permission.label}
+                        </span>
+                        <Checkbox
+                          aria-label={`${permission.label} para ${mobileRole.name ?? mobileRole.key}`}
+                          checked={enabled}
+                          className="min-h-11 min-w-11"
+                          disabled={pending || !canEditRole(mobileRole)}
+                          onCheckedChange={(checked) =>
+                            requestToggle(
+                              mobileRole,
+                              permission,
+                              Boolean(checked),
+                            )
+                          }
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </FormSection>
+            ))
+          : null}
       </div>
 
-      <ConfirmActionDialog confirmLabel={confirmation?.enabled ? "Conceder permiso" : "Retirar permiso"} description={confirmation ? `${confirmation.enabled ? "Concederás" : "Retirarás"} “${confirmation.permissionLabel}” al rol ${confirmation.roleName}. El cambio afecta a todos sus usuarios.` : ""} destructive={confirmation ? !confirmation.enabled : false} onConfirm={commitToggle} onOpenChange={(open) => !open && setConfirmation(null)} open={Boolean(confirmation)} title="Confirmar cambio de permisos" />
+      <ConfirmActionDialog
+        confirmLabel={
+          confirmation?.enabled ? "Conceder permiso" : "Retirar permiso"
+        }
+        description={
+          confirmation
+            ? `${confirmation.enabled ? "Concederás" : "Retirarás"} “${confirmation.permissionLabel}” al rol ${confirmation.roleName}. El cambio afecta a todos sus usuarios.`
+            : ""
+        }
+        destructive={confirmation ? !confirmation.enabled : false}
+        onConfirm={commitToggle}
+        onOpenChange={(open) => !open && setConfirmation(null)}
+        open={Boolean(confirmation)}
+        title="Confirmar cambio de permisos"
+      />
     </>
   );
 }
@@ -596,7 +1115,11 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
 
   return (
     <PageContainer>
-      <PageHeader density="compact" description="Configura territorios y controla el acceso avanzado del equipo." eyebrow="Configuración" title={administrationMessages.title} />
+      <PageHeader
+        density="compact"
+        description="Configura territorios y controla el acceso avanzado del equipo."
+        title={administrationMessages.title}
+      />
 
       <Tabs className="mt-5" onValueChange={setSection} value={section}>
         <OperationalToolbar
@@ -604,9 +1127,22 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
             <div className="w-full min-w-0">
               <div className="space-y-2 sm:hidden">
                 <Label htmlFor="administration-section">Sección</Label>
-                <Select onValueChange={(value) => setSection(value ?? "catalog")} value={section}>
-                  <SelectTrigger aria-label="Sección de administración" className="min-h-11 w-full" id="administration-section">
-                    <SelectValue>{section === "catalog" ? "Territorios" : section === "customers" ? "Clientes" : "Roles y permisos"}</SelectValue>
+                <Select
+                  onValueChange={(value) => setSection(value ?? "catalog")}
+                  value={section}
+                >
+                  <SelectTrigger
+                    aria-label="Sección de administración"
+                    className="min-h-11 w-full"
+                    id="administration-section"
+                  >
+                    <SelectValue>
+                      {section === "catalog"
+                        ? "Territorios"
+                        : section === "customers"
+                          ? "Clientes"
+                          : "Roles y permisos"}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="catalog">Territorios</SelectItem>
@@ -615,10 +1151,15 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
                   </SelectContent>
                 </Select>
               </div>
-              <TabsList className="hidden w-full sm:flex sm:w-fit" aria-label="Vistas de administración">
+              <TabsList
+                className="hidden w-full sm:flex sm:w-fit"
+                aria-label="Vistas de administración"
+              >
                 <TabsTrigger value="catalog">Territorios</TabsTrigger>
                 <TabsTrigger value="customers">Clientes</TabsTrigger>
-                <TabsTrigger aria-label="Roles y permisos" value="permissions">Roles</TabsTrigger>
+                <TabsTrigger aria-label="Roles y permisos" value="permissions">
+                  Roles
+                </TabsTrigger>
               </TabsList>
             </div>
           }
@@ -626,19 +1167,102 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
         />
 
         <TabsContent className="mt-4 space-y-4" value="catalog">
-          <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end"><TeamSheet countries={model.countries} /><CountrySheet /></div>
+          <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+            <TeamSheet countries={model.countries} />
+            <CountrySheet />
+          </div>
           <Card className="card-enterprise">
-            <CardHeader><CardTitle>{administrationMessages.countries.title}</CardTitle><CardDescription>Territorios y equipos disponibles para la operación.</CardDescription></CardHeader>
+            <CardHeader>
+              <CardTitle>{administrationMessages.countries.title}</CardTitle>
+              <CardDescription>
+                Territorios y equipos disponibles para la operación.
+              </CardDescription>
+            </CardHeader>
             <CardContent>
-              {model.countries.length ? <div className="grid gap-3 md:grid-cols-2">{model.countries.map((country) => <div className="rounded-xl border border-border p-3 sm:p-4" key={country.id}><div className="flex items-center justify-between gap-3"><div className="flex min-w-0 items-center gap-3"><Building2Icon className="size-4 shrink-0 text-primary" /><div className="min-w-0"><p className="truncate font-medium">{country.name}</p><p className="mono-code text-xs text-muted-foreground">{country.code}</p></div></div><CountryDeleteButton country={country} /></div><div className="mt-3 space-y-2">{country.teams.length ? country.teams.map((team) => <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-border/70 px-2 py-1.5" key={team.id}><Badge className="min-w-0 max-w-full truncate" variant="outline">{team.name}</Badge><div className="flex shrink-0 items-center gap-1"><TeamSheet countries={model.countries} team={{ ...team, countryId: country.id }} /><TeamDeleteButton team={team} /></div></div>) : <span className="text-xs text-muted-foreground">Sin equipos</span>}</div></div>)}</div> : <Alert><Building2Icon /><AlertTitle>{administrationMessages.countries.empty}</AlertTitle><AlertDescription>Crea el primer país para habilitar equipos y actividades.</AlertDescription></Alert>}
+              {model.countries.length ? (
+                <div className="divide-y divide-border-subtle">
+                  {model.countries.map((country) => (
+                    <div
+                      className="min-w-0 py-3 first:pt-0 last:pb-0"
+                      key={country.id}
+                    >
+                      <div className="flex min-w-0 items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <Building2Icon
+                            aria-hidden="true"
+                            className="size-4 shrink-0 text-primary"
+                          />
+                          <div className="min-w-0">
+                            <p className="wrap-break-word font-medium">
+                              {country.name}
+                            </p>
+                            <p className="mono-code text-xs text-muted-foreground">
+                              {country.code}
+                            </p>
+                          </div>
+                        </div>
+                        <CountryDeleteButton country={country} />
+                      </div>
+                      <div className="mt-2 divide-y divide-border-subtle border-t border-border-subtle">
+                        {country.teams.length ? (
+                          country.teams.map((team) => (
+                            <div
+                              className="flex min-w-0 flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between"
+                              key={team.id}
+                            >
+                              <p className="min-w-0 wrap-break-word text-sm">
+                                {team.name}
+                              </p>
+                              <div className="flex min-w-0 items-center gap-1 self-end sm:self-auto">
+                                <TeamSheet
+                                  countries={model.countries}
+                                  team={{ ...team, countryId: country.id }}
+                                />
+                                <TeamDeleteButton team={team} />
+                              </div>
+                            </div>
+                          ))
+                        ) : (
+                          <p className="py-2 text-xs text-muted-foreground">
+                            Sin equipos
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <Alert>
+                  <Building2Icon />
+                  <AlertTitle>
+                    {administrationMessages.countries.empty}
+                  </AlertTitle>
+                  <AlertDescription>
+                    Crea el primer país para habilitar equipos y actividades.
+                  </AlertDescription>
+                </Alert>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
 
-        <TabsContent className="mt-4" value="customers"><CustomerCatalog customers={model.customers ?? []} /></TabsContent>
+        <TabsContent className="mt-4" value="customers">
+          <CustomerCatalog customers={model.customers ?? []} />
+        </TabsContent>
 
         <TabsContent className="mt-4 space-y-4" value="permissions">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><h2 className="font-display text-base font-semibold">Permisos por rol</h2><p className="mt-1 max-w-2xl text-sm text-muted-foreground">Selecciona un rol y revisa sus capacidades. Cada cambio requiere confirmación porque afecta a todos sus usuarios.</p></div><CreateRoleSheet actorPriority={model.actorPriority ?? 0} /></div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="font-display text-base font-semibold">
+                Permisos por rol
+              </h2>
+              <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+                Selecciona un rol y revisa sus capacidades. Cada cambio requiere
+                confirmación porque afecta a todos sus usuarios.
+              </p>
+            </div>
+            <CreateRoleSheet actorPriority={model.actorPriority ?? 0} />
+          </div>
           <PermissionMatrix model={model} />
         </TabsContent>
       </Tabs>

@@ -30,6 +30,8 @@ const CONTROL_HORARIO_REQUIRED_WORK_LOG_COLUMNS = [
   "status",
   "completed_at",
   "active_key",
+  "start_reset_used_at",
+  "draft_notified_at",
   "machine_reference",
   "location",
   "description",
@@ -74,8 +76,8 @@ export async function assertControlHorarioWriteContract(
 ): Promise<ControlHorarioSchemaAvailability> {
   const availability = await assertControlHorarioSchemaAvailable(queryable);
   const placeholders = CONTROL_HORARIO_REQUIRED_WORK_LOG_COLUMNS.map(() => "?").join(", ");
-  const columns = await selectControlHorario<{ columnName: string }>(
-    `SELECT column_name AS columnName
+  const columns = await selectControlHorario<{ columnName: string; isNullable: string }>(
+    `SELECT column_name AS columnName, is_nullable AS isNullable
      FROM information_schema.columns
      WHERE table_schema = DATABASE() AND table_name = 'work_logs' AND column_name IN (${placeholders})`,
     CONTROL_HORARIO_REQUIRED_WORK_LOG_COLUMNS,
@@ -84,19 +86,21 @@ export async function assertControlHorarioWriteContract(
   const availableColumns = new Set(columns.map((column) => column.columnName));
   const missingColumns = CONTROL_HORARIO_REQUIRED_WORK_LOG_COLUMNS
     .filter((column) => !availableColumns.has(column));
-  const indexes = await selectControlHorario<{ indexName: string; nonUnique: number }>(
-    `SELECT index_name AS indexName, non_unique AS nonUnique
+  const indexes = await selectControlHorario<{ indexName: string }>(
+    `SELECT index_name AS indexName
      FROM information_schema.statistics
-     WHERE table_schema = DATABASE() AND table_name = 'work_logs' AND column_name = 'active_key'`,
+     WHERE table_schema = DATABASE() AND table_name = 'work_logs' AND non_unique = 0
+     GROUP BY index_name
+     HAVING COUNT(*) = 1 AND MAX(column_name) = 'active_key' AND COUNT(sub_part) = 0`,
     [],
     queryable,
   );
-  const hasUniqueActiveKey = indexes.some((index) => index.nonUnique === 0);
-  if (missingColumns.length || !hasUniqueActiveKey) {
+  const activeKeyNullable = columns.some((column) => column.columnName === "active_key" && column.isNullable === "YES");
+  if (missingColumns.length || indexes.length === 0 || !activeKeyNullable) {
     throw new ControlHorarioDomainError(
       "CONTROL_HORARIO_SCHEMA_UNAVAILABLE",
       "El contrato de escritura de jornadas no está disponible en esta base de datos.",
-      { missingTables: missingColumns.length ? missingColumns : ["work_logs.active_key unique index"] },
+      { missingTables: missingColumns.length ? missingColumns : ["work_logs.active_key nullable and unique"] },
     );
   }
   return availability;

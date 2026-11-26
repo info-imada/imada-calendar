@@ -2,6 +2,8 @@
 
 Esta guía configura Calendar como una **Application** de Dokploy construida desde el `Dockerfile` del repositorio. Calendar utiliza la base MySQL/MariaDB legacy de Control Horario IMADA.
 
+Para publicar Registro de Tarea, sigue primero el [release readiness vigente](../superpowers/audits/registro-de-tarea-release-readiness.md). La migración es una operación separada y aprobada; el `Dockerfile` actual inicia Next.js sin ejecutar DDL.
+
 Referencias oficiales:
 
 - [Dokploy: Build Type](https://docs.dokploy.com/docs/core/applications/build-type)
@@ -15,7 +17,7 @@ Referencias oficiales:
 - Rama `master` actualizada.
 - Base MySQL/MariaDB de Control Horario IMADA accesible desde el entorno de ejecución.
 - Dominio con un registro DNS apuntando al servidor de Dokploy.
-- Usuarios creados desde Administración con credenciales locales.
+- Usuarios nativos o históricos clasificados y autorizados según el release readiness; las credenciales históricas se verifican contra `users.password`.
 
 No copies `.env` al repositorio. Todos los valores se configuran en la pestaña **Environment** de Dokploy.
 
@@ -28,7 +30,7 @@ En el proveedor de la base MySQL, usa las credenciales externas proporcionadas p
 
 La aplicación debe poder resolver el host MySQL desde Vercel/Dokploy y el proveedor debe permitir conexiones remotas desde el origen de ejecución. No publiques ni versiones la URL real.
 
-El contenedor ejecuta las migraciones automáticamente antes de iniciar Next.js. No ejecuta `prisma db push` ni el seed. Las migraciones incluyen el bootstrap mínimo de catálogos para bases nuevas.
+Ejecuta las migraciones Calendar una sola vez mediante un job administrativo aprobado antes de iniciar la nueva versión. El contenedor no ejecuta `prisma migrate deploy`, `prisma db push` ni el seed al arrancar.
 
 ## 3. Crear o configurar la Application
 
@@ -46,7 +48,7 @@ En la pantalla **General**:
 | Docker Context Path | `.` |
 | Docker Build Stage | Vacío; usa el stage final `runner` |
 
-No selecciones **Static**: la aplicación necesita Server Components, Server Actions, NextAuth y Prisma en runtime. No añadas un comando de inicio custom en Dokploy; el `CMD` del Dockerfile ya ejecuta migraciones y luego Next.js.
+No selecciones **Static**: la aplicación necesita Server Components, Server Actions, NextAuth y Prisma en runtime. No añadas un comando de inicio custom en Dokploy; el `CMD` del Dockerfile inicia Next.js después de la migración administrada por separado.
 
 ## 4. Variables de entorno
 
@@ -120,15 +122,14 @@ No devuelve URLs, credenciales ni mensajes internos. Si la versión de Dokploy p
 
 ## 8. Primer despliegue
 
-1. Guarda General, Environment y Domains.
-2. Pulsa **Deploy**.
-3. Revisa los logs del build: debe finalizar `pnpm build`.
-4. Revisa los logs de runtime: `prisma migrate deploy` debe completar antes de `next start`.
-5. Confirma que el contenedor aparece healthy.
-6. Abre `https://<DOMINIO_DE_PRODUCCION>/api/health` y confirma el estado `ok`.
-7. Prueba el login con una cuenta local y el cambio obligatorio de contraseña temporal.
+1. Completa los gates y la restauración de prueba del release readiness.
+2. Aplica la migración Calendar aprobada en un job único y verifica el estado del esquema.
+3. Guarda General, Environment y Domains; despliega la versión candidata aprobada.
+4. Revisa los logs del build: debe finalizar `pnpm build`. El runtime debe iniciar `next start` sin ejecutar migraciones.
+5. Confirma que el contenedor aparece healthy y que `/api/health` devuelve `ok`.
+6. Verifica login histórico y nativo, permisos y sesión revocada con las cuentas piloto autorizadas.
 
-El primer arranque puede tardar más por instalación/build y migraciones. No interrumpas el despliegue mientras Prisma tenga una migración en curso.
+No inicies la nueva versión si el job de migración o la clasificación previa de cuentas no termina correctamente.
 
 ## 9. Datos iniciales
 
@@ -155,7 +156,7 @@ Con Autodeploy activo, un push a `master` inicia un build nuevo. Dokploy conserv
 Las migraciones de Prisma son **forward-only** en este flujo. Volver a una imagen anterior no revierte automáticamente el esquema. Antes de desplegar una migración destructiva:
 
 - crea una migración compatible en fases;
-- realiza backup del servicio PostgreSQL de Dokploy;
+- realiza backup consistente de la base MariaDB compartida y ensaya su restauración aislada;
 - verifica que la versión anterior de la aplicación pueda convivir temporalmente con el esquema nuevo;
 - documenta el procedimiento de rollback de datos.
 
@@ -185,11 +186,11 @@ Command failed with exit code 243: pnpm install --production
 
 verifica que el `CMD` de la imagen no use `pnpm exec`. pnpm puede ejecutar una comprobación de dependencias antes del comando e intentar una instalación de producción. El usuario no-root `node` no debe modificar `/app` ni instalar o reparar dependencias durante el arranque.
 
-El contrato correcto del runtime es:
+El contrato actual del runtime es:
 
 ```dockerfile
 USER node
-CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && exec ./node_modules/.bin/next start --hostname 0.0.0.0 --port 3000"]
+CMD ["./node_modules/.bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]
 ```
 
 Estas comprobaciones locales no necesitan secretos ni modifican la imagen:
@@ -201,16 +202,16 @@ docker run --rm --entrypoint sh calendar:dokploy -c 'id; test -f /app/pnpm-works
 
 La segunda orden crea un contenedor temporal y `--rm` lo elimina al terminar; no elimina la imagen, el servicio ni los datos de la aplicación. El resultado debe mostrar el usuario `node` y las versiones ya instaladas de Prisma y Next.js, sin ejecutar `pnpm install`.
 
-No resuelvas este fallo cambiando a `USER root`, concediendo permisos amplios sobre `/app` ni instalando dependencias durante el arranque. Después de corregir el Dockerfile, construye sin caché, redespliega y confirma que `prisma migrate deploy` termina antes de que Next.js escuche en el puerto `3000`.
+No resuelvas este fallo cambiando a `USER root`, concediendo permisos amplios sobre `/app` ni instalando dependencias durante el arranque. Después de corregir el Dockerfile, construye sin caché y confirma que Next.js inicia sin ejecutar DDL.
 
 ### El contenedor termina antes de iniciar Next.js
 
-Busca el bloque `prisma migrate deploy` en logs. Verifica:
+Consulta los logs de la migración administrativa separada y del proceso Next.js. Verifica:
 
-- `DIRECT_DATABASE_URL` con la URL interna de Dokploy PostgreSQL;
-- acceso de red de la Application al servicio PostgreSQL;
+- `DIRECT_DATABASE_URL` con la URL autorizada de MariaDB para el job de migración;
+- acceso de red de la Application al servicio MariaDB compartido;
 - credenciales y nombre de base;
-- estado de las migraciones en `prisma/migrations/`.
+- estado de las migraciones en `prisma/migrations-mysql/`.
 
 No sustituyas el comando por `db push`.
 
@@ -223,7 +224,7 @@ No sustituyas el comando por `db push`.
 
 ### Healthcheck 503
 
-- Confirma `DATABASE_URL` con la URL interna del servicio PostgreSQL de Dokploy.
+- Confirma `DATABASE_URL` con la URL del servicio MariaDB compartido.
 - Revisa que el servicio de base de datos esté desplegado y healthy.
 - Consulta logs del contenedor; la respuesta HTTP no expone el error deliberadamente.
 
@@ -253,7 +254,7 @@ Si Resend falla, la operación de negocio permanece confirmada. Revisa filas `Em
 
 Esta configuración está orientada a una sola réplica. Antes de habilitar múltiples réplicas:
 
-- mueve `prisma migrate deploy` a un job único anterior al rollout;
+- conserva `prisma migrate deploy` en un job único anterior al rollout;
 - fija `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` durante build;
 - coordina la caché y revalidaciones de Next.js entre instancias;
-- revisa el límite de conexiones del servicio PostgreSQL.
+- revisa el límite de conexiones del servicio MariaDB.

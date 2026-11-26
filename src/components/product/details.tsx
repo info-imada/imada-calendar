@@ -20,8 +20,8 @@ export function DetailSection({
     <section
       aria-label={title}
       className={cn(
-        "space-y-3 rounded-xl border border-border p-4",
-        tone === "danger" && "border-destructive/35 bg-destructive/5",
+        "space-y-3 border-b border-border-subtle py-4 last:border-b-0",
+        tone === "danger" && "border-destructive/35 text-destructive",
         className,
       )}
       role="region"

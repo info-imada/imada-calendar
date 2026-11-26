@@ -1,18 +1,20 @@
 import "server-only";
 
+import { cache } from "react";
 import { AccessStatus } from "@prisma/client";
 import { getServerSession, type NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 
 import { getAccessDecision } from "@/lib/access-policy";
 import { assertLoginAllowed, recordLoginAttempt } from "@/lib/login-attempts";
+import { resolveLegacyAuthentication } from "@/lib/legacy-control-horario/credentials";
 import { verifyPassword } from "@/lib/password";
 import { getPrisma } from "@/lib/prisma";
 import { credentialsInputSchema } from "@/lib/validations/authentication";
 
-async function findAuthorizedUser(email: string) {
+async function findAuthorizedUser(where: { email: string } | { id: string }) {
   return getPrisma().user.findUnique({
-    where: { email },
+    where,
     include: { credential: true, legacyIdentity: true, roleAssignments: { select: { id: true } } },
   });
 }
@@ -55,11 +57,16 @@ export function buildAuthenticationState(
   };
 }
 
+const findSessionUser = cache((id: string) => findAuthorizedUser({ id }));
+
 export function createAuthOptions(): NextAuthOptions {
-  const secret = process.env.NEXTAUTH_SECRET;
+  const secret = process.env.NEXTAUTH_SECRET?.trim();
+  if (!secret || (process.env.NODE_ENV !== "development" && secret === "local-development-secret-not-for-production")) {
+    throw new Error("NEXTAUTH_SECRET_REQUIRED");
+  }
 
   return {
-    secret: secret ?? "local-development-secret-not-for-production",
+    secret,
     session: { strategy: "jwt" },
     pages: { signIn: "/login" },
     providers: [
@@ -70,49 +77,54 @@ export function createAuthOptions(): NextAuthOptions {
           password: { label: "Contraseña", type: "password" },
         },
         async authorize(credentials) {
-          const parsedCredentials = credentialsInputSchema.safeParse(credentials);
-          if (!parsedCredentials.success) return null;
+          const parsed = credentialsInputSchema.safeParse(credentials);
+          if (!parsed.success) return null;
+          const { email, password } = parsed.data;
+          if ((await assertLoginAllowed(email)).locked) return null;
 
-          const { email, password } = parsedCredentials.data;
-          const lockout = await assertLoginAllowed(email);
-          if (lockout.locked) return null;
+          const user = await findAuthorizedUser({ email });
+          const legacy = user?.credentialAuthority === "CONTROL_HORARIO" && user.legacyIdentity && canEstablishCredentialsSession(user)
+            ? await resolveLegacyAuthentication(user.legacyIdentity, secret, password)
+            : null;
+          const valid = user && canEstablishCredentialsSession(user) && (user.credentialAuthority === "CONTROL_HORARIO"
+            ? Boolean(legacy)
+            : user.credentialAuthority === "NATIVE" && !user.legacyIdentity &&
+              Boolean(user.credential && await verifyPassword(user.credential.passwordHash, password)));
 
-          const user = await findAuthorizedUser(email);
-          const validPassword = Boolean(user?.credential && await verifyPassword(user.credential.passwordHash, password));
-
-          if (
-            !validPassword ||
-            !canEstablishCredentialsSession(user) ||
-            !user?.credential
-          ) {
-            await recordLoginAttempt(email, false);
-            return null;
-          }
-
-          await recordLoginAttempt(email, true);
+          await recordLoginAttempt(email, Boolean(valid));
+          if (!user || !valid) return null;
           return {
             id: user.id,
             email: user.email,
             name: user.name,
             image: user.image,
-            mustChangePassword: user.credential.mustChangePassword,
+            mustChangePassword: legacy?.mustChangePassword ?? user.credential?.mustChangePassword ?? false,
+            credentialBinding: legacy?.binding ?? "native-v1",
           };
         },
       }),
     ],
     callbacks: {
       async jwt({ token, user }) {
-        if (user) token.sub = user.id;
+        if (user) {
+          token.sub = user.id;
+          token.credentialBinding = user.credentialBinding;
+        }
+        token.accessDecision = "DENIED";
+        token.mustChangePassword = false;
+        const account = token.sub && token.credentialBinding ? await findSessionUser(token.sub) : null;
+        if (!account || account.accessStatus === AccessStatus.SUSPENDED) return token;
 
-        const email = user?.email ?? token.email;
-        const databaseUser = email ? await findAuthorizedUser(email) : null;
-        token.mustChangePassword = databaseUser?.credential?.mustChangePassword ?? false;
-        token.accessDecision = databaseUser
-          ? getAccessDecision(
-              databaseUser.accessStatus,
-              databaseUser.roleAssignments.length > 0 || Boolean(databaseUser.legacyIdentity),
-            )
-          : "DENIED";
+        const legacy = account.credentialAuthority === "CONTROL_HORARIO" && account.legacyIdentity
+          ? await resolveLegacyAuthentication(account.legacyIdentity, secret)
+          : null;
+        const binding = account.credentialAuthority === "CONTROL_HORARIO" ? legacy?.binding
+          : account.credentialAuthority === "NATIVE" && !account.legacyIdentity && account.credential ? "native-v1" : null;
+        if (!binding || binding !== token.credentialBinding) return token;
+
+        token.email = account.email;
+        token.mustChangePassword = legacy?.mustChangePassword ?? account.credential?.mustChangePassword ?? false;
+        token.accessDecision = buildAuthenticationState(account, account.email ?? "").accessDecision;
         return token;
       },
       async session({ session, token }) {
@@ -120,6 +132,7 @@ export function createAuthOptions(): NextAuthOptions {
           session.user.id = token.sub ?? "";
           session.user.mustChangePassword = Boolean(token.mustChangePassword);
           session.user.accessDecision = token.accessDecision ?? "DENIED";
+        session.user.passwordManagedExternally = Boolean(token.credentialBinding && token.credentialBinding !== "native-v1");
         }
         return session;
       },
@@ -127,26 +140,23 @@ export function createAuthOptions(): NextAuthOptions {
   };
 }
 
-export async function getCurrentUser() {
-  const session = await getServerSession(createAuthOptions());
-  if (!session?.user?.email) return null;
+const getValidatedSession = cache(() => getServerSession(createAuthOptions()));
 
-  const user = await findAuthorizedUser(session.user.email);
+export async function getCurrentUser({ allowPasswordChange = false } = {}) {
+  const session = await getValidatedSession();
+  if (!session?.user?.id || session.user.accessDecision !== "ACTIVE") return null;
+  if (session.user.mustChangePassword && !allowPasswordChange) return null;
+  const user = await findSessionUser(session.user.id);
   return hasActiveAccess(user) ? user : null;
 }
 
 export async function getAuthenticationState() {
-  const session = await getServerSession(createAuthOptions());
-  if (!session?.user?.email) return null;
-
-  const databaseUser = await findAuthorizedUser(session.user.email);
-  if (!databaseUser) {
-    return {
-      accessDecision: "DENIED" as const,
-      email: session.user.email,
-      mustChangePassword: false,
-    };
-  }
-
-  return buildAuthenticationState(databaseUser, session.user.email);
+  const session = await getValidatedSession();
+  if (!session?.user?.id) return null;
+  return {
+    accessDecision: session.user.accessDecision,
+    email: session.user.email ?? "",
+    mustChangePassword: session.user.mustChangePassword,
+    passwordManagedExternally: session.user.passwordManagedExternally,
+  };
 }

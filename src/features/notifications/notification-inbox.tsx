@@ -1,16 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { BellIcon, CheckCheckIcon } from "lucide-react";
+import { BellIcon, CheckCheckIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { markAllNotificationsRead, markNotificationRead } from "@/app/actions/notifications";
+import {
+  markAllNotificationsRead,
+  markNotificationRead,
+} from "@/app/actions/notifications";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
   DrawerClose,
   DrawerContent,
-  DrawerDescription,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
@@ -28,6 +30,7 @@ import { formatDateTime } from "@/lib/presentation/formatters";
 import { cn } from "@/lib/utils";
 
 export type NotificationInboxData = {
+  unavailable?: boolean;
   unreadCount: number;
   items: Array<{
     id: string;
@@ -39,46 +42,133 @@ export type NotificationInboxData = {
   }>;
 };
 
-async function fetchInbox(mode: "all" | "count" = "all"): Promise<NotificationInboxData | Pick<NotificationInboxData, "unreadCount">> {
-  const response = await fetch(`/api/notifications?mode=${mode}&limit=10`, { cache: "no-store" });
+async function fetchInbox(
+  mode: "all" | "count" = "all",
+): Promise<NotificationInboxData | Pick<NotificationInboxData, "unreadCount">> {
+  const response = await fetch(`/api/notifications?mode=${mode}&limit=10`, {
+    cache: "no-store",
+  });
   if (!response.ok) throw new Error("NOTIFICATION_INBOX_UNAVAILABLE");
-  return response.json() as Promise<NotificationInboxData | Pick<NotificationInboxData, "unreadCount">>;
+  return response.json() as Promise<
+    NotificationInboxData | Pick<NotificationInboxData, "unreadCount">
+  >;
+}
+
+function relativeTime(value: string, now: number, timezone: string) {
+  const minutes = Math.round((new Date(value).getTime() - now) / 60_000);
+  const formatter = new Intl.RelativeTimeFormat("es", {
+    numeric: "auto",
+    style: "short",
+  });
+  if (Math.abs(minutes) < 60) return formatter.format(minutes, "minute");
+  const hours = Math.round(minutes / 60);
+  if (Math.abs(hours) < 24) return formatter.format(hours, "hour");
+  const days = Math.round(hours / 24);
+  return Math.abs(days) < 7
+    ? formatter.format(days, "day")
+    : formatDateTime(value, timezone);
+}
+
+function safeInboxHref(href: string | null) {
+  return href?.startsWith("/") &&
+    !href.startsWith("//") &&
+    !href.startsWith("/\\")
+    ? href
+    : null;
 }
 
 function NotificationItems({
   data,
+  now,
   onOpen,
   timezone,
 }: {
   data: NotificationInboxData;
+  now: number | null;
   onOpen: (id: string) => void;
   timezone: string;
 }) {
   if (!data.items.length) {
-    return <p className="px-4 py-10 text-center text-sm text-muted-foreground">No tienes notificaciones recientes.</p>;
+    return (
+      <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+        No tienes notificaciones recientes.
+      </p>
+    );
   }
   return (
     <div className="divide-y divide-border">
-      {data.items.map((notification) => {
-        const content = (
-          <>
-            <div className="flex min-w-0 items-start gap-2">
-              {!notification.readAt ? <span aria-label="No leída" className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" /> : <span className="mt-1.5 size-2 shrink-0" />}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{notification.title}</p>
-                <p className="line-clamp-2 text-xs text-muted-foreground">{notification.body}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{formatDateTime(notification.createdAt, timezone)}</p>
+      {[...data.items]
+        .sort((a, b) => Number(!b.readAt) - Number(!a.readAt))
+        .map((notification) => {
+          const href = safeInboxHref(notification.href);
+          const absoluteTime = formatDateTime(notification.createdAt, timezone);
+          const content = (
+            <>
+              <div className="flex min-w-0 items-start gap-2.5">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "mt-1.5 size-2 shrink-0 rounded-full",
+                    !notification.readAt && "bg-primary",
+                  )}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
+                    <p
+                      className={cn(
+                        "min-w-0 wrap-anywhere text-sm leading-5",
+                        !notification.readAt ? "font-semibold" : "font-medium",
+                      )}
+                    >
+                      {notification.title}
+                    </p>
+                    {!notification.readAt ? (
+                      <span className="text-[0.7rem] font-medium text-primary">
+                        No leída
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-0.5 wrap-anywhere text-xs leading-4 text-muted-foreground">
+                    {notification.body}
+                  </p>
+                  <time
+                    className="mt-1 block text-xs text-muted-foreground"
+                    dateTime={notification.createdAt}
+                    title={absoluteTime}
+                  >
+                    {now === null
+                      ? absoluteTime
+                      : relativeTime(notification.createdAt, now, timezone)}
+                  </time>
+                </div>
               </div>
-            </div>
-          </>
-        );
-        const className = cn("block w-full px-3 py-3 text-left transition-colors hover:bg-muted/70 focus-visible:bg-muted focus-visible:outline-none", !notification.readAt && "bg-primary/[0.035]");
-        return notification.href ? (
-          <Link className={className} href={notification.href} key={notification.id} onClick={() => onOpen(notification.id)}>{content}</Link>
-        ) : (
-          <Button className={className} key={notification.id} onClick={() => onOpen(notification.id)} type="button" variant="ghost">{content}</Button>
-        );
-      })}
+            </>
+          );
+          const className = cn(
+            "block min-h-11 w-full px-3 py-3 text-left whitespace-normal transition-colors hover:bg-muted/70 focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            !notification.readAt && "bg-primary/[0.04]",
+          );
+          return href ? (
+            <Link
+              className={className}
+              href={href}
+              key={notification.id}
+              onClick={() => onOpen(notification.id)}
+            >
+              {content}
+            </Link>
+          ) : (
+            <Button
+              className={className}
+              key={notification.id}
+              onClick={() => onOpen(notification.id)}
+              type="button"
+              variant="ghost"
+            >
+              {content}
+            </Button>
+          );
+        })}
     </div>
   );
 }
@@ -87,46 +177,105 @@ function InboxBody({
   data,
   error,
   loading,
+  now,
   onMarkAllRead,
   onOpen,
+  onRetry,
   timezone,
 }: {
   data: NotificationInboxData;
   error: boolean;
   loading: boolean;
+  now: number | null;
   onMarkAllRead: () => void;
   onOpen: (id: string) => void;
+  onRetry: () => void;
   timezone: string;
 }) {
   return (
     <>
-      <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2">
-        <p className="text-xs text-muted-foreground">{data.unreadCount ? `${data.unreadCount} sin leer` : "Todo al día"}</p>
-        <Button disabled={!data.unreadCount || loading} onClick={onMarkAllRead} size="sm" type="button" variant="ghost">
+      <div className="flex flex-wrap items-center justify-between gap-1 border-b border-border px-3 py-2">
+        <p className="text-xs text-muted-foreground">
+          {data.unreadCount ? `${data.unreadCount} sin leer` : "Todo al día"}
+        </p>
+        <Button
+          className="min-h-11 whitespace-normal"
+          disabled={!data.unreadCount || loading}
+          onClick={onMarkAllRead}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
           <CheckCheckIcon aria-hidden="true" /> Marcar todas como leídas
         </Button>
       </div>
-      {error ? <p className="px-4 py-6 text-sm text-destructive">No se pudieron actualizar las notificaciones. Inténtalo de nuevo.</p> : null}
-      {loading ? <div className="space-y-3 p-4"><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div> : <NotificationItems data={data} onOpen={onOpen} timezone={timezone} />}
+      {error ? (
+        <div className="space-y-2 px-4 py-4" role="alert">
+          <p className="text-sm text-destructive">
+            No se pudieron actualizar las notificaciones.
+          </p>
+          <Button
+            className="min-h-11"
+            onClick={onRetry}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Reintentar
+          </Button>
+        </div>
+      ) : null}
+      {loading ? (
+        <div
+          aria-label="Cargando notificaciones"
+          className="space-y-3 p-4"
+          role="status"
+        >
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-16 w-full" />
+        </div>
+      ) : (
+        <NotificationItems
+          data={data}
+          now={now}
+          onOpen={onOpen}
+          timezone={timezone}
+        />
+      )}
     </>
   );
 }
 
-export function NotificationInbox({ initialData, timezone = "America/Panama" }: { initialData: NotificationInboxData; timezone?: string }) {
+export function NotificationInbox({
+  initialData,
+  timezone = "America/Panama",
+}: {
+  initialData: NotificationInboxData;
+  timezone?: string;
+}) {
   const [data, setData] = useState(initialData);
   const [desktopOpen, setDesktopOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState(Boolean(initialData.unavailable));
+  const [now, setNow] = useState<number | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setNow(Date.now()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const refresh = useCallback(async (mode: "all" | "count" = "all") => {
     try {
-      setError(false);
       if (mode === "all") setLoading(true);
       const next = await fetchInbox(mode);
-      setData((current) => mode === "count"
-        ? { ...current, unreadCount: next.unreadCount }
-        : next as NotificationInboxData);
+      if (mode === "all") setError(false);
+      setData((current) =>
+        mode === "count"
+          ? { ...current, unreadCount: next.unreadCount }
+          : (next as NotificationInboxData),
+      );
     } catch {
       setError(true);
     } finally {
@@ -135,7 +284,12 @@ export function NotificationInbox({ initialData, timezone = "America/Panama" }: 
   }, []);
 
   useEffect(() => {
-    const refreshOnFocus = () => { if (document.visibilityState === "visible") void refresh("count"); };
+    const refreshOnFocus = () => {
+      if (document.visibilityState === "visible") {
+        setNow(Date.now());
+        void refresh("count");
+      }
+    };
     const interval = window.setInterval(refreshOnFocus, 60_000);
     window.addEventListener("focus", refreshOnFocus);
     document.addEventListener("visibilitychange", refreshOnFocus);
@@ -149,48 +303,136 @@ export function NotificationInbox({ initialData, timezone = "America/Panama" }: 
   const openItem = useCallback((id: string) => {
     setData((current) => ({
       ...current,
-      unreadCount: current.items.some((item) => item.id === id && !item.readAt) ? Math.max(0, current.unreadCount - 1) : current.unreadCount,
-      items: current.items.map((item) => item.id === id ? { ...item, readAt: item.readAt ?? new Date().toISOString() } : item),
+      unreadCount: current.items.some((item) => item.id === id && !item.readAt)
+        ? Math.max(0, current.unreadCount - 1)
+        : current.unreadCount,
+      items: current.items.map((item) =>
+        item.id === id
+          ? { ...item, readAt: item.readAt ?? new Date().toISOString() }
+          : item,
+      ),
     }));
     void markNotificationRead({ notificationId: id });
   }, []);
 
   const markAllRead = useCallback(() => {
-    setData((current) => ({ ...current, unreadCount: 0, items: current.items.map((item) => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })) }));
+    setData((current) => ({
+      ...current,
+      unreadCount: 0,
+      items: current.items.map((item) => ({
+        ...item,
+        readAt: item.readAt ?? new Date().toISOString(),
+      })),
+    }));
     void markAllNotificationsRead();
   }, []);
 
   const trigger = (
-    <Button aria-label={data.unreadCount ? `Notificaciones, ${data.unreadCount} sin leer` : "Notificaciones"} className="relative" size="icon" type="button" variant="ghost">
+    <Button
+      aria-label={
+        data.unreadCount
+          ? `Notificaciones, ${data.unreadCount} sin leer`
+          : "Notificaciones"
+      }
+      className="relative size-11"
+      size="icon"
+      type="button"
+      variant="ghost"
+    >
       <BellIcon aria-hidden="true" />
-      {data.unreadCount ? <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[0.625rem] font-semibold leading-4 text-primary-foreground">{data.unreadCount > 99 ? "99+" : data.unreadCount}</span> : null}
+      {data.unreadCount ? (
+        <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[0.625rem] font-semibold leading-4 text-primary-foreground">
+          {data.unreadCount > 99 ? "99+" : data.unreadCount}
+        </span>
+      ) : null}
     </Button>
   );
 
   return (
     <>
       <div className="hidden md:block">
-        <DropdownMenu onOpenChange={(open) => { setDesktopOpen(open); if (open) void refresh(); }} open={desktopOpen}>
+        <DropdownMenu
+          onOpenChange={(open) => {
+            setDesktopOpen(open);
+            if (open) void refresh();
+          }}
+          open={desktopOpen}
+        >
           <DropdownMenuTrigger render={trigger} />
-          <DropdownMenuContent align="end" className="w-[min(26rem,calc(100vw-2rem))] p-0">
+          <DropdownMenuContent
+            align="end"
+            className="w-[min(26rem,calc(100vw-2rem))] p-0"
+          >
             <DropdownMenuGroup>
-              <DropdownMenuLabel className="px-3 py-3 text-sm text-foreground">Notificaciones</DropdownMenuLabel>
+              <DropdownMenuLabel className="px-3 py-3 text-sm text-foreground">
+                Notificaciones
+              </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <ScrollArea className="max-h-[min(32rem,calc(100dvh-7rem))]"><InboxBody data={data} error={error} loading={loading} onMarkAllRead={markAllRead} onOpen={openItem} timezone={timezone} /></ScrollArea>
+              <ScrollArea className="max-h-[min(32rem,calc(100dvh-7rem))]">
+                <InboxBody
+                  data={data}
+                  error={error}
+                  loading={loading}
+                  now={now}
+                  onMarkAllRead={markAllRead}
+                  onOpen={openItem}
+                  onRetry={() => void refresh()}
+                  timezone={timezone}
+                />
+              </ScrollArea>
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
       <div className="md:hidden">
-        <Button aria-label={data.unreadCount ? `Notificaciones, ${data.unreadCount} sin leer` : "Notificaciones"} className="relative" onClick={() => { setMobileOpen(true); void refresh(); }} size="icon" type="button" variant="ghost">
+        <Button
+          aria-label={
+            data.unreadCount
+              ? `Notificaciones, ${data.unreadCount} sin leer`
+              : "Notificaciones"
+          }
+          className="relative size-11"
+          onClick={() => {
+            setMobileOpen(true);
+            void refresh();
+          }}
+          size="icon"
+          type="button"
+          variant="ghost"
+        >
           <BellIcon aria-hidden="true" />
-          {data.unreadCount ? <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[0.625rem] font-semibold leading-4 text-primary-foreground">{data.unreadCount > 99 ? "99+" : data.unreadCount}</span> : null}
+          {data.unreadCount ? (
+            <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[0.625rem] font-semibold leading-4 text-primary-foreground">
+              {data.unreadCount > 99 ? "99+" : data.unreadCount}
+            </span>
+          ) : null}
         </Button>
         <Drawer onOpenChange={setMobileOpen} open={mobileOpen}>
-          <DrawerContent className="max-h-[85dvh]">
-            <DrawerHeader className="text-left"><DrawerTitle>Notificaciones</DrawerTitle><DrawerDescription>Actualizaciones relevantes para tu trabajo.</DrawerDescription></DrawerHeader>
-            <ScrollArea className="min-h-0 flex-1"><InboxBody data={data} error={error} loading={loading} onMarkAllRead={markAllRead} onOpen={(id) => { openItem(id); setMobileOpen(false); }} timezone={timezone} /></ScrollArea>
-            <DrawerClose className="sr-only">Cerrar notificaciones</DrawerClose>
+          <DrawerContent className="max-h-[min(85dvh,calc(100dvh-env(safe-area-inset-top)-1rem))] pb-[env(safe-area-inset-bottom)]">
+            <DrawerHeader className="relative pr-14 text-left">
+              <DrawerTitle>Notificaciones</DrawerTitle>
+              <DrawerClose
+                aria-label="Cerrar notificaciones"
+                className="absolute right-2 top-2 grid size-11 place-items-center rounded-lg hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <XIcon aria-hidden="true" className="size-4" />
+              </DrawerClose>
+            </DrawerHeader>
+            <ScrollArea className="min-h-0 flex-1">
+              <InboxBody
+                data={data}
+                error={error}
+                loading={loading}
+                now={now}
+                onMarkAllRead={markAllRead}
+                onOpen={(id) => {
+                  openItem(id);
+                  setMobileOpen(false);
+                }}
+                onRetry={() => void refresh()}
+                timezone={timezone}
+              />
+            </ScrollArea>
           </DrawerContent>
         </Drawer>
       </div>

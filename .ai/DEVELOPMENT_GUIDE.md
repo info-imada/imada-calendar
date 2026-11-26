@@ -52,14 +52,13 @@ También funcionan los scripts equivalentes con npm después de instalar depende
 
 ## Comandos residuales no operativos
 
-`package.json` todavía declara scripts que apuntan a infraestructura eliminada del repositorio:
+`package.json` todavía declara algunos scripts que apuntan a infraestructura eliminada del repositorio:
 
-- `test:e2e` espera `playwright.config.ts` y `e2e/`;
 - `db:seed:e2e` espera `scripts/seed-e2e.ts`;
 - `db:bootstrap-admin` espera un script dentro de `scripts/`;
 - `db:verify` espera un script dentro de `scripts/`.
 
-No reportes esos comandos como verificación exitosa ni recrees la infraestructura sin una solicitud explícita. Esta discrepancia debe resolverse en una tarea separada: eliminar scripts obsoletos o restaurar una suite aprobada.
+No reportes esos tres comandos como verificación exitosa ni recrees sus scripts por inferencia. `test:e2e` sí dispone de Playwright en el worktree candidato y exige el aislamiento explícito de `tests/isolated/README.md`.
 
 ## Base de datos
 
@@ -125,7 +124,7 @@ Para lógica de autorización, cubre al menos:
 - continuidad del último administrador;
 - concurrencia de mutaciones críticas.
 
-Actualmente no existe una suite E2E versionada. No afirmes cobertura E2E sin restaurarla y ejecutarla realmente.
+La suite E2E aislada está en `e2e/specs/` dentro del worktree candidato. Requiere el target sintético explícito y los guards de `tests/isolated/README.md`; no equivale a validación de staging o producción.
 
 En este equipo, algunas pruebas UI con `userEvent` pueden superar su timeout de 5 segundos cuando Vitest ejecuta toda la suite en paralelo. Si el fallo es exclusivamente un timeout, repite primero el archivo afectado y luego diagnostica con:
 
@@ -172,7 +171,7 @@ docker build --tag calendar:dokploy .
 
 Los stages `dependencies` y `production-dependencies` deben copiar siempre `package.json`, `pnpm-lock.yaml` y `pnpm-workspace.yaml` antes de ejecutar, respectivamente, `pnpm install --frozen-lockfile` y `pnpm install --prod --frozen-lockfile`. `pnpm-workspace.yaml` es parte del contrato reproducible porque mantiene la política explícita `allowBuilds` para los paquetes autorizados a ejecutar scripts de build. Agrega nuevas aprobaciones solo de forma deliberada; no uses `dangerouslyAllowAllBuilds`.
 
-El stage `runner` conserva `USER node` y trata `/app` como contenido inmutable. Su `CMD` invoca `./node_modules/.bin/prisma migrate deploy` y `./node_modules/.bin/next start` directamente desde las dependencias incluidas en la imagen. No uses `pnpm exec` en este comando: pnpm puede activar `verifyDepsBeforeRun`, intentar `pnpm install --production` y fallar con `EACCES` porque el usuario no-root no debe escribir archivos temporales en `/app`.
+El stage `runner` conserva `USER node` y trata `/app` como contenido inmutable. Su `CMD` invoca únicamente `./node_modules/.bin/next start`. La migración Calendar requiere un job administrativo único y aprobado antes del rollout. No uses `pnpm exec` en el arranque: pnpm puede intentar `pnpm install --production` y fallar con `EACCES`.
 
 El contenedor no instala, repara ni actualiza dependencias durante el arranque. No cambies a `USER root` ni concedas permisos amplios para permitirlo. Las migraciones deben completarse antes de iniciar Next.js mediante los binarios ya construidos. El runtime no ejecuta seed. Configura `DATABASE_URL`, `DIRECT_DATABASE_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET` y las variables R2 necesarias en el proveedor de despliegue, nunca como build args o archivos versionados.
 

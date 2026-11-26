@@ -1,8 +1,6 @@
 "use client";
 
 import {
-  CalendarDaysIcon,
-  Clock3Icon,
   EllipsisIcon,
   LoaderCircleIcon,
   MapPinIcon,
@@ -13,13 +11,16 @@ import {
   Repeat2Icon,
   ShieldCheckIcon,
   Trash2Icon,
-  UserRoundIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
-import { formatWorkLogStatus } from "@/lib/presentation/formatters";
+import {
+  formatWorkLogIndicator,
+  normalizeActivityTitle,
+  normalizeCustomerDisplayName,
+} from "@/lib/presentation/formatters";
 
 import {
   addActivityComment,
@@ -27,11 +28,8 @@ import {
   changeActivityStatus,
   resynchronizeActivityWithWorkLog,
 } from "@/app/actions/activities";
-import {
-  DetailBadgeRow,
-  DetailField,
-  DetailSection,
-} from "@/components/product/details";
+import { DetailField, DetailSection } from "@/components/product/details";
+import { MetadataRow } from "@/components/product/detail-header";
 import {
   ConfirmActionDialog,
   ResponsiveSheet,
@@ -201,126 +199,120 @@ export function ActivityDetailPanel({
       <ResponsiveSheet
         ariaLabel={activityMessages.detail.title}
         description={`${activity.type.name} · ${activity.country.name}`}
-        heading={activity.title}
-        metadata={
-          <DetailBadgeRow
-            primary={
-              <>
-                <Badge
-                  className={statusClass(activity.status.code)}
-                  variant="outline"
-                >
-                  {activity.status.name}
-                </Badge>
-                <Badge variant="outline">{activity.priority.name}</Badge>
-                {activity.workLog?.sync.isOutOfSync ? (
-                  <Badge className="status-danger" variant="outline">
-                    Desincronizada
-                  </Badge>
-                ) : null}
-              </>
-            }
-            secondary={
-              activity.series ? (
-                <Badge className="status-subtle" variant="outline">
-                  <Repeat2Icon aria-hidden="true" />
-                  Recurrente
-                </Badge>
-              ) : undefined
-            }
-          />
-        }
+        heading={normalizeActivityTitle(activity.title) ?? "Actividad"}
         onOpenChange={onOpenChange}
         open={open}
         title={activityMessages.detail.title}
       >
         <ScrollArea className="min-h-0 flex-1">
-          <div className="p-4">
+          <div className="min-w-0 space-y-3 p-4">
             {error ? (
               <Alert className="mb-4" variant="destructive">
                 <AlertTitle>Acción no completada</AlertTitle>
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             ) : null}
+            <section
+              aria-label="Datos principales de la actividad"
+              className="min-w-0 space-y-3 border-b border-border pb-4"
+            >
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <Badge
+                  className={statusClass(activity.status.code)}
+                  variant="outline"
+                >
+                  {activity.status.name}
+                </Badge>
+                <span className="text-muted-foreground">
+                  {activity.priority.name}
+                </span>
+                {activity.workLog ? (
+                  <span className="text-muted-foreground">
+                    {formatWorkLogIndicator(
+                      activity.workLog.status,
+                      activity.workLog.sync.isOutOfSync,
+                    ).label}
+                  </span>
+                ) : null}
+                {activity.workLog?.sync.isOutOfSync ? (
+                  <Badge className="status-danger" variant="outline">
+                    Desincronizada
+                  </Badge>
+                ) : null}
+                {activity.series ? (
+                  <Badge className="status-subtle" variant="outline">
+                    <Repeat2Icon aria-hidden="true" /> Recurrente
+                  </Badge>
+                ) : null}
+              </div>
+              <MetadataRow
+                className="text-sm min-[520px]:grid-cols-2"
+                items={[
+                  {
+                    label: "Horario",
+                    value: `${formatActivityDateTime(activity.startsAt)} – ${formatActivityDateTime(activity.endsAt)}`,
+                  },
+                  {
+                    label: "Técnico",
+                    value:
+                      activity.assignedTo?.name ||
+                      activity.assignedTo?.email ||
+                      "Sin técnico asignado",
+                  },
+                ]}
+              />
+              {activity.workLog && activity.capabilities.canOpenWorkLog ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    className={cn(
+                      buttonVariants({ variant: "outline" }),
+                      "min-h-11",
+                    )}
+                    href={activity.capabilities.canContinueWorkLog
+                      ? `/work-logs?activity=${activity.id}`
+                      : `/work-logs?record=${encodeURIComponent(`${activity.workLog.source === "CONTROL_HORARIO" ? "control_horario" : "calendar"}:${activity.workLog.id}`)}`}
+                  >
+                    {activity.capabilities.canContinueWorkLog ? "Continuar registro" : "Ver registro"}
+                  </Link>
+                  {activity.workLog.sync.gateActive &&
+                  activity.capabilities.canResynchronizeWorkLog ? (
+                    <Button
+                      disabled={pending}
+                      onClick={() => setResynchronizeOpen(true)}
+                      variant="outline"
+                    >
+                      <RefreshCcwIcon /> Resincronizar
+                    </Button>
+                  ) : null}
+                </div>
+              ) : activity.capabilities.canCreateWorkLog ? (
+                <Link
+                  className={cn(buttonVariants(), "min-h-11")}
+                  href={`/work-logs?activity=${activity.id}`}
+                >
+                  Iniciar registro
+                </Link>
+              ) : !activity.workLog ? (
+                <p className="text-xs text-muted-foreground">
+                  Sin registro de tarea enlazado.
+                </p>
+              ) : null}
+            </section>
             <Tabs defaultValue="summary">
               <TabsList aria-label="Secciones del detalle" className="w-full">
-                <TabsTrigger value="summary">
+                <TabsTrigger className="min-h-11 sm:min-h-8" value="summary">
                   {activityMessages.detail.summary}
                 </TabsTrigger>
-                <TabsTrigger value="comments">
+                <TabsTrigger className="min-h-11 sm:min-h-8" value="comments">
                   {activityMessages.detail.comments}
                 </TabsTrigger>
                 {activity.capabilities.canReadAudit ? (
-                  <TabsTrigger value="audit">Historial</TabsTrigger>
+                  <TabsTrigger className="min-h-11 sm:min-h-8" value="audit">
+                    Historial
+                  </TabsTrigger>
                 ) : null}
               </TabsList>
               <TabsContent className="mt-4 space-y-3" value="summary">
-                <DetailSection icon={CalendarDaysIcon} title="Programación">
-                  <div className="grid gap-4 min-[520px]:grid-cols-2">
-                    <DetailField
-                      icon={CalendarDaysIcon}
-                      label={activityMessages.form.startsAt}
-                      preventWrap
-                      value={formatActivityDateTime(activity.startsAt)}
-                    />
-                    <DetailField
-                      icon={Clock3Icon}
-                      label={activityMessages.form.endsAt}
-                      preventWrap
-                      value={formatActivityDateTime(activity.endsAt)}
-                    />
-                  </div>
-                </DetailSection>
-
-                <DetailSection icon={Clock3Icon} title="Registro de tarea">
-                  {activity.workLog && activity.capabilities.canOpenWorkLog ? (
-                    <div className="space-y-2">
-                      <p className="text-sm text-muted-foreground">
-                        Esta actividad tiene un registro de trabajo enlazado:{" "}
-                        <span className="font-medium text-foreground">
-                          {formatWorkLogStatus(activity.workLog.status).toLowerCase()}
-                          .
-                        </span>
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        <Link
-                          className={cn(buttonVariants({ variant: "outline" }))}
-                          href={`/work-logs?workLog=${activity.workLog.id}`}
-                        >
-                          Abrir registro
-                        </Link>
-                        {activity.workLog.sync.gateActive &&
-                        activity.capabilities.canResynchronizeWorkLog ? (
-                          <Button
-                            disabled={pending}
-                            onClick={() => setResynchronizeOpen(true)}
-                            variant="outline"
-                          >
-                            <RefreshCcwIcon /> Resincronizar
-                          </Button>
-                        ) : null}
-                      </div>
-                    </div>
-                  ) : activity.capabilities.canCreateWorkLog ? (
-                    <div className="space-y-2">
-                      <p className="text-sm text-muted-foreground">
-                        Puedes iniciar un registro de tarea para el trabajo
-                        ejecutado de esta actividad.
-                      </p>
-                      <Link
-                        className={cn(buttonVariants())}
-                        href={`/work-logs?activity=${activity.id}`}
-                      >
-                        Crear registro
-                      </Link>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      No hay un registro de tarea enlazado.
-                    </p>
-                  )}
-                </DetailSection>
-
                 <DetailSection
                   icon={MapPinIcon}
                   title="Ubicación y responsable"
@@ -336,15 +328,6 @@ export function ActivityDetailPanel({
                         </>
                       }
                     />
-                    <DetailField
-                      icon={UserRoundIcon}
-                      label={activityMessages.form.technician}
-                      value={
-                        activity.assignedTo?.name ||
-                        activity.assignedTo?.email ||
-                        "Sin técnico asignado"
-                      }
-                    />
                   </div>
                 </DetailSection>
 
@@ -352,7 +335,10 @@ export function ActivityDetailPanel({
                   <div className="grid gap-4 min-[520px]:grid-cols-2">
                     <DetailField
                       label="Cliente"
-                      value={activity.customer?.name ?? "Sin cliente"}
+                      value={
+                        normalizeCustomerDisplayName(activity.customer?.name) ??
+                        "Sin cliente"
+                      }
                     />
                     <DetailField
                       label="Número de parte"

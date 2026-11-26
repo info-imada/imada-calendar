@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 
+import { calendarUploadMarker, confirmedSharedAttachmentSql } from "@/lib/control-horario/attachment-confirmation";
 import { buildControlHorarioActiveKey } from "@/lib/control-horario/work-log-mapper";
 import { ControlHorarioDomainError } from "@/lib/control-horario/errors";
 
@@ -115,6 +116,22 @@ export type ControlHorarioOwnedWorkLog = {
   description: string | null;
 };
 
+/** Read-only active-row check used while Calendar's transitional writer is selected. */
+export async function findActiveControlHorarioWorkLogId(
+  executor: ControlHorarioSqlExecutor,
+  legacyUserId: bigint,
+): Promise<bigint | null> {
+  const rows = await executor.query<InsertedIdRow>(
+    `SELECT id FROM work_logs
+     WHERE user_id = ? AND active_key IS NOT NULL
+     ORDER BY started_at DESC LIMIT 1`,
+    [legacyUserId.toString()],
+  );
+  const id = rows[0]?.id;
+  if (id === undefined) return null;
+  return requiredBigInt(id, "work log id");
+}
+
 type InsertedIdRow = { id: string | number | bigint };
 
 type ControlHorarioAttachmentRow = {
@@ -150,10 +167,21 @@ type ControlHorarioOwnedWorkLogRow = {
 };
 
 function isDuplicateActiveKey(error: unknown) {
-  return typeof error === "object"
-    && error !== null
-    && "code" in error
-    && ((error as { code?: string }).code === "ER_DUP_ENTRY" || (error as { code?: string }).code === "P2002");
+  if (!error || typeof error !== "object" || !("code" in error)) return false;
+  const isActiveIndex = (index: unknown) => typeof index === "string" &&
+    (index === "active_key" || index === "work_logs.active_key");
+  if (error.code === "P2002" && "meta" in error && error.meta && typeof error.meta === "object") {
+    const target = (error.meta as { target?: unknown }).target;
+    return Array.isArray(target) ? target.length === 1 && isActiveIndex(target[0]) : isActiveIndex(target);
+  }
+  if (error.code === "ER_DUP_ENTRY") {
+    const message = "sqlMessage" in error ? error.sqlMessage : null;
+    return typeof message === "string" && /for key ['`](?:work_logs\.)?active_key['`]/.test(message);
+  }
+  if (error.code !== "P2010" || !("meta" in error) || !error.meta || typeof error.meta !== "object") return false;
+  const cause = (error.meta as { driverAdapterError?: { cause?: { originalCode?: unknown; kind?: unknown; constraint?: { index?: unknown } } } }).driverAdapterError?.cause;
+  return cause?.kind === "UniqueConstraintViolation" && String(cause.originalCode) === "1062"
+    && isActiveIndex(cause.constraint?.index);
 }
 
 function affectedRows(result: unknown) {
@@ -298,6 +326,21 @@ export async function updateControlHorarioWorkLog(
 }
 
 /** The active key stays allocated through completion_pending, matching the confirmed Laravel contract. */
+export async function resetControlHorarioWorkLogStart(
+  executor: ControlHorarioSqlExecutor,
+  input: { workLogId: bigint; legacyUserId: bigint; now: Date; workDate: string },
+) {
+  const earliestStart = new Date(input.now.getTime() - 120_000);
+  const updated = await executor.execute(
+    `UPDATE work_logs SET started_at = ?, work_date = ?, start_reset_used_at = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND user_id = ? AND status = 'in_progress' AND active_key = ?
+       AND start_reset_used_at IS NULL AND started_at >= ? AND started_at <= ?`,
+    [input.now, input.workDate, input.now, input.workLogId.toString(), input.legacyUserId.toString(),
+      buildControlHorarioActiveKey(input.legacyUserId), earliestStart, input.now],
+  );
+  return affectedRows(updated) === 1;
+}
+
 export async function finishControlHorarioWorkLog(
   executor: ControlHorarioSqlExecutor,
   input: FinishControlHorarioWorkLogInput,
@@ -408,7 +451,7 @@ function toControlHorarioAttachment(row: ControlHorarioAttachmentRow): ControlHo
 /** Read-only lookup used by explicit-source download and email capability routes. */
 export async function findControlHorarioWorkLogAttachment(
   executor: Pick<ControlHorarioSqlExecutor, "query">,
-  input: { workLogId: bigint; attachmentId: bigint },
+  input: { workLogId: bigint; attachmentId: bigint; includeReservation?: boolean },
 ): Promise<ControlHorarioWorkLogAttachment | null> {
   const rows = await executor.query<ControlHorarioAttachmentRow>(
     `SELECT id, work_log_id AS workLogId, user_id AS userId, upload_uuid AS uploadUuid,
@@ -416,6 +459,7 @@ export async function findControlHorarioWorkLogAttachment(
       mime_type AS mimeType, size_bytes AS sizeBytes, etag
      FROM work_log_attachments
      WHERE id = ? AND work_log_id = ?
+     ${input.includeReservation ? "" : `AND ${confirmedSharedAttachmentSql}`}
      LIMIT 1`,
     [input.attachmentId.toString(), input.workLogId.toString()],
   );
@@ -436,11 +480,22 @@ export async function listControlHorarioWorkLogAttachments(
       object_key AS objectKey, reference_url AS referenceUrl, original_name AS originalName,
       mime_type AS mimeType, size_bytes AS sizeBytes, etag
      FROM work_log_attachments
-     WHERE work_log_id = ?
+     WHERE work_log_id = ? AND ${confirmedSharedAttachmentSql}
      ORDER BY id ASC`,
     [input.workLogId.toString()],
   );
   return rows.map(toControlHorarioAttachment);
+}
+
+export async function confirmControlHorarioWorkLogAttachment(
+  executor: ControlHorarioSqlExecutor,
+  input: { id: bigint; workLogId: bigint; userId: bigint; etag: string },
+) {
+  return affectedRows(await executor.execute(
+    `UPDATE work_log_attachments SET etag = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND work_log_id = ? AND user_id = ? AND etag IS NULL`,
+    [input.etag, input.id.toString(), input.workLogId.toString(), input.userId.toString()],
+  )) === 1;
 }
 
 export async function countControlHorarioWorkLogAttachments(
@@ -452,4 +507,31 @@ export async function countControlHorarioWorkLogAttachments(
     [input.workLogId.toString(), input.legacyUserId.toString()],
   );
   return Number(rows[0]?.total ?? 0);
+}
+
+
+// The caller locks the owned parent row before reaching this cleanup. Only
+// rows created by Calendar's reservation protocol are eligible.
+export async function removeExpiredMissingReservations(
+  executor: ControlHorarioSqlExecutor,
+  input: { workLogId: bigint; legacyUserId: bigint },
+  objectIsMissing: (objectKey: string) => Promise<boolean>,
+  now = new Date(),
+) {
+  const cutoff = new Date(now.getTime() - 2 * 60 * 60_000);
+  const scope = [input.workLogId.toString(), input.legacyUserId.toString(), cutoff, calendarUploadMarker];
+  const predicate = "work_log_id = ? AND user_id = ? AND created_at < ? AND INSTR(object_key, ?) > 0 AND etag IS NULL";
+  const rows = await executor.query<{ id: bigint | string; objectKey: string }>(
+    `SELECT id, object_key AS objectKey FROM work_log_attachments WHERE ${predicate} LIMIT 5 FOR UPDATE`, scope,
+  );
+  const missing = await Promise.all(rows.map(async (row) => ({
+    id: row.id, missing: await objectIsMissing(row.objectKey),
+  })));
+  let removed = 0;
+  for (const row of missing) {
+    if (row.missing) removed += affectedRows(await executor.execute(
+      `DELETE FROM work_log_attachments WHERE ${predicate} AND id = ?`, [...scope, String(row.id)],
+    ));
+  }
+  return removed;
 }

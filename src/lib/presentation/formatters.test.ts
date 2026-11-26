@@ -5,7 +5,9 @@ import {
   formatDate,
   formatDateTime,
   formatDuration,
+  formatWorkLogIndicator,
   formatWorkLogStatus,
+  normalizeActivityTitle,
   normalizeCustomerDisplayName,
 } from "@/lib/presentation/formatters";
 
@@ -13,6 +15,21 @@ describe("presentation formatters", () => {
   it("renders internal activity and work-log states in Spanish", () => {
     expect(formatActivityStatus("IN_PROGRESS")).toBe("En progreso");
     expect(formatWorkLogStatus("COMPLETION_PENDING")).toBe("Pendiente de completar");
+  });
+
+  it("does not represent an unavailable shared status as an active journey", () => {
+    expect(formatWorkLogIndicator(null, false)).toEqual({
+      label: "Registro disponible",
+      tone: "neutral",
+    });
+    expect(formatWorkLogIndicator("COMPLETED", false)).toEqual({
+      label: "Registro completado",
+      tone: "success",
+    });
+    expect(formatWorkLogIndicator("IN_PROGRESS", false)).toEqual({
+      label: "Registro en curso",
+      tone: "warning",
+    });
   });
 
   it("uses the supplied timezone instead of raw ISO output", () => {
@@ -27,5 +44,6 @@ describe("presentation formatters", () => {
   it("formats durations and legacy customer labels for presentation only", () => {
     expect(formatDuration(147)).toBe("2 h 27 min");
     expect(normalizeCustomerDisplayName("IMADA — Control Horario")).toBe("IMADA");
+    expect(normalizeActivityTitle("Prueba — Calendar ↔ Control Horario")).toBe("Prueba — Calendar ↔ IMADA");
   });
 });

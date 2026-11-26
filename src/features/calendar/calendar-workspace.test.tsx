@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ActivityWorkspaceModel } from "@/features/activities/activity-types";
@@ -7,6 +8,7 @@ const mocks = vi.hoisted(() => ({ isMobile: false }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mocks.isMobile }));
 vi.mock("react-big-calendar", () => ({
   Calendar: ({
+    components,
     events,
     onDrillDown,
     onSelectEvent,
@@ -14,8 +16,13 @@ vi.mock("react-big-calendar", () => ({
     resourceAccessor,
     resourceIdAccessor,
     resources,
+    min,
+    max,
     view,
   }: {
+    components?: {
+      event?: (props: { event: { activity: ActivityWorkspaceModel["activities"][number]; title: string } }) => React.ReactNode;
+    };
     events: Array<{ id: string; title: string }>;
     onDrillDown: (date: Date) => void;
     onSelectEvent: (event: { id: string; title: string }) => void;
@@ -28,12 +35,17 @@ vi.mock("react-big-calendar", () => ({
     resourceAccessor?: string;
     resourceIdAccessor?: string;
     resources?: unknown[];
+    min?: Date;
+    max?: Date;
     view: string;
   }) => (
     <div
       data-resource-accessor={resourceAccessor}
+      data-event-count={events.length}
       data-resource-count={resources?.length ?? 0}
       data-resource-id-accessor={resourceIdAccessor}
+      data-min-hour={min?.getHours()}
+      data-max-hour={max?.getHours()}
       data-testid="big-calendar"
       data-view={view}
     >
@@ -56,6 +68,9 @@ vi.mock("react-big-calendar", () => ({
       <button onClick={() => onDrillDown(new Date("2026-07-20T12:00:00.000Z"))} type="button">
         Abrir día
       </button>
+      {events[0] && components?.event
+        ? components.event({ event: events[0] as unknown as { activity: ActivityWorkspaceModel["activities"][number]; title: string } })
+        : null}
     </div>
   ),
   dateFnsLocalizer: () => ({}),
@@ -83,6 +98,13 @@ vi.mock("@/features/activities/activity-form-panel", () => ({
 vi.mock("@/features/activities/activity-detail-panel", () => ({
   ActivityDetailPanel: ({ activity, open }: { activity?: { id: string } | null; open: boolean }) =>
     open ? <div aria-label="Detalle de actividad" role="dialog">detail:{activity?.id}</div> : null,
+}));
+vi.mock("@/features/agenda/agenda-view", () => ({
+  AgendaView: ({ embedded, initialActivityId }: { embedded?: boolean; initialActivityId?: string }) => (
+    <div data-embedded={embedded ? "true" : "false"} data-testid="calendar-agenda">
+      Agenda integrada{initialActivityId ? `:${initialActivityId}` : ""}
+    </div>
+  ),
 }));
 
 import { CalendarWorkspace } from "@/features/calendar/calendar-workspace";
@@ -139,15 +161,31 @@ const model: ActivityWorkspaceModel = {
 describe("CalendarWorkspace", () => {
   afterEach(() => { cleanup(); mocks.isMobile = false; });
 
-  it("switches between month, week and technician resource views", () => {
+  it("keeps search visible and secondary calendar filters progressive", async () => {
+    const user = userEvent.setup();
     render(<CalendarWorkspace model={model} />);
+    await user.click(screen.getByRole("tab", { name: "Mes" }));
+    expect(screen.getByRole("searchbox", { name: "Buscar actividades" })).toBeVisible();
+    expect(screen.getByRole("button", { name: /filtrar calendario/i })).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Filtrar calendario por país" })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox", { name: "Buscar actividades" }), "sin coincidencia");
+    expect(screen.getByTestId("big-calendar")).toHaveAttribute("data-event-count", "0");
+  });
+
+  it("uses Agenda as the operational default and keeps calendar modes in the same workspace", () => {
+    render(<CalendarWorkspace initialActivityId="activity-pa" model={model} />);
 
     expect(
       screen.getByRole("toolbar", { name: "Herramientas del calendario" }),
     ).not.toHaveClass("card-enterprise");
     expect(
-      screen.getByRole("heading", { name: "Calendario operativo" }),
+      screen.getByRole("heading", { name: "Calendario" }),
     ).toBeVisible();
+    expect(screen.getByTestId("calendar-agenda")).toHaveAttribute("data-embedded", "true");
+    expect(screen.getByTestId("calendar-agenda")).toHaveTextContent("activity-pa");
+    expect(screen.getAllByRole("button", { name: "Nueva actividad" })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Mes" }));
     expect(screen.getByTestId("big-calendar")).toHaveAttribute(
       "data-view",
       "month",
@@ -179,7 +217,7 @@ describe("CalendarWorkspace", () => {
   });
 
   it("opens creation from a selected slot without losing calendar context", () => {
-    render(<CalendarWorkspace model={model} />);
+    render(<CalendarWorkspace initialMode="month" model={model} />);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Seleccionar intervalo" }),
@@ -195,7 +233,7 @@ describe("CalendarWorkspace", () => {
   });
 
   it("opens an existing event in the shared detail before editing", () => {
-    render(<CalendarWorkspace model={model} />);
+    render(<CalendarWorkspace initialMode="month" model={model} />);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Abrir primer evento" }),
@@ -207,7 +245,7 @@ describe("CalendarWorkspace", () => {
   });
 
   it("drills from a month cell into the weekly operational view", () => {
-    render(<CalendarWorkspace model={model} />);
+    render(<CalendarWorkspace initialMode="month" model={model} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Abrir día" }));
 
@@ -216,7 +254,7 @@ describe("CalendarWorkspace", () => {
   });
 
   it("keeps the calendar and creation action available when filters have no events", () => {
-    render(<CalendarWorkspace model={{ ...model, activities: [] }} />);
+    render(<CalendarWorkspace initialMode="month" model={{ ...model, activities: [] }} />);
 
     expect(screen.getByText("Sin actividades para estos filtros")).toBeVisible();
     expect(screen.getByTestId("big-calendar")).toBeVisible();
@@ -224,17 +262,58 @@ describe("CalendarWorkspace", () => {
   });
 
   it("does not repeat a permanent status legend", () => {
-    render(<CalendarWorkspace model={model} />);
+    render(<CalendarWorkspace initialMode="month" model={model} />);
 
     expect(screen.queryByLabelText("Leyenda de estados")).not.toBeInTheDocument();
   });
 
+  it("does not show an unavailable shared record as active in calendar events", () => {
+    render(<CalendarWorkspace initialMode="month" model={{
+      ...model,
+      activities: [{
+        ...model.activities[0],
+        workLog: {
+          id: "71",
+          source: "CONTROL_HORARIO",
+          status: null,
+          sync: { gateActive: false, isOutOfSync: false },
+        },
+      }],
+    }} />);
+
+    expect(screen.getByLabelText("Registro disponible")).toBeVisible();
+    expect(screen.queryByLabelText("Registro en curso")).not.toBeInTheDocument();
+  });
+
   it("uses a grouped agenda instead of the calendar grid on mobile", () => {
     mocks.isMobile = true;
-    render(<CalendarWorkspace model={model} />);
+    render(<CalendarWorkspace initialMode="month" model={model} />);
 
     expect(screen.queryByTestId("big-calendar")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /miércoles.*15.*julio/i })).toBeVisible();
     expect(screen.getByRole("button", { name: "Mantenimiento Panamá" })).toBeVisible();
+  });
+
+  it("offers month, week and technician modes on mobile with day navigation", () => {
+    mocks.isMobile = true;
+    render(<CalendarWorkspace initialMode="month" model={model} />);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Semana" }));
+    expect(screen.getByRole("button", { name: "Día siguiente" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Mantenimiento Panamá" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Técnicos" }));
+    expect(screen.getByRole("combobox", { name: "Seleccionar técnico" })).toBeVisible();
+  });
+
+  it("starts timed views in operating hours and can reveal the full day", () => {
+    render(<CalendarWorkspace model={model} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Semana" }));
+
+    expect(screen.getByTestId("big-calendar")).toHaveAttribute("data-min-hour", "7");
+    expect(screen.getByTestId("big-calendar")).toHaveAttribute("data-max-hour", "19");
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar día completo" }));
+    expect(screen.getByTestId("big-calendar")).toHaveAttribute("data-min-hour", "0");
+    expect(screen.getByTestId("big-calendar")).toHaveAttribute("data-max-hour", "23");
   });
 });

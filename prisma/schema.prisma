@@ -68,6 +68,12 @@ enum WorkLogStatus {
   CANCELLED
 }
 
+enum CredentialAuthority {
+  UNCLASSIFIED
+  NATIVE
+  CONTROL_HORARIO
+}
+
 model User {
   id                         String                   @id @default(cuid())
   email                      String?                  @unique
@@ -86,6 +92,8 @@ model User {
   comments                   ActivityComment[]
   availability               Availability[]
   notifications              Notification[]
+  credentialAuthority        CredentialAuthority      @default(UNCLASSIFIED)
+  passwordRecovery           PasswordRecovery?
   credential                 UserCredential?
   legacyIdentity             LegacyIdentity?
   workLogs                   WorkLog[]
@@ -94,6 +102,18 @@ model User {
   updatedAt                  DateTime                 @updatedAt
 
   @@map("calendar_users")
+}
+
+model PasswordRecovery {
+  userId            String   @id
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenDigest       String   @unique @db.Char(64)
+  legacyUserId      String
+  credentialVersion String  @db.Char(64)
+  issuedAt          DateTime
+  expiresAt         DateTime
+
+  @@map("calendar_password_recoveries")
 }
 
 model UserCredential {

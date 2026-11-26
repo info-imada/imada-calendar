@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const viewport = vi.hoisted(() => ({ mobile: false }));
 const mocks = vi.hoisted(() => ({
   createCountry: vi.fn(),
   createTeam: vi.fn(),
@@ -9,11 +11,12 @@ const mocks = vi.hoisted(() => ({
   deleteTeam: vi.fn(),
   refresh: vi.fn(),
   setRolePermission: vi.fn(),
+  updateCustomer: vi.fn(),
   updateTeam: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.mobile }));
 vi.mock("@/app/actions/administration", () => ({
   createCountry: mocks.createCountry,
   createTeam: mocks.createTeam,
@@ -21,7 +24,7 @@ vi.mock("@/app/actions/administration", () => ({
   deleteCustomer: mocks.deleteCustomer,
   deleteTeam: mocks.deleteTeam,
   setCustomerStatus: vi.fn(),
-  updateCustomer: vi.fn(),
+  updateCustomer: mocks.updateCustomer,
   updateTeam: mocks.updateTeam,
 }));
 vi.mock("@/app/actions/authorization", () => ({
@@ -36,6 +39,78 @@ describe("AdministrationPage", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    viewport.mobile = false;
+  });
+
+  it("lets mobile administrators reach customer and role sections without a horizontal tab strip", async () => {
+    const user = userEvent.setup();
+    viewport.mobile = true;
+    render(<AdministrationPage model={{
+      countries: [],
+      customers: [{ id: "customer-1", name: "Cliente Uno", code: null, isActive: true }],
+      roles: [],
+      users: [],
+    }} />);
+
+    const section = screen.getByRole("combobox", { name: "Sección de administración" });
+    expect(section).toBeVisible();
+    await user.click(section);
+    await user.click(await screen.findByRole("option", { name: "Clientes" }));
+    expect(screen.getByText("Cliente Uno")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Nuevo cliente" })).toBeVisible();
+  });
+
+  it("keeps customer locations collapsed until requested", async () => {
+    const user = userEvent.setup();
+    render(<AdministrationPage model={{
+      countries: [],
+      customers: [{ id: "customer-1", name: "Cliente Uno", code: null, isActive: true, locations: [{ id: "location-1", name: "Planta Norte", isActive: true }] }],
+      roles: [],
+    }} />);
+    await user.click(screen.getByRole("tab", { name: "Clientes" }));
+
+    const locations = screen.getByText("Ubicaciones (1)").closest("details");
+    expect(locations).not.toHaveAttribute("open");
+    await user.click(screen.getByText("Ubicaciones (1)"));
+    expect(locations).toHaveAttribute("open");
+    expect(screen.getByRole("textbox", { name: "Nombre de ubicación Planta Norte" })).toBeVisible();
+  });
+
+  it("displays the legacy IMADA label compactly while editing and saving its stored name unchanged", async () => {
+    const user = userEvent.setup();
+    mocks.updateCustomer.mockResolvedValue({ success: true });
+    render(<AdministrationPage model={{
+      countries: [],
+      customers: [{ id: "customer-imada", name: "IMADA — Control Horario", code: "IMADA", isActive: true }],
+      roles: [],
+    }} />);
+    await user.click(screen.getByRole("tab", { name: "Clientes" }));
+
+    expect(screen.getByText("IMADA", { selector: "p" })).toBeVisible();
+    expect(screen.queryByText("IMADA — Control Horario")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Eliminar cliente IMADA" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Editar" }));
+    expect(screen.getByRole("textbox", { name: "Nombre" })).toHaveValue("IMADA — Control Horario");
+    await user.click(screen.getByRole("button", { name: "Guardar cliente" }));
+    await waitFor(() => expect(mocks.updateCustomer).toHaveBeenCalledWith({
+      customerId: "customer-imada",
+      name: "IMADA — Control Horario",
+      code: "IMADA",
+    }));
+  });
+
+  it("shows system role permissions as read only", async () => {
+    const user = userEvent.setup();
+    render(<AdministrationPage model={{
+      actorPriority: 500,
+      countries: [],
+      permissions: [{ category: "Actividades", id: "permission-1", key: "activity:read", label: "Consultar actividades" }],
+      roles: [{ id: "role-system", isSystem: true, key: "TECNICO", name: "Técnico", permissionIds: ["permission-1"], priority: 200 }],
+    }} />);
+    await user.click(screen.getByRole("tab", { name: "Roles y permisos" }));
+
+    expect(screen.getByText("Rol de sistema · solo lectura")).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "Consultar actividades para Técnico" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("guides an administrator to create the empty operational catalog", () => {
@@ -85,7 +160,7 @@ describe("AdministrationPage", () => {
       actorPriority: 500,
       countries: [],
       permissions: [{ category: "Actividades", id: "cmrl0x4sa001480o3h9q67aab", key: "activity:create", label: "Crear actividades" }],
-      roles: [{ id: "cmrl0x4sa001480o3h9q67aaa", isSystem: true, key: "TECNICO", name: "Técnico", permissionIds: [], priority: 200 }],
+      roles: [{ id: "cmrl0x4sa001480o3h9q67aaa", isSystem: false, key: "TECNICO", name: "Técnico", permissionIds: [], priority: 200 }],
       users: [],
     }} />);
 

@@ -1,0 +1,345 @@
+import { createHash, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { CredentialsConfig } from "next-auth/providers/credentials";
+
+import { reconcileHistoricalIdentity, reconcileNativeCredentialAuthority } from "@/app/actions/authorization";
+import { activateLegacyAccount } from "@/app/actions/legacy-activation";
+import { completeWorkLog, finishWorkLog, resetWorkLogStart, saveWorkLogDraft, startWorkLog } from "@/app/actions/work-logs";
+import { createAuthOptions } from "@/lib/auth";
+import { classifyVerifiedNativeAccount } from "@/lib/credential-authority/reconcile";
+import { createControlHorarioWorkLog, createPrismaControlHorarioExecutor } from "@/lib/control-horario/work-log-writer";
+import { changeHistoricalPassword, hashHistoricalPassword, issueHistoricalRecovery, redeemHistoricalRecovery } from "@/lib/legacy-control-horario/password-management";
+import { closeLegacyReaderForTests } from "@/lib/legacy-control-horario/reader";
+import { getPrisma } from "@/lib/prisma";
+import { getWorkDate } from "@/lib/work-logs/time";
+import { getWorkLogHistoryModel } from "@/lib/work-logs/read-model";
+
+const mocked = vi.hoisted(() => ({ getServerSession: vi.fn() }));
+vi.mock("next-auth", async (original) => ({ ...await original<typeof import("next-auth")>(), getServerSession: mocked.getServerSession }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/notifications/dispatcher", () => ({ dispatchNotificationIds: vi.fn().mockResolvedValue({}) }));
+
+const fixtureUrl = "mysql://fixture:fixture@127.0.0.1:33317/imada_qa_disposable";
+const enabled = process.env.IMADA_ISOLATED_QA === "1";
+const password = "Isolated-fixture-12345";
+const changedPassword = "Isolated-replacement-12345";
+
+function authorize() {
+  const provider = createAuthOptions().providers.find(({ type }) => type === "credentials") as CredentialsConfig & {
+    options: { authorize: CredentialsConfig["authorize"] };
+  };
+  return (email: string, value: string) => provider.options.authorize({ email, password: value }, {});
+}
+
+describe.skipIf(!enabled)("disposable MariaDB with synthetic Laravel contract", () => {
+  const run = randomUUID().slice(0, 12);
+  const email = `controlled-${run}@example.invalid`;
+  const nativeEmail = `native-${run}@example.invalid`;
+  let prisma: ReturnType<typeof getPrisma>;
+  let userId: string;
+  let legacyId: bigint;
+  let activities: { id: string }[];
+  let customerId: string;
+  let nativeId: string;
+
+  beforeAll(async () => {
+    for (const name of ["DATABASE_URL", "DIRECT_DATABASE_URL", "CONTROL_HORARIO_DATABASE_URL", "LEGACY_DATABASE_URL"]) {
+      if (process.env[name] !== fixtureUrl) throw new Error("Refusing to use a non-fixture database");
+    }
+    prisma = getPrisma();
+    const markers = await prisma.$queryRaw<{ marker: string }[]>`
+      SELECT marker FROM imada_isolated_fixture WHERE marker = 'calendar-isolated-qa-v1' AND DATABASE() = 'imada_qa_disposable'
+    `;
+    expect(markers).toEqual([{ marker: "calendar-isolated-qa-v1" }]);
+    const hash = await hashHistoricalPassword(password);
+    await prisma.$executeRaw`INSERT INTO users (name,email,password,must_change_password) VALUES ('Synthetic Technician', ${email}, ${hash}, 1)`;
+    const [legacy] = await prisma.$queryRaw<{ id: bigint }[]>`SELECT id FROM users WHERE email = ${email}`;
+    legacyId = legacy.id;
+
+    expect(await activateLegacyAccount({ email, password })).toEqual({ success: true });
+    const linked = await prisma.user.findUniqueOrThrow({ where: { email }, include: { legacyIdentity: true, credential: true } });
+    expect(linked.credential).toBeNull();
+    expect(linked.legacyIdentity?.legacyUserId).toBe(String(legacyId));
+    expect(linked.credentialAuthority).toBe("CONTROL_HORARIO");
+    expect(linked.accessStatus).toBe("PENDING");
+    userId = linked.id;
+    const native = await prisma.user.create({ data: {
+      email: nativeEmail, name: "Synthetic Native", credentialAuthority: "NATIVE", accessStatus: "ACTIVE",
+      credential: { create: { passwordHash: hash, mustChangePassword: false } },
+    } });
+    nativeId = native.id;
+    const role = await prisma.role.findUniqueOrThrow({ where: { key: "TECNICO" } });
+    await prisma.userRoleAssignment.createMany({ data: [userId, nativeId].map((id) => ({
+      userId: id, roleId: role.id, scopeType: "GLOBAL", scopeKey: "GLOBAL", createdById: id,
+    })) });
+    await prisma.user.update({ where: { id: userId }, data: { accessStatus: "ACTIVE" } });
+    const [country, type, status, priority] = await Promise.all([
+      prisma.country.findFirstOrThrow(), prisma.activityType.findFirstOrThrow(),
+      prisma.activityStatus.findUniqueOrThrow({ where: { code: "PLANNED" } }), prisma.priority.findFirstOrThrow(),
+    ]);
+    const contactId = 90_071_992_547_409_930n + legacyId;
+    await prisma.$executeRaw`INSERT INTO contacts (id,name) VALUES (${contactId}, 'Synthetic customer')`;
+    customerId = (await prisma.customer.create({ data: {
+      name: `Synthetic ${run}`, legacyId: String(contactId), legacySource: "control_horario",
+    } })).id;
+    activities = await Promise.all([1, 2, 3].map((index) => prisma.activity.create({ data: {
+      title: `Synthetic ${index} ${run}`, startsAt: new Date(), endsAt: new Date(Date.now() + 3_600_000),
+      countryId: country.id, typeId: type.id, statusId: status.id, priorityId: priority.id,
+      assignedToId: userId, createdById: userId, customerId,
+    } })));
+    mocked.getServerSession.mockResolvedValue({ user: { id: userId, accessDecision: "ACTIVE" } });
+  }, 30_000);
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    if (!prisma) return;
+    await closeLegacyReaderForTests();
+    await prisma.$disconnect();
+  });
+
+  it("authenticates linked and native users and revokes sessions after rotation, expiry and unlink", async () => {
+    vi.stubEnv("CONTROL_HORARIO_PASSWORD_WRITE_CONTRACT", "");
+    await expect(changeHistoricalPassword(userId, email, password, changedPassword)).rejects.toThrow("PASSWORD_WRITES_DISABLED");
+    const login = authorize();
+    await expect(login(email, "incorrect")).resolves.toBeNull();
+    await expect(login(nativeEmail, password)).resolves.toMatchObject({ id: nativeId });
+    const old = await login(email, password);
+    expect(old).toMatchObject({ id: userId, mustChangePassword: true });
+    const callback = createAuthOptions().callbacks!.jwt!;
+    const token = { sub: userId, credentialBinding: old?.credentialBinding };
+    const evaluate = () => callback({ token: { ...token } } as Parameters<typeof callback>[0]);
+    await expect(evaluate()).resolves.toMatchObject({ accessDecision: "ACTIVE" });
+
+    vi.stubEnv("CONTROL_HORARIO_PASSWORD_WRITE_CONTRACT", "laravel-bcrypt-2y-cost12");
+    await expect(changeHistoricalPassword(userId, email, "incorrect", changedPassword)).resolves.toBe(false);
+    await expect(changeHistoricalPassword(userId, email, password, changedPassword)).resolves.toBe(true);
+    await expect(login(email, password)).resolves.toBeNull();
+    await expect(login(email, changedPassword)).resolves.toMatchObject({ id: userId, mustChangePassword: false });
+    await expect(evaluate()).resolves.toMatchObject({ accessDecision: "DENIED" });
+
+    const expired = await issueHistoricalRecovery(email);
+    expect(expired).not.toBeNull();
+    await expect(issueHistoricalRecovery(email)).resolves.toBeNull();
+    await prisma.passwordRecovery.update({
+      where: { userId }, data: { expiresAt: new Date(0), issuedAt: new Date(0) },
+    });
+    await expect(redeemHistoricalRecovery(expired!.token, password)).resolves.toBe(false);
+    const recovery = await issueHistoricalRecovery(email);
+    expect(recovery).not.toBeNull();
+    const grant = await prisma.passwordRecovery.findUniqueOrThrow({ where: { userId } });
+    expect(grant.tokenDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(grant.tokenDigest).not.toContain(recovery!.token);
+    const redemption = await Promise.all([
+      redeemHistoricalRecovery(recovery!.token, password), redeemHistoricalRecovery(recovery!.token, password),
+    ]);
+    expect(redemption.sort()).toEqual([false, true]);
+    await expect(login(email, changedPassword)).resolves.toBeNull();
+    await expect(login(email, password)).resolves.toMatchObject({ id: userId });
+
+    await prisma.$executeRaw`UPDATE users SET is_active = 0 WHERE id = ${legacyId}`;
+    await expect(login(email, password)).resolves.toBeNull();
+    await prisma.$executeRaw`UPDATE users SET is_active = 1 WHERE id = ${legacyId}`;
+  }, 30_000);
+
+  it("serializes starts, preserves the active key through finish and continues without a bridge after rollback", async () => {
+    vi.stubEnv("CONTROL_HORARIO_WORK_LOG_WRITES_ENABLED", "true");
+    const requests = await Promise.all(activities.slice(0, 2).map((activity) => startWorkLog({ activityId: activity.id })));
+    const [success] = requests.filter((request) => request.success);
+    expect(requests.filter((request) => request.success)).toHaveLength(1);
+    expect(requests).toContainEqual({ success: false, errorCode: "CONFLICT" });
+    const workLogId = success.workLogId;
+    expect(BigInt(workLogId)).toBeGreaterThan(BigInt(Number.MAX_SAFE_INTEGER));
+    expect(await prisma.workLog.count({ where: { userId } })).toBe(0);
+    const [row] = await prisma.$queryRaw<{ count: bigint }[]>`SELECT COUNT(*) AS count FROM work_logs WHERE user_id = ${legacyId} AND active_key IS NOT NULL`;
+    expect(Number(row.count)).toBe(1);
+    const reference = { workLogId, source: "CONTROL_HORARIO" as const };
+
+    vi.stubEnv("CONTROL_HORARIO_WORK_LOG_WRITES_ENABLED", "false");
+    await expect(saveWorkLogDraft({ ...reference, description: "Synthetic draft", attachmentIds: [] })).resolves.toMatchObject({ success: true });
+    await expect(resetWorkLogStart(reference)).resolves.toMatchObject({ success: true });
+    await expect(resetWorkLogStart(reference)).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
+    mocked.getServerSession.mockResolvedValueOnce({ user: { id: nativeId, accessDecision: "ACTIVE" } });
+    await expect(finishWorkLog(reference)).resolves.toMatchObject({ success: false });
+    await expect(finishWorkLog(reference)).resolves.toMatchObject({ success: true, status: "COMPLETION_PENDING" });
+    const [pending] = await prisma.$queryRaw<{ active_key: string | null; started_at: Date; ended_at: Date }[]>`
+      SELECT active_key, started_at, ended_at FROM work_logs WHERE id = ${workLogId}
+    `;
+    expect(pending.active_key).toBe(`user:${legacyId}`);
+    expect(pending.ended_at.getTime()).toBeGreaterThanOrEqual(pending.started_at.getTime());
+    await expect(startWorkLog({ activityId: activities[2].id })).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
+
+    await prisma.controlHorarioWorkLogLink.delete({ where: { workLogId: BigInt(workLogId) } });
+    const completion = { ...reference, customerId, machineReference: "QA-17", location: "Synthetic", description: "Synthetic complete", attachmentIds: [] };
+    await expect(completeWorkLog(completion)).resolves.toMatchObject({ success: true, status: "COMPLETED", activityId: null });
+    await expect(completeWorkLog(completion)).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
+    const [completed] = await prisma.$queryRaw<{ active_key: string | null }[]>`SELECT active_key FROM work_logs WHERE id = ${workLogId}`;
+    expect(completed.active_key).toBeNull();
+    expect(await prisma.emailNotification.count({ where: { entityId: workLogId, kind: "WORK_LOG_COMPLETED" } })).toBe(1);
+  }, 40_000);
+
+  it("rolls raw writes back with the Calendar transaction and computes the date in the work timezone", async () => {
+    const startedAt = new Date("2026-03-08T04:30:00.000Z");
+    const timezone = "America/New_York";
+    const workDate = getWorkDate(startedAt, timezone);
+    expect(workDate).toBe("2026-03-07");
+    await expect(prisma.$transaction(async (tx) => {
+      await createControlHorarioWorkLog(createPrismaControlHorarioExecutor(tx), {
+        legacyUserId: legacyId, legacyCustomerId: null, legacyLocationId: null,
+        workDate, timezone, startedAt, machineReference: null, location: null, description: null,
+      });
+      throw new Error("rollback-probe");
+    })).rejects.toThrow("rollback-probe");
+    const [active] = await prisma.$queryRaw<{ count: bigint }[]>`SELECT COUNT(*) AS count FROM work_logs WHERE user_id = ${legacyId} AND active_key IS NOT NULL`;
+    expect(Number(active.count)).toBe(0);
+  });
+
+  it("applies territorial deny before Calendar history counts and requires an administrator for reconciliation", async () => {
+    const [adminRole, permission, activity] = await Promise.all([
+      prisma.role.findUniqueOrThrow({ where: { key: "ADMIN" } }),
+      prisma.permission.findUniqueOrThrow({ where: { key: "worklog:read" } }),
+      prisma.activity.findUniqueOrThrow({ where: { id: activities[0].id } }),
+    ]);
+    const workDate = new Date("2026-04-21T00:00:00.000Z");
+    const filter = { dateFrom: workDate, dateTo: workDate, userId };
+    const local = await prisma.workLog.create({ data: {
+      userId, countryId: activity.countryId, workDate,
+      startedAt: new Date("2026-04-21T10:00:00.000Z"),
+      endedAt: new Date("2026-04-21T11:00:00.000Z"), status: "COMPLETED",
+    } });
+    await prisma.$executeRaw`INSERT INTO work_logs
+      (user_id,work_date,timezone,started_at,ended_at,status,machine_reference,created_at,updated_at)
+      VALUES (${legacyId},'2026-04-21','America/Panama','2026-04-21 10:00','2026-04-21 11:00',
+        'completed',${run},'2026-04-21 10:00','2026-04-21 11:00')`;
+    const [shared] = await prisma.$queryRaw<{ id: bigint }[]>`SELECT id FROM work_logs WHERE machine_reference = ${run}`;
+    await prisma.controlHorarioWorkLogLink.create({ data: { activityId: activity.id, workLogId: shared.id } });
+    await prisma.userRoleAssignment.create({ data: {
+      userId: nativeId, roleId: adminRole.id, scopeType: "GLOBAL", scopeKey: "GLOBAL", createdById: nativeId,
+    } });
+    await expect(getWorkLogHistoryModel(nativeId, filter)).resolves.toMatchObject({
+      total: 2, items: expect.arrayContaining([expect.objectContaining({ id: local.id }),
+        expect.objectContaining({ id: String(shared.id), source: "CONTROL_HORARIO" })]),
+    });
+    await prisma.userPermissionOverride.create({ data: {
+      userId: nativeId, permissionId: permission.id, effect: "DENY", countryId: activity.countryId,
+      scopeKey: `COUNTRY:${activity.countryId}`, createdById: nativeId,
+    } });
+    await expect(getWorkLogHistoryModel(nativeId, filter)).resolves.toMatchObject({ total: 0, items: [] });
+    await expect(reconcileHistoricalIdentity({ userId: nativeId, legacyUserId: String(legacyId) }))
+      .resolves.toMatchObject({ success: false });
+  });
+
+  it("pages mixed Calendar and 1,150 shared records by cursor and denies an old Calendar password after unlink", async () => {
+    await prisma.$executeRaw`
+      INSERT INTO work_logs (user_id,work_date,timezone,started_at,ended_at,status,created_at,updated_at)
+      SELECT ${legacyId}, '2026-01-01', 'America/Panama', '2026-01-01 11:00', '2026-01-01 12:00',
+         'completed','2026-01-01 11:00','2026-01-01 12:00' FROM seq_1_to_1150
+    `;
+    const country = await prisma.country.findFirstOrThrow();
+    await prisma.workLog.create({ data: {
+      userId, countryId: country.id, workDate: new Date("2026-01-01T00:00:00.000Z"),
+      startedAt: new Date("2026-01-01T11:00:00.000Z"), status: "COMPLETED",
+    } });
+    const filters = { dateFrom: new Date("2026-01-01T00:00:00.000Z"), dateTo: new Date("2026-01-01T00:00:00.000Z") };
+    let page = await getWorkLogHistoryModel(userId, filters, { pageSize: 100 });
+    const initialIds = page.items.map(({ id }) => id);
+    expect(page.total).toBe(1151);
+    const second = await getWorkLogHistoryModel(userId, filters, { pageSize: 100, after: page.nextCursor! });
+    await expect(getWorkLogHistoryModel(userId, filters, { pageSize: 100, before: second.previousCursor! }))
+      .resolves.toMatchObject({ items: initialIds.map((id) => expect.objectContaining({ id })) });
+    const allIds = [...initialIds];
+    const allSources = [...page.items.map(({ source }) => source)];
+    while (page.nextCursor) {
+      page = await getWorkLogHistoryModel(userId, filters, { pageSize: 100, after: page.nextCursor });
+      allIds.push(...page.items.map(({ id }) => id));
+      allSources.push(...page.items.map(({ source }) => source));
+    }
+    expect(allIds).toHaveLength(1151);
+    expect(new Set(allIds).size).toBe(1151);
+    expect(allSources.filter((source) => source === "CALENDAR")).toHaveLength(1);
+
+    const oldCalendarHash = await hashHistoricalPassword("Old Calendar fixture 123!");
+    await prisma.userCredential.create({ data: { userId, passwordHash: oldCalendarHash, mustChangePassword: false } });
+    const linked = await authorize()(email, password);
+    await prisma.legacyIdentity.delete({ where: { userId } });
+    await expect(authorize()(email, "Old Calendar fixture 123!")).resolves.toBeNull();
+    const callback = createAuthOptions().callbacks!.jwt!;
+    await expect(callback({ token: { sub: userId, credentialBinding: linked?.credentialBinding } } as Parameters<typeof callback>[0]))
+      .resolves.toMatchObject({ accessDecision: "DENIED" });
+  }, 30_000);
+
+  it("classifies only audited native accounts and supports a separately reviewed suspended bootstrap admin", async () => {
+    const [nativeRole, adminRole] = await Promise.all([
+      prisma.role.findUniqueOrThrow({ where: { key: "TECNICO" } }),
+      prisma.role.findUniqueOrThrow({ where: { key: "ADMIN" } }),
+    ]);
+    const candidate = await prisma.user.create({ data: {
+      email: `review-${run}@example.invalid`, name: "Review Fixture", accessStatus: "SUSPENDED",
+      credential: { create: { passwordHash: await hashHistoricalPassword(password), mustChangePassword: false } },
+    } });
+    const evidence = await prisma.auditLog.create({ data: {
+      actorId: nativeId, entityType: "User", entityId: candidate.id, action: "CREATE_MANAGED_USER",
+    } });
+    await prisma.userRoleAssignment.createMany({ skipDuplicates: true, data: [
+      { userId: candidate.id, roleId: nativeRole.id, scopeType: "GLOBAL", scopeKey: "GLOBAL", createdById: nativeId },
+      { userId: nativeId, roleId: adminRole.id, scopeType: "GLOBAL", scopeKey: "GLOBAL", createdById: nativeId },
+    ] });
+    mocked.getServerSession.mockResolvedValue({ user: { id: nativeId, accessDecision: "ACTIVE" } });
+    await expect(reconcileNativeCredentialAuthority({
+      userId: candidate.id, expectedEmail: candidate.email, evidenceAuditId: evidence.id,
+    })).resolves.toMatchObject({ success: true });
+    await expect(prisma.user.findUniqueOrThrow({ where: { id: candidate.id } }))
+      .resolves.toMatchObject({ credentialAuthority: "NATIVE", accessStatus: "SUSPENDED" });
+    await expect(reconcileNativeCredentialAuthority({
+      userId, expectedEmail: email, evidenceAuditId: evidence.id,
+    })).resolves.toMatchObject({ success: false });
+
+    const bootstrap = await prisma.user.create({ data: {
+      email: `bootstrap-${run}@example.invalid`, name: "Bootstrap Fixture", accessStatus: "SUSPENDED",
+      credential: { create: { passwordHash: await hashHistoricalPassword(password), mustChangePassword: false } },
+    } });
+    await prisma.userRoleAssignment.create({ data: {
+      userId: bootstrap.id, roleId: adminRole.id, scopeType: "GLOBAL", scopeKey: "GLOBAL", createdById: nativeId,
+    } });
+    await prisma.$transaction((tx) => classifyVerifiedNativeAccount(tx, {
+      userId: bootstrap.id, expectedEmail: bootstrap.email!, actorId: null,
+      evidence: { kind: "BOOTSTRAP_ATTESTATION", reference: `synthetic-${run}`, operator: "Operator A", reviewer: "Reviewer B" },
+    }));
+    await expect(prisma.user.findUniqueOrThrow({ where: { id: bootstrap.id } }))
+      .resolves.toMatchObject({ credentialAuthority: "NATIVE", accessStatus: "SUSPENDED" });
+  });
+
+  it("bootstraps one suspended administrator through the offline manifest without touching other accounts", async () => {
+    const role = await prisma.role.findUniqueOrThrow({ where: { key: "ADMIN" } });
+    const target = await prisma.user.create({ data: {
+      email: `offline-${run}@example.invalid`, name: "Offline Synthetic Admin", accessStatus: "SUSPENDED",
+      credential: { create: { passwordHash: await hashHistoricalPassword(password), mustChangePassword: false } },
+    } });
+    await prisma.userRoleAssignment.create({ data: {
+      userId: target.id, roleId: role.id, scopeType: "GLOBAL", scopeKey: "GLOBAL", createdById: target.id,
+    } });
+    const directory = mkdtempSync(join(tmpdir(), "imada-bootstrap-"));
+    const path = join(directory, "manifest.json");
+    const manifest = JSON.stringify({ schema: "imada_qa_disposable", userId: target.id,
+      expectedEmail: target.email, reference: `synthetic-ticket-${run}`,
+      operator: "Synthetic Operator", reviewer: "Synthetic Reviewer" });
+    writeFileSync(path, manifest);
+    const digest = createHash("sha256").update(manifest).digest("hex");
+    const command = ["exec", "tsx", "tools/credential-authority/bootstrap-admin.ts", "--manifest", path, "--sha256", digest];
+    const env = { ...process.env, CALENDAR_CLASSIFICATION_DATABASE_URL: fixtureUrl, CALENDAR_CLASSIFICATION_APPLY: "YES" };
+    try {
+      expect(execFileSync("pnpm", command, { env, encoding: "utf8" })).toContain("DRY_RUN_MANIFEST_VALIDATED");
+      await expect(prisma.user.findUniqueOrThrow({ where: { id: target.id } }))
+        .resolves.toMatchObject({ credentialAuthority: "UNCLASSIFIED" });
+      expect(execFileSync("pnpm", [...command, "--apply"], { env, encoding: "utf8" })).toContain(target.id);
+      await expect(prisma.user.findUniqueOrThrow({ where: { id: target.id } }))
+        .resolves.toMatchObject({ credentialAuthority: "NATIVE", accessStatus: "SUSPENDED" });
+      expect(await prisma.auditLog.count({ where: { entityId: target.id, action: "CLASSIFY_NATIVE_CREDENTIAL_AUTHORITY" } })).toBe(1);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

@@ -24,8 +24,8 @@ describe("Control Horario schema guard", () => {
         return [
           "id", "user_id", "client_id", "client_location_id", "work_date", "timezone",
           "started_at", "ended_at", "duration_minutes", "status", "completed_at", "active_key",
-          "machine_reference", "location", "description", "created_at", "updated_at",
-        ].map((columnName) => ({ columnName })) as T[];
+          "machine_reference", "location", "description", "created_at", "updated_at", "start_reset_used_at", "draft_notified_at",
+        ].map((columnName) => ({ columnName, isNullable: "YES" })) as T[];
       }
       return [{ indexName: "work_logs_active_key_unique", nonUnique: 0 }] as T[];
     };
@@ -42,8 +42,8 @@ describe("Control Horario schema guard", () => {
         return [
           "id", "user_id", "client_id", "client_location_id", "work_date", "timezone",
           "started_at", "ended_at", "duration_minutes", "status", "completed_at", "active_key",
-          "machine_reference", "location", "description", "created_at", "updated_at",
-        ].map((columnName) => ({ columnName })) as T[];
+          "machine_reference", "location", "description", "created_at", "updated_at", "start_reset_used_at", "draft_notified_at",
+        ].map((columnName) => ({ columnName, isNullable: "YES" })) as T[];
       }
       return [] as T[];
     };
