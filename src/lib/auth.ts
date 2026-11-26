@@ -16,6 +16,16 @@ async function findAuthorizedUser(where: { email: string } | { id: string }) {
   return getPrisma().user.findUnique({
     where,
     include: { credential: true, legacyIdentity: true, roleAssignments: { select: { id: true } } },
+  }).catch((error: unknown) => {
+    const code = typeof error === "object" && error !== null && "code" in error ? error.code : null;
+    if (code === "P2022" || code === "P2021") {
+      console.error("AUTHENTICATION_SCHEMA_UNAVAILABLE", {
+        action: "Verify Calendar migrations before serving authentication",
+        migration: "20261126120000_credential_authority_and_recovery",
+      });
+      throw new Error("AUTHENTICATION_SCHEMA_UNAVAILABLE");
+    }
+    throw error;
   });
 }
 

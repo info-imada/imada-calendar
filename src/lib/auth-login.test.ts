@@ -43,6 +43,15 @@ describe("Credentials sign-in account checks", () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
+  it("sanitizes a missing credential authority column without falling back to old credentials", async () => {
+    mocks.findAuthorizedUser.mockRejectedValueOnce(Object.assign(new Error("Invalid prisma.user.findUnique(): calendar_users.credentialAuthority SQL detail"), { code: "P2022" }));
+    await expect(credentialsAuthorize()({ email: "tech@example.com", password: "password" }, {}))
+      .rejects.toThrow("AUTHENTICATION_SCHEMA_UNAVAILABLE");
+    expect(mocks.verifyPassword).not.toHaveBeenCalled();
+    expect(mocks.resolveLegacyAuthentication).not.toHaveBeenCalled();
+    expect(mocks.recordLoginAttempt).not.toHaveBeenCalled();
+  });
+
   it("rejects a linked legacy account that has been deactivated in the source system", async () => {
     mocks.findAuthorizedUser.mockResolvedValue({
       id: "calendar-user-1",
