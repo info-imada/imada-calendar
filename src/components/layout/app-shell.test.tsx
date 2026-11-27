@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppShell } from "@/components/layout/app-shell";
@@ -103,5 +103,28 @@ describe("AppShell", () => {
     expect(screen.getByRole("link", { name: "Administración" })).toHaveAttribute("href", "/settings");
     expect(consoleError).not.toHaveBeenCalledWith(expect.stringContaining("expected a native <button>"));
     consoleError.mockRestore();
+  });
+});
+
+
+describe("Direction C navigation", () => {
+  afterEach(() => { cleanup(); localStorage.clear(); });
+  it("opens the tablet navigation as an accessible overlay and closes with Escape", async () => {
+    mockUseViewportMode.mockReturnValue("tablet");
+    render(<AppShell canAccessAdministration canAccessTeam user={user}><p>Contenido</p></AppShell>);
+    fireEvent.click(screen.getByRole("button", { name: "Expandir navegación" }));
+    expect(screen.getByRole("dialog", { name: "Navegación" })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Navegación" }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Navegación" })).not.toBeInTheDocument());
+  });
+  it("persists the desktop preference without remounting page content", () => {
+    mockUseViewportMode.mockReturnValue("desktop");
+    const { rerender } = render(<AppShell canAccessAdministration canAccessTeam user={user}><input aria-label="Borrador" defaultValue="Trabajo" /></AppShell>);
+    const draft = screen.getByRole("textbox", { name: "Borrador" });
+    fireEvent.click(screen.getByRole("button", { name: "Contraer navegación" }));
+    expect(localStorage.getItem("imada:sidebar-collapsed")).toBe("true");
+    mockUseViewportMode.mockReturnValue("tablet");
+    rerender(<AppShell canAccessAdministration canAccessTeam user={user}><input aria-label="Borrador" defaultValue="Trabajo" /></AppShell>);
+    expect(screen.getByRole("textbox", { name: "Borrador" })).toBe(draft);
   });
 });
