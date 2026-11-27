@@ -117,3 +117,9 @@ Se volvió a inspeccionar CompactRecordRow, PageHeader, PageSummary, DataTable, 
 | `src/lib/internal-return.ts` y `order-return.ts` | AgendaView | La consulta de Agenda se conserva en la sesión de pestaña por ruta y query al navegar a Registro y regresar. Los enlaces siguen usando destinos internos existentes. |
 
 Las primitivas Base UI existentes resuelven los controles adaptados. Las referencias de Revvio aportan composición y relación entre acciones, colección y edición.
+
+## Aplicación en la pasada integral final
+
+Se contrastaron de nuevo `src/components/shared/page-header.tsx` y `src/components/shared/form-dialog-content.tsx` del checkout de Revvio. Del primero se adapta la relación directa entre identidad, ancho útil y acción de página a `components/product/page.tsx`, sin copiar su router ni sus permisos. Del segundo se conserva la responsabilidad de una única superficie y de header/cuerpo/footer en los editores de IMADA. Los formularios pequeños mantienen Dialog compacto; actividades conserva su editor con scroll propio y guardado persistente.
+
+La adaptación utiliza las primitivas Base UI existentes. El logo compartido de IMADA, los tabs sin borde duplicado, las categorías de permisos y las filas de clientes aplican estas decisiones a consumidores reales. La búsqueda de Clientes y la validación junto al campo usan datos y esquemas de IMADA. No se portan lógica de taller, dependencias, autenticación ni acceso de Revvio; esta iteración no obtuvo capturas de sus pantallas privadas.

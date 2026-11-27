@@ -20,3 +20,17 @@
 |/activities/[id]|Deep link autorizado|Route handler|Contrato servidor|Sin rediseño|7|Playwright aislado|Pendiente|Sin cambios previstos|
 |/api/*|PDF/adjuntos/exportación/notificaciones/auth|Contratos existentes|Fuera de presentación|Verificación indirecta|7|Suites existentes|Pendiente|Sin cambios previstos|
 |/e2e-action-probe|Superficie técnica protegida|ActionProbe|No visible en producto|Excluido del rediseño|7|Suites existentes|Pendiente|Excluido|
+
+## Cierre de composición integral
+
+| Ruta → superficie | Problema corregido | Componente | Prueba | Evidencia y estado |
+| --- | --- | --- | --- | --- |
+| Todas las páginas operativas | Máximos de ancho encadenados | AppShell, PageHeader y PageContainer consumidores | Playwright, 18 anchos, ambos motores; aserción de ancho útil | Galería `revision-final-ux`, verificado |
+| Registro → inicio y jornada activa | Bloque estrecho y datos/acción poco relacionados | WorkLogForm | Componentes y lifecycle aislado; capturas adicionales de jornada activa | `chromium-registro-*`, `chromium-jornada-activa-*`, verificado con límites de convivencia conservados |
+| Historial → herramientas | Filtros de escritorio expandían la toolbar | WorkLogFilters/History | Cursor/exportación en componentes; navegador y capturas tablet | `chromium-historial-*`, verificado |
+| Administración → catálogos | Búsqueda ausente, relaciones y ancho insuficientes | AdministrationPage | CRUD sintético; búsqueda por ubicación/código y estado | `chromium-clientes-*`, `chromium-territorios-*`, verificado |
+| Administración → formularios | Errores genéricos sin campo de corrección | Esquemas existentes + validación local | RED/GREEN de país; error/foco de país y cliente en Chromium/WebKit | `settings-*-validation-*`, verificado |
+| Administración → roles | Columna demasiado larga y estado repetido | PermissionMatrix | Componentes; conceder/revocar y 403 efectivo en navegador | `chromium-roles-*`, verificado |
+| Acceso y navegación | Placa de marca duplicada y borde adicional | BrandMark, AuthFrame, Tabs | Componentes, accesos y revisión visual | Capturas de acceso y principales, verificado |
+
+La cobertura completa, las limitaciones y los resultados finales de esta revisión están en `registro-de-tarea-complete-product-redesign.md`. Las capturas anteriores y actuales usan el esquema sintético; sus conteos pueden diferir por nuevos escenarios acumulados.
