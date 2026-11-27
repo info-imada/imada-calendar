@@ -2,6 +2,7 @@ import { withAuth } from "next-auth/middleware";
 
 export default withAuth(
   {
+    secret: process.env.NEXTAUTH_SECRET?.trim(),
     pages: { signIn: "/login" },
     callbacks: { authorized: ({ token }) => Boolean(token) },
   },
