@@ -224,7 +224,7 @@ export function ActivityDetailPanel({
                   {activity.status.name}
                 </Badge>
                 <span className="text-muted-foreground">
-                  {activity.priority.name}
+                  Prioridad {activity.priority.name.toLocaleLowerCase()}
                 </span>
                 {activity.workLog ? (
                   <span className="text-muted-foreground">
@@ -252,7 +252,7 @@ export function ActivityDetailPanel({
                 items={[
                   {
                     label: "Horario",
-                    value: `${formatActivityDateTime(activity.startsAt)} – ${formatActivityDateTime(activity.endsAt)}`,
+                    value: `${formatActivityDateTime(activity.startsAt)} – ${formatActivityDateTime(activity.endsAt)}${activity.allDay ? " · Todo el día" : ""}`,
                   },
                   {
                     label: "Técnico",
@@ -263,57 +263,75 @@ export function ActivityDetailPanel({
                   },
                 ]}
               />
-              {activity.workLog && activity.capabilities.canOpenWorkLog ? (
+              {canUpdate ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <Link
-                    className={cn(
-                      buttonVariants({ variant: "outline" }),
-                      "min-h-11",
-                    )}
-                    href={
-                      activity.capabilities.canContinueWorkLog
-                        ? `/work-logs?activity=${activity.id}`
-                        : `/work-logs?record=${encodeURIComponent(`${activity.workLog.source === "CONTROL_HORARIO" ? "control_horario" : "calendar"}:${activity.workLog.id}`)}`
-                    }
+                  <Button
+                    className="min-h-11 w-full md:w-auto"
+                    onClick={() => {
+                      onOpenChange(false);
+                      onEdit(activity);
+                    }}
+                    type="button"
+                    variant="outline"
                   >
-                    {activity.capabilities.canContinueWorkLog
-                      ? "Continuar registro"
-                      : "Ver registro"}
-                  </Link>
-                  {activity.workLog.sync.gateActive &&
-                  activity.capabilities.canResynchronizeWorkLog ? (
-                    <Button
-                      disabled={pending}
-                      onClick={() => setResynchronizeOpen(true)}
-                      variant="outline"
-                    >
-                      <RefreshCcwIcon /> Resincronizar
-                    </Button>
-                  ) : null}
+                    <PencilIcon /> {activityMessages.actions.edit}
+                  </Button>
                 </div>
-              ) : activity.capabilities.canCreateWorkLog ? (
-                <Link
-                  className={cn(buttonVariants(), "min-h-11")}
-                  href={`/work-logs?activity=${activity.id}`}
-                >
-                  Iniciar registro
-                </Link>
-              ) : !activity.workLog ? (
-                <p className="text-xs text-muted-foreground">
-                  Sin registro de tarea enlazado.
-                </p>
               ) : null}
+              <section aria-label="Registro de tarea" className="space-y-2 border-t border-border-subtle pt-3">
+                <h3 className="text-sm font-semibold">Registro de tarea</h3>
+                {activity.workLog && activity.capabilities.canOpenWorkLog ? (
+                  <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
+                    <Link
+                      className={cn(
+                        buttonVariants({ variant: activity.capabilities.canContinueWorkLog ? "default" : "outline" }),
+                        "min-h-11 w-full md:w-auto",
+                      )}
+                      href={
+                        activity.capabilities.canContinueWorkLog
+                          ? `/work-logs?activity=${activity.id}`
+                          : `/work-logs?record=${encodeURIComponent(`${activity.workLog.source === "CONTROL_HORARIO" ? "control_horario" : "calendar"}:${activity.workLog.id}`)}`
+                      }
+                    >
+                      {activity.capabilities.canContinueWorkLog
+                        ? "Continuar registro"
+                        : "Ver registro"}
+                    </Link>
+                    {activity.workLog.sync.gateActive &&
+                    activity.capabilities.canResynchronizeWorkLog ? (
+                      <Button
+                        disabled={pending}
+                        onClick={() => setResynchronizeOpen(true)}
+                        variant="outline"
+                      >
+                        <RefreshCcwIcon /> Resincronizar
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : activity.capabilities.canCreateWorkLog ? (
+                  <Link
+                    className={cn(buttonVariants(), "min-h-11 w-full md:w-auto")}
+                    href={`/work-logs?activity=${activity.id}`}
+                  >
+                    Iniciar registro
+                  </Link>
+                ) : !activity.workLog ? (
+                  <p className="text-xs text-muted-foreground">
+                    Sin registro de tarea enlazado.
+                  </p>
+                ) : null}
+              </section>
             </section>
             <Tabs defaultValue="summary">
               <TabsList aria-label="Secciones del detalle" className="w-full">
-                <TabsTrigger className="min-h-11 sm:min-h-8" value="summary">
+                <TabsTrigger className="min-h-11 xl:min-h-8" value="summary">
                   {activityMessages.detail.summary}
                 </TabsTrigger>
-                <TabsTrigger className="min-h-11 sm:min-h-8" value="comments">
+                <TabsTrigger className="min-h-11 xl:min-h-8" value="comments">
                   {activityMessages.detail.comments}
                 </TabsTrigger>
                 {activity.capabilities.canReadAudit ? (
-                  <TabsTrigger className="min-h-11 sm:min-h-8" value="audit">
+                  <TabsTrigger className="min-h-11 xl:min-h-8" value="audit">
                     Historial
                   </TabsTrigger>
                 ) : null}
@@ -321,7 +339,7 @@ export function ActivityDetailPanel({
               <TabsContent className="mt-4 space-y-3" value="summary">
                 <DetailSection
                   icon={MapPinIcon}
-                  title="Ubicación y responsable"
+                  title="Ubicación"
                 >
                   <div className="grid gap-4 min-[520px]:grid-cols-2">
                     <DetailField
@@ -398,7 +416,7 @@ export function ActivityDetailPanel({
 
                 <DetailSection
                   icon={ShieldCheckIcon}
-                  title="Estado del ciclo de vida"
+                  title="Estado y seguimiento"
                   tone={isCancelled ? "danger" : "default"}
                 >
                   {isCancelled ? (
@@ -465,22 +483,12 @@ export function ActivityDetailPanel({
                           </Button>
                         </div>
                       </div>
-                      <div className="flex flex-col gap-2 border-t border-border pt-3 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
-                        <Button
-                          className="w-full min-[420px]:w-auto"
-                          onClick={() => {
-                            onOpenChange(false);
-                            onEdit(activity);
-                          }}
-                          type="button"
-                        >
-                          <PencilIcon /> {activityMessages.actions.edit}
-                        </Button>
+                      <div className="flex justify-end border-t border-border pt-3">
                         <DropdownMenu>
                           <DropdownMenuTrigger
                             render={
                               <Button
-                                className="w-full min-[420px]:w-auto"
+                                className="min-h-11 w-full md:w-auto"
                                 variant="outline"
                               />
                             }

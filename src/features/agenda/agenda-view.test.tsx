@@ -105,7 +105,7 @@ describe("AgendaView", () => {
     await user.click(screen.getByRole("tab", { name: "Lista" }));
 
     expect(localStorage.getItem(AGENDA_VIEW_STORAGE_KEY)).toBe("list");
-    expect(screen.getByText("Ana Torres")).toBeVisible();
+    expect(within(screen.getByRole("tabpanel", { name: "Lista" })).getByText("Ana Torres")).toBeVisible();
   });
 
   it("opens mobile status view on a populated state instead of an empty first column", async () => {
@@ -132,11 +132,62 @@ describe("AgendaView", () => {
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
+  it("reconciles the refreshed model while hidden and retains local search when shown again", async () => {
+    const user = userEvent.setup();
+    const view = render(<div hidden={false}><AgendaView embedded model={model} /></div>);
+    await user.type(screen.getByRole("textbox", { name: "Buscar agenda" }), "Mantenimiento");
+    const refreshed = { ...model, activities: [{ ...model.activities[0], title: "Mantenimiento editado", updatedAt: "2026-07-16T13:00:00.000Z" }, { ...model.activities[0], id: "new-activity", title: "Mantenimiento nuevo" }] };
+    view.rerender(<div hidden><AgendaView embedded model={refreshed} /></div>);
+    view.rerender(<div hidden={false}><AgendaView embedded model={refreshed} /></div>);
+    expect(screen.getByRole("textbox", { name: "Buscar agenda" })).toHaveValue("Mantenimiento");
+    expect(screen.getByText("Mantenimiento editado")).toBeVisible();
+    expect(screen.getByText("Mantenimiento nuevo")).toBeVisible();
+    expect(screen.queryByText("Mantenimiento Panamá")).not.toBeInTheDocument();
+    view.rerender(<div hidden={false}><AgendaView embedded model={{ ...refreshed, activities: [] }} /></div>);
+    expect(screen.queryByText("Mantenimiento editado")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Buscar agenda" })).toHaveValue("Mantenimiento");
+  });
+
+  it("retains an optimistic move across a model refresh and rolls back to the latest server state", async () => {
+    let resolveStatus!: (value: { success: false; errorCode: string }) => void;
+    mocks.changeActivityStatus.mockReturnValue(new Promise((resolve) => { resolveStatus = resolve; }));
+    const user = userEvent.setup();
+    const view = render(<AgendaView model={model} />);
+    await user.click(screen.getByRole("tab", { name: "Por estado" }));
+    await user.click(within(screen.getByTestId("status-column-PLANNED")).getByRole("button", { name: "Acciones de Mantenimiento Panamá" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Mover a En progreso" }));
+    view.rerender(<AgendaView model={{ ...model, activities: [{ ...model.activities[0], title: "Mantenimiento actualizado", status: catalog.statuses[3] }] }} />);
+    expect(within(screen.getByTestId("status-column-IN_PROGRESS")).getByText("Mantenimiento actualizado")).toBeVisible();
+    resolveStatus({ success: false, errorCode: "FORBIDDEN" });
+    await waitFor(() => expect(within(screen.getByTestId("status-column-BLOCKED")).getByText("Mantenimiento actualizado")).toBeVisible());
+  });
+
   it("shows a functional empty state with creation still available", () => {
     render(<AgendaView model={{ ...model, activities: [] }} />);
 
     expect(screen.getByText("Aún no hay actividades")).toBeVisible();
     expect(screen.getAllByRole("button", { name: "Nueva actividad" })[0]).toBeEnabled();
+  });
+
+  it("keeps one page creation action and makes an empty search easy to reset", async () => {
+    const user = userEvent.setup();
+    render(<AgendaView model={model} />);
+    expect(screen.getAllByRole("button", { name: "Nueva actividad" })).toHaveLength(1);
+    await user.type(screen.getByRole("textbox", { name: "Buscar agenda" }), "sin coincidencia");
+    await user.click(screen.getByRole("button", { name: "Borrar búsqueda" }));
+    expect(screen.getByRole("textbox", { name: "Buscar agenda" })).toHaveValue("");
+    expect(screen.getByText("Mantenimiento Panamá")).toBeVisible();
+  });
+
+  it("groups the agenda by the same operational day used in its schedule", () => {
+    render(<AgendaView model={{ ...model, activities: [{ ...model.activities[0], startsAt: "2026-07-16T02:00:00.000Z", endsAt: "2026-07-16T03:00:00.000Z" }] }} />);
+    expect(screen.getByRole("heading", { name: "miércoles, 15 de julio" })).toBeVisible();
+    expect(screen.getByText("21:00–22:00")).toBeVisible();
+  });
+
+  it("labels an all-day activity without implying a timed appointment", () => {
+    render(<AgendaView model={{ ...model, activities: [{ ...model.activities[0], allDay: true }] }} />);
+    expect(screen.getByText("Todo el día")).toBeVisible();
   });
 
   it("keeps secondary filters progressive on desktop while leaving search visible", async () => {
@@ -208,9 +259,17 @@ describe("AgendaView", () => {
   it("shows the normalized customer name while retaining the full activity title", () => {
     const longTitle = "Mantenimiento preventivo de equipos y verificación completa de la instalación en Panamá";
     render(<AgendaView model={{ ...model, activities: [{ ...model.activities[0], title: longTitle, customer: { id: "imada", name: "IMADA — Control Horario", isActive: true } }] }} />);
-    const activityButton = screen.getByRole("button", { name: (name) => name.startsWith(longTitle) });
+    const activityButton = screen.getByText(longTitle).closest("button")!;
+    expect(activityButton).toHaveClass("h-auto");
     expect(activityButton).toHaveTextContent("IMADA");
     expect(activityButton).not.toHaveTextContent("IMADA — Control Horario");
+  });
+
+  it("keeps all quick filters in one internal scroll row and places the result count beside the views", () => {
+    mocks.mobile = true;
+    render(<AgendaView model={model} />);
+    expect(screen.getByLabelText("Filtros rápidos")).toHaveClass("flex-nowrap", "overflow-x-auto");
+    expect(screen.getByRole("status").parentElement).toContainElement(screen.getByRole("tab", { name: "Lista" }));
   });
 
   it("does not show a linked shared record with an unavailable status as active", () => {
