@@ -19,7 +19,7 @@ function themeBlock(selector: string) {
 
 describe("product design token contract", () => {
   it("defines shared density, layout and touch targets", () => {
-    expect(globalStyles).toContain("--content-max: 106rem");
+    expect(globalStyles).toContain("--content-max: 120rem");
     expect(globalStyles).toContain("--touch-target: 2.75rem");
     expect(globalStyles).toContain(".intentional-scroll");
   });
@@ -74,5 +74,24 @@ describe("product design token contract", () => {
     expect(globalStyles).toContain("--color-input: var(--input-border)");
     expect(globalStyles).toContain("--color-input-surface: var(--input)");
     expect(controlStyles).toContain("border-input bg-input-surface");
+  });
+});
+
+function luminance(hex: string) {
+  const rgb = hex.match(/\w\w/g)!.map((part) => parseInt(part, 16) / 255).map((c) => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+  return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
+}
+function contrast(a: string, b: string) {
+  const values = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (values[0] + .05) / (values[1] + .05);
+}
+describe("Direction C accessible color pairs", () => {
+  it("uses dark text on the IMADA primary fill", () => {
+    expect(contrast("34b27b", "07130e")).toBeGreaterThanOrEqual(4.5);
+  });
+  it("keeps link and secondary copy readable on each neutral surface", () => {
+    for (const [fg, bg] of [["15764e", "ffffff"], ["666666", "f7f7f7"], ["79d8a9", "1c1c1c"], ["a3a3a3", "171717"]]) {
+      expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

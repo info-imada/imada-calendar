@@ -42,7 +42,7 @@ export function MetadataRow({
       {items.map((item) => (
         <div className="min-w-0" key={item.label}>
           <dt className="text-xs text-muted-foreground">{item.label}</dt>
-          <dd className="mt-1 min-w-0 truncate text-sm font-medium">{item.value ?? "Sin información"}</dd>
+          <dd className="mt-1 min-w-0 wrap-anywhere text-sm font-medium">{item.value ?? "Sin información"}</dd>
         </div>
       ))}
     </dl>

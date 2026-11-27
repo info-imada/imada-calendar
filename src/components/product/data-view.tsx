@@ -16,8 +16,8 @@ export function ResponsiveDataView({
   if (tablet) {
     return (
       <div className={cn("min-w-0", className)}>
-        <div className="hidden min-[1152px]:block" data-testid="desktop-data-view">{desktop}</div>
-        <div className="hidden min-[768px]:max-[1151px]:block" data-testid="tablet-data-view">{tablet}</div>
+        <div className="hidden min-[1280px]:block" data-testid="desktop-data-view">{desktop}</div>
+        <div className="hidden min-[768px]:max-[1279px]:block" data-testid="tablet-data-view">{tablet}</div>
         <div className="min-[768px]:hidden" data-testid="mobile-data-view">{mobile}</div>
       </div>
     );
@@ -25,8 +25,8 @@ export function ResponsiveDataView({
 
   return (
     <div className={cn("min-w-0", className)}>
-      <div className="hidden md:block" data-testid="desktop-data-view">{desktop}</div>
-      <div className="md:hidden" data-testid="mobile-data-view">{mobile}</div>
+      <div className="hidden min-[1280px]:block" data-testid="desktop-data-view">{desktop}</div>
+      <div className="min-[1280px]:hidden" data-testid="mobile-data-view">{mobile}</div>
     </div>
   );
 }

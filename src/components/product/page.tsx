@@ -53,7 +53,7 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        "flex min-w-0 flex-col gap-4 min-[1152px]:flex-row min-[1152px]:items-end min-[1152px]:justify-between",
+        "flex min-w-0 flex-col gap-4 min-[1280px]:flex-row min-[1280px]:items-end min-[1280px]:justify-between",
         density === "compact" && "page-header-compact",
       )}
     >
@@ -71,7 +71,7 @@ export function PageHeader({
         <div className="flex flex-wrap items-center gap-2">
           <h1
             className={cn(
-              "font-display text-2xl font-semibold tracking-tight text-balance sm:text-3xl",
+              "page-heading-compact font-display font-semibold tracking-tight text-balance",
               density === "compact" &&
                 "page-heading-compact text-2xl sm:text-2xl",
             )}
@@ -95,7 +95,7 @@ export function PageHeader({
         ) : null}
       </div>
       {actions ? (
-        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto min-[1152px]:justify-end *:w-full sm:*:w-auto" data-primary-action="true" data-slot="page-header-actions" data-testid="page-header-actions">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto min-[1280px]:justify-end *:w-full sm:*:w-auto" data-primary-action="true" data-slot="page-header-actions" data-testid="page-header-actions">
           {actions}
         </div>
       ) : null}
@@ -107,7 +107,7 @@ export function PageToolbar({ children, className }: PageContainerProps) {
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col gap-3 min-[1152px]:flex-row min-[1152px]:items-center",
+        "flex min-w-0 flex-col gap-3 min-[1280px]:flex-row min-[1280px]:items-center",
         className,
       )}
     >
@@ -237,7 +237,7 @@ export function StatSummary({
   return (
     <dl
       className={cn(
-        "grid grid-cols-2 gap-2 sm:gap-3 min-[1152px]:grid-cols-4",
+        "grid grid-cols-2 gap-2 sm:gap-3 min-[1280px]:grid-cols-4",
         className,
       )}
     >

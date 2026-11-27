@@ -82,7 +82,7 @@ export function FormActions({
   return (
     <div
       className={cn(
-        "sticky bottom-0 z-10 -mx-4 mt-auto flex min-w-0 flex-col-reverse gap-2 border-t border-border bg-background/96 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur [*:min-h-11 *:w-full sm:flex-row sm:justify-end sm:*:w-auto",
+        "sticky bottom-0 z-10 -mx-4 mt-auto flex min-w-0 flex-col-reverse gap-2 border-t border-border bg-background/96 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur *:min-h-11 *:w-full sm:flex-row sm:justify-end sm:*:w-auto",
         className,
       )}
       data-slot="sticky-form-actions"
@@ -133,7 +133,7 @@ export function ResponsiveSheet({
           )}
           data-scroll-surface="responsive"
         >
-          <DrawerHeader className="relative min-w-0 gap-1 border-b border-border pr-12 text-left *:min-w-0">
+          <DrawerHeader className="relative shrink-0 min-w-0 shrink-0 gap-1 border-b border-border pr-12 text-left *:min-w-0">
             {eyebrow ? <p className="label-overline">{eyebrow}</p> : null}
             <DrawerTitle className={cn(heading && "label-overline")}>
               {title}
@@ -168,7 +168,7 @@ export function ResponsiveSheet({
         className="w-full! min-w-0 overflow-hidden sm:max-w-2xl!"
         data-scroll-surface="responsive"
       >
-        <SheetHeader className="gap-1 border-b border-border pr-12">
+        <SheetHeader className="shrink-0 gap-1 border-b border-border pr-12">
           {eyebrow ? <p className="label-overline">{eyebrow}</p> : null}
           <SheetTitle className={cn(heading && "label-overline")}>
             {title}
