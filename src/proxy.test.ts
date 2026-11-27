@@ -29,6 +29,21 @@ describe("proxy matcher", () => {
 });
 
 describe("proxy session validation", () => {
+  it("reads the secure session cookie even if proxy environment URL is not HTTPS", async () => {
+    vi.stubEnv("NEXTAUTH_URL", "http://localhost:3000");
+    vi.stubEnv("NEXTAUTH_SECRET", "synthetic-session-secret");
+    vi.resetModules();
+    const { default: proxy } = await import("@/proxy");
+    const token = await encode({ token: { sub: "synthetic-user" }, secret: "synthetic-session-secret" });
+    const request = Object.assign(new NextRequest("https://imada-calendar.vercel.app/work-logs", {
+      headers: { cookie: `__Secure-next-auth.session-token=${token}` },
+    }), { nextauth: { token: null } });
+
+    const response = await proxy(request, {} as NextFetchEvent);
+
+    expect(response?.headers.get("location")).toBeFalsy();
+  });
+
   it("still redirects requests without a session", async () => {
     vi.stubEnv("NEXTAUTH_URL", "https://imada-calendar.vercel.app");
     vi.stubEnv("NEXTAUTH_SECRET", "synthetic-session-secret");
