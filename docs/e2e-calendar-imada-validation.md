@@ -130,11 +130,13 @@ con metadata ausente siguen siendo compatibles.
 
 ### Flujo funcional controlado de la bandeja
 
-La prueba opt-in `tools/notification-inbox.integration.test.ts` solo puede
-ejecutarse con `RUN_CALENDAR_DEV_INTEGRATION=true` y exige que el nombre de la
-base sea exactamente `sys_control_horario_calendar_dev`. Crea evidencia
-auditable marcada `[E2E CALENDAR IMADA DEV]`; no tiene dispatcher de correo,
-no toca tablas Laravel y no ejecuta escrituras compartidas.
+La prueba `tools/notification-inbox.integration.test.ts` se ejecuta en MariaDB
+desechable con `IMADA_ISOLATED_QA=1` e `IMADA_ISOLATED_DATABASE_QA=1`.
+Verifica la URL local y el marcador del esquema antes de crear cuentas
+`@example.invalid`. Reproduce los eventos, el aislamiento de la bandeja,
+la lectura individual y masiva y la deduplicación del outbox. La prueba no
+envía correo ni escribe en tablas Laravel. La tabla siguiente conserva el
+resultado histórico de la ejecución en desarrollo.
 
 | Entidad | ID de desarrollo | Resultado |
 | --- | --- | --- |
