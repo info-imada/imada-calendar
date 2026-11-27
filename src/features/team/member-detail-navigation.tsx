@@ -22,7 +22,7 @@ export function MemberDetailNavigation({
   const visibleOptions = showAdvanced ? options : options.slice(0, 2);
   return (
     <>
-      <div className="min-w-0 space-y-2 sm:hidden">
+      <div className="min-w-0 space-y-2 md:hidden">
         <Label htmlFor="member-detail-section">Sección</Label>
         <Select onValueChange={(next) => onValueChange(next ?? "summary")} value={value}>
           <SelectTrigger id="member-detail-section" className="min-h-11 w-full min-w-0" aria-label="Sección del usuario">
@@ -35,7 +35,7 @@ export function MemberDetailNavigation({
           </SelectContent>
         </Select>
       </div>
-      <TabsList className={showAdvanced ? "hidden w-full grid-cols-3 sm:grid" : "hidden w-full grid-cols-2 sm:grid"}>
+      <TabsList className={showAdvanced ? "hidden w-full grid-cols-3 md:grid" : "hidden w-full grid-cols-2 md:grid"}>
         <TabsTrigger value="summary">Resumen</TabsTrigger>
         <TabsTrigger value="permissions">Acceso</TabsTrigger>
         {showAdvanced ? <TabsTrigger value="access">Configuración</TabsTrigger> : null}

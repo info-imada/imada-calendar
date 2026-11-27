@@ -1,17 +1,21 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const viewport = vi.hoisted(() => ({ mobile: false }));
 const mocks = vi.hoisted(() => ({
   createCountry: vi.fn(),
+  createCustomer: vi.fn(),
+  createCustomerLocation: vi.fn(),
   createTeam: vi.fn(),
   deleteCountry: vi.fn(),
   deleteCustomer: vi.fn(),
   deleteTeam: vi.fn(),
   refresh: vi.fn(),
   setRolePermission: vi.fn(),
+  setCustomerLocationStatus: vi.fn(),
   updateCustomer: vi.fn(),
+  updateCustomerLocation: vi.fn(),
   updateTeam: vi.fn(),
 }));
 
@@ -19,12 +23,16 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.mobile }));
 vi.mock("@/app/actions/administration", () => ({
   createCountry: mocks.createCountry,
+  createCustomer: mocks.createCustomer,
+  createCustomerLocation: mocks.createCustomerLocation,
   createTeam: mocks.createTeam,
   deleteCountry: mocks.deleteCountry,
   deleteCustomer: mocks.deleteCustomer,
   deleteTeam: mocks.deleteTeam,
   setCustomerStatus: vi.fn(),
+  setCustomerLocationStatus: mocks.setCustomerLocationStatus,
   updateCustomer: mocks.updateCustomer,
+  updateCustomerLocation: mocks.updateCustomerLocation,
   updateTeam: mocks.updateTeam,
 }));
 vi.mock("@/app/actions/authorization", () => ({
@@ -76,6 +84,30 @@ describe("AdministrationPage", () => {
     expect(screen.getByRole("textbox", { name: "Nombre de ubicación Planta Norte" })).toBeVisible();
   });
 
+  it("keeps location rename, status and creation actions reachable within the expanded customer", async () => {
+    const user = userEvent.setup();
+    mocks.updateCustomerLocation.mockResolvedValue({ success: true });
+    mocks.setCustomerLocationStatus.mockResolvedValue({ success: true });
+    mocks.createCustomerLocation.mockResolvedValue({ success: true });
+    render(<AdministrationPage model={{
+      countries: [], roles: [],
+      customers: [{ id: "customer-1", name: "Cliente Uno", code: null, isActive: true, locations: [{ id: "location-1", name: "Planta Norte", isActive: true }] }],
+    }} />);
+    await user.click(screen.getByRole("tab", { name: "Clientes" }));
+    await user.click(screen.getByText("Ubicaciones (1)"));
+    const location = screen.getByRole("textbox", { name: "Nombre de ubicación Planta Norte" });
+    await user.clear(location);
+    await user.type(location, "Planta Sur");
+    await user.click(screen.getByRole("button", { name: "Guardar ubicación Planta Norte" }));
+    await waitFor(() => expect(mocks.updateCustomerLocation).toHaveBeenCalledWith({ customerId: "customer-1", locationId: "location-1", name: "Planta Sur" }));
+    await user.click(screen.getByRole("button", { name: "Desactivar ubicación Planta Norte" }));
+    await waitFor(() => expect(mocks.setCustomerLocationStatus).toHaveBeenCalledWith({ locationId: "location-1", isActive: false }));
+    await user.type(screen.getByRole("textbox", { name: "Nueva ubicación para Cliente Uno" }), "Almacén");
+    await user.click(screen.getByRole("button", { name: "Añadir ubicación" }));
+    await waitFor(() => expect(mocks.createCustomerLocation).toHaveBeenCalledWith({ customerId: "customer-1", name: "Almacén" }));
+    expect(screen.getByRole("textbox", { name: "Nueva ubicación para Cliente Uno" })).toHaveValue("");
+  });
+
   it("displays the legacy IMADA label compactly while editing and saving its stored name unchanged", async () => {
     const user = userEvent.setup();
     mocks.updateCustomer.mockResolvedValue({ success: true });
@@ -111,6 +143,51 @@ describe("AdministrationPage", () => {
 
     expect(screen.getByText("Rol de sistema · solo lectura")).toBeVisible();
     expect(screen.getByRole("checkbox", { name: "Consultar actividades para Técnico" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("checkbox", { name: "Consultar actividades para Técnico" })).toHaveAccessibleDescription("Permitido · No editable");
+  });
+
+  it("explains a pending permission change and restores the current state when cancelled", async () => {
+    const user = userEvent.setup();
+    render(<AdministrationPage model={{
+      actorPriority: 500,
+      countries: [],
+      permissions: [{ category: "Actividades", id: "permission-create", key: "activity:create", label: "Crear actividades" }],
+      roles: [{ id: "role-custom", key: "CAMPO", name: "Campo", priority: 200, permissionIds: [] }],
+    }} />);
+    await user.click(screen.getByRole("tab", { name: "Roles y permisos" }));
+    const control = screen.getByRole("checkbox", { name: "Crear actividades para Campo" });
+    expect(control).toHaveAccessibleDescription("No permitido");
+    await user.click(control);
+    expect(control).not.toBeChecked();
+    expect(control).toHaveAccessibleDescription("Cambio pendiente · Permitir");
+    expect(mocks.setRolePermission).not.toHaveBeenCalled();
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Volver" }));
+    expect(control).toHaveAccessibleDescription("No permitido");
+    expect(mocks.setRolePermission).not.toHaveBeenCalled();
+  });
+
+  it("keeps a confirmed removal pending and disabled until the protected action finishes", async () => {
+    const user = userEvent.setup();
+    let finish: ((result: { success: true }) => void) | undefined;
+    mocks.setRolePermission.mockReturnValue(new Promise<{ success: true }>((resolve) => { finish = resolve; }));
+    render(<AdministrationPage model={{
+      actorPriority: 500, countries: [],
+      permissions: [{ category: "Actividades", id: "permission-read", key: "activity:read", label: "Consultar actividades" }],
+      roles: [{ id: "role-custom", key: "CAMPO", name: "Campo", priority: 200, permissionIds: ["permission-read"] }],
+    }} />);
+    await user.click(screen.getByRole("tab", { name: "Roles y permisos" }));
+    const control = screen.getByRole("checkbox", { name: "Consultar actividades para Campo" });
+    control.focus();
+    await user.keyboard("[Space]");
+    expect(mocks.setRolePermission).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Retirar permiso" }));
+    expect(control).toBeChecked();
+    expect(control).toHaveAttribute("aria-disabled", "true");
+    expect(control).toHaveAccessibleDescription("Cambio pendiente · Retirar");
+    expect(mocks.setRolePermission).toHaveBeenCalledWith({ roleId: "role-custom", permissionId: "permission-read", enabled: false });
+    finish?.({ success: true });
+    await waitFor(() => expect(control).not.toHaveAttribute("aria-disabled", "true"));
+    expect(control).toHaveAccessibleDescription("Permitido");
   });
 
   it("guides an administrator to create the empty operational catalog", () => {
@@ -196,7 +273,7 @@ describe("AdministrationPage", () => {
     expect(screen.getByRole("button", { name: "Editar equipo Soporte Panamá" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Editar equipo Soporte Panamá" }));
     expect(screen.getByText("Editar equipo")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
     fireEvent.click(screen.getByRole("button", { name: "Eliminar equipo Soporte Panamá" }));
     expect(screen.getByRole("alertdialog", { name: "Eliminar equipo" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Eliminar equipo" }));

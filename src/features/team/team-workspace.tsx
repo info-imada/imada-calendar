@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import {
   CopyIcon,
+  ChevronRightIcon,
   FilterXIcon,
   KeyRoundIcon,
   LockKeyholeIcon,
@@ -12,7 +13,6 @@ import {
   ShieldCheckIcon,
   UserCheckIcon,
   UserCogIcon,
-  UserRoundIcon,
   UserXIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -144,6 +144,11 @@ function initials(name: string) {
     .toUpperCase();
 }
 
+// Presentation only: stored scope labels and assignment payloads stay intact.
+function displayScope(label: string) {
+  return /^(global\s*·\s*)+global$/i.test(label.trim()) ? "Global" : label;
+}
+
 function MemberDetail({
   member,
   model,
@@ -167,8 +172,8 @@ function MemberDetail({
   );
   const [roleId, setRoleId] = useState(
     currentAssignment?.roleId ??
-      model.roles.find((role) => role.priority < model.actorPriority)?.id ??
-      "",
+    model.roles.find((role) => role.priority < model.actorPriority)?.id ??
+    "",
   );
   const [permissionId, setPermissionId] = useState(
     model.permissions[0]?.id ?? "",
@@ -196,7 +201,7 @@ function MemberDetail({
   }
 
   return (
-    <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4 sm:px-6">
+    <div className="mx-auto min-h-0 w-full min-w-0 max-w-2xl flex-1 overflow-x-hidden overflow-y-auto px-4 py-4 md:px-6">
       {model.isGlobalAdmin && !isSelf ? (
         <div className="mb-3 flex justify-end">
           <Button
@@ -219,13 +224,14 @@ function MemberDetail({
           value={section}
         />
 
-        <TabsContent className="space-y-3 pt-3" value="summary">
+        <TabsContent className="min-w-0 space-y-2 divide-y divide-border-subtle pt-3" value="summary">
           <FormSection
             density="compact"
+            surface="plain"
             description="Identidad y situación operativa actual."
             title="Perfil"
           >
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 md:grid-cols-2">
               <div>
                 <p className="text-xs text-muted-foreground">Correo</p>
                 <p className="mt-1 break-all text-sm font-medium">
@@ -260,6 +266,7 @@ function MemberDetail({
           </FormSection>
           <FormSection
             density="compact"
+            surface="plain"
             description="Roles asignados y territorio donde aplican."
             title="Roles y alcance"
           >
@@ -267,15 +274,15 @@ function MemberDetail({
               <div className="space-y-2">
                 {member.assignments.map((assignment) => (
                   <div
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border-subtle p-3"
+                    className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle py-3 last:border-0"
                     key={assignment.id}
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-medium">
                         {assignment.roleName}
                       </p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {assignment.scopeLabel}
+                      <p className="wrap-break-word text-xs text-muted-foreground">
+                        {displayScope(assignment.scopeLabel)}
                       </p>
                     </div>
                     {canMutate ? (
@@ -308,7 +315,7 @@ function MemberDetail({
           </FormSection>
         </TabsContent>
 
-        <TabsContent className="space-y-3 pt-3" value="permissions">
+        <TabsContent className="min-w-0 space-y-2 divide-y divide-border-subtle pt-3" value="permissions">
           {member.permissionScopes?.length ? (
             member.permissionScopes.map((scope) => {
               const categories = scope.permissions.reduce(
@@ -323,25 +330,22 @@ function MemberDetail({
               return (
                 <FormSection
                   density="compact"
+                  surface="plain"
                   key={scope.key}
-                  title={scope.label}
+                  title={displayScope(scope.label)}
                 >
                   {[...categories.entries()].map(([category, permissions]) => (
                     <div key={category}>
                       <p className="label-overline mb-2">{category}</p>
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="divide-y divide-border-subtle">
                         {permissions.map((permission) => (
-                          <Badge
-                            className={
-                              permission.source === "override"
-                                ? "status-info"
-                                : undefined
-                            }
+                          <div
+                            className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-sm"
                             key={permission.key}
-                            variant="outline"
                           >
-                            {permission.label}
-                          </Badge>
+                            <span className="min-w-0 wrap-break-word">{permission.label}</span>
+                            <span className="text-xs text-muted-foreground">Permitido · {permission.source === "override" ? "Excepción" : "Por rol"}</span>
+                          </div>
                         ))}
                       </div>
                     </div>
@@ -360,6 +364,7 @@ function MemberDetail({
           )}
           <FormSection
             density="compact"
+            surface="plain"
             description="Excepciones explícitas aplicadas sobre los permisos heredados."
             title="Overrides"
           >
@@ -367,7 +372,7 @@ function MemberDetail({
               <div className="space-y-2">
                 {member.overrides.map((override) => (
                   <div
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border-subtle p-3"
+                    className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle py-3 last:border-0"
                     key={override.id}
                   >
                     <div className="min-w-0">
@@ -380,14 +385,14 @@ function MemberDetail({
                           }
                           variant="outline"
                         >
-                          {override.effect === "DENY" ? "Denegar" : "Conceder"}
+                          {override.effect === "DENY" ? "No permitido" : "Permitido"}
                         </Badge>
                         <p className="text-sm font-medium">
                           {override.permissionLabel}
                         </p>
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {override.scopeLabel}
+                        {displayScope(override.scopeLabel)}
                       </p>
                     </div>
                     {model.isGlobalAdmin && !isSelf ? (
@@ -423,7 +428,7 @@ function MemberDetail({
         </TabsContent>
 
         {model.isGlobalAdmin && !isSelf ? (
-          <TabsContent className="space-y-3 pt-3" value="access">
+          <TabsContent className="min-w-0 space-y-2 divide-y divide-border-subtle pt-3" value="access">
             {!canMutate ? (
               <Alert>
                 <ShieldCheckIcon />
@@ -439,11 +444,12 @@ function MemberDetail({
             {canMutate && assignableRoles.length ? (
               <FormSection
                 density="compact"
-                description="El backend volverá a validar prioridad y contención territorial."
+                surface="plain"
+                description="Elige el rol y el territorio donde aplicará."
                 title="Asignar rol"
               >
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-2 sm:col-span-2">
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="space-y-2">
                     <Label>Rol</Label>
                     <Select
                       onValueChange={(value) => setRoleId(value ?? "")}
@@ -466,7 +472,7 @@ function MemberDetail({
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="space-y-2 sm:col-span-2">
+                  <div className="space-y-2">
                     <Label>Alcance</Label>
                     <Select
                       onValueChange={(value) =>
@@ -557,6 +563,7 @@ function MemberDetail({
                   ) : null}
                 </div>
                 <Button
+                  className="min-h-11 w-full md:w-auto xl:min-h-9"
                   disabled={
                     !roleId ||
                     (scopeType === "COUNTRY" && !countryId) ||
@@ -585,11 +592,12 @@ function MemberDetail({
             {model.isGlobalAdmin && !isSelf ? (
               <FormSection
                 density="compact"
+                surface="plain"
                 description="DENY siempre prevalece sobre permisos heredados o concedidos."
                 title="Excepción individual"
               >
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-2 sm:col-span-2">
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="space-y-2 md:col-span-2">
                     <Label>Permiso</Label>
                     <Select
                       onValueChange={(value) => setPermissionId(value ?? "")}
@@ -729,6 +737,7 @@ function MemberDetail({
                   ) : null}
                 </div>
                 <Button
+                  className="min-h-11 w-full md:w-auto xl:min-h-9"
                   disabled={
                     !permissionId ||
                     (scopeType === "COUNTRY" && !countryId) ||
@@ -761,10 +770,11 @@ function MemberDetail({
             {model.isGlobalAdmin && !isSelf ? (
               <FormSection
                 density="compact"
-                description="Acciones sensibles disponibles únicamente para ADMIN GLOBAL."
+                surface="plain"
+                description="Controla el acceso y recupera las credenciales del usuario."
                 title="Estado y autenticación"
               >
-                <div className="flex flex-wrap gap-2">
+                <div className="flex min-w-0 flex-col gap-2 md:flex-row md:flex-wrap">
                   {member.accessStatus !== "ACTIVE" ? (
                     <Button
                       onClick={() =>
@@ -954,7 +964,7 @@ export function TeamWorkspace({
           </span>
         }
       >
-        <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="flex w-full min-w-0 flex-col gap-2 md:flex-row md:items-center">
           <div className="relative min-w-0 flex-1">
             <SearchIcon
               aria-hidden="true"
@@ -962,7 +972,7 @@ export function TeamWorkspace({
             />
             <Input
               aria-label="Buscar personas"
-              className="min-h-11 w-full pl-9 sm:min-h-0"
+              className="min-h-11 w-full pl-9 xl:min-h-0"
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Buscar por nombre, correo o alcance"
               value={query}
@@ -970,7 +980,7 @@ export function TeamWorkspace({
           </div>
           <FilterBar
             activeCount={status !== "ALL" ? 1 : 0}
-            className="flex w-full gap-2 sm:w-auto"
+            className="flex w-full gap-2 md:w-auto"
             label="Filtrar usuarios"
           >
             <Select
@@ -981,7 +991,7 @@ export function TeamWorkspace({
             >
               <SelectTrigger
                 aria-label="Filtrar por estado"
-                className="min-h-11 w-full sm:min-h-0 sm:w-48"
+                className="min-h-11 w-full xl:min-h-0 md:w-48"
               >
                 <SelectValue>
                   {status === "ALL"
@@ -1006,7 +1016,7 @@ export function TeamWorkspace({
           </FilterBar>
           {activeFilterCount ? (
             <Button
-              className="min-h-11 sm:min-h-0"
+              className="min-h-11 xl:min-h-0"
               onClick={() => {
                 setQuery("");
                 setStatus("ALL");
@@ -1020,94 +1030,55 @@ export function TeamWorkspace({
         </div>
       </OperationalToolbar>
 
-      <div className="mt-4 divide-y divide-border-subtle border-y border-border-subtle">
-            {filteredMembers.map((member) => {
-              const accessStatus = member.accessStatus ?? "ACTIVE";
-              return (
-                <button
-                  className="group flex w-full min-w-0 items-start gap-3 rounded-lg px-2 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:items-center sm:px-3"
-                  key={member.id}
-                  onClick={() => setSelectedId(member.id)}
-                  type="button"
-                >
-                  <Avatar className="size-9 shrink-0">
-                    <AvatarFallback>{initials(member.name)}</AvatarFallback>
-                  </Avatar>
-                  <div className="min-w-0 flex-1">
+      <ul className="mt-4 divide-y divide-border-subtle border-y border-border-subtle" aria-label="Personas del equipo">
+        {filteredMembers.map((member) => {
+          const accessStatus = member.accessStatus ?? "ACTIVE";
+          const roleNames = [...new Set(
+            member.assignments?.map((assignment) => assignment.roleName),
+          )].join(", ") || "Sin rol";
+          const scopes = [...new Set(
+            member.assignments?.map((assignment) => displayScope(assignment.scopeLabel)),
+          )].join(" · ") || displayScope(member.scope ?? "Sin alcance");
+          return (
+            <li key={member.id} className="min-w-0">
+              <button
+                className="group flex w-full min-w-0 items-start gap-3 px-1 py-4 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring md:px-3 xl:items-center xl:py-3"
+                onClick={() => setSelectedId(member.id)}
+                type="button"
+              >
+                <Avatar className="size-9 shrink-0">
+                  <AvatarFallback>{initials(member.name)}</AvatarFallback>
+                </Avatar>
+                <div className="grid min-w-0 flex-1 gap-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.75fr)] xl:items-center xl:gap-4">
+                  <div className="min-w-0">
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                      <p className="min-w-0 wrap-break-word text-sm font-medium">
-                        {member.name}
-                      </p>
-                      <Badge
-                        className={statusClasses[accessStatus]}
-                        variant="outline"
-                      >
-                        {statusLabels[accessStatus]}
-                      </Badge>
+                      <p className="min-w-0 wrap-break-word text-sm font-medium">{member.name}</p>
+                      <Badge className={statusClasses[accessStatus]} variant="outline">{statusLabels[accessStatus]}</Badge>
                     </div>
-                    <p className="break-all text-xs text-muted-foreground">
-                      {member.email}
-                    </p>
-                    <div className="mt-1.5 space-y-0.5 text-xs md:hidden">
-                      <p className="wrap-break-word font-medium">
-                        {member.assignments
-                          ?.map((assignment) => assignment.roleName)
-                          .join(", ") || "Sin rol"}
-                      </p>
-                      <p className="wrap-break-word text-muted-foreground">
-                        {member.assignments
-                          ?.map((assignment) => assignment.scopeLabel)
-                          .join(" · ") ||
-                          member.scope ||
-                          "Sin alcance"}
-                      </p>
-                    </div>
-                    <p className="mt-1.5 wrap-break-word text-xs text-muted-foreground sm:hidden">
-                      {member.activities} próximas ·{" "}
-                      {member.nextAbsence
-                        ? `Ausencia ${member.nextAbsence}`
-                        : "Disponible"}
-                    </p>
+                    <p className="mt-0.5 break-all text-xs text-muted-foreground">{member.email}</p>
                   </div>
-                  <div className="hidden min-w-0 flex-1 md:block">
-                    <p className="truncate text-xs font-medium">
-                      {member.assignments
-                        ?.map((assignment) => assignment.roleName)
-                        .join(", ") || "Sin rol"}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {member.assignments
-                        ?.map((assignment) => assignment.scopeLabel)
-                        .join(" · ") ||
-                        member.scope ||
-                        "Sin alcance"}
-                    </p>
+                  <div className="min-w-0 text-xs">
+                    <p className="wrap-break-word font-medium">{roleNames}</p>
+                    <p className="mt-0.5 wrap-break-word text-muted-foreground">{scopes}</p>
                   </div>
-                  <div className="hidden text-right sm:block">
-                    <p className="text-xs font-medium">
-                      {member.activities} próximas
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {member.nextAbsence
-                        ? `Ausencia ${member.nextAbsence}`
-                        : "Disponible"}
-                    </p>
+                  <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground xl:block xl:text-right">
+                    <p>{member.activities} próximas</p>
+                    <p>{member.nextAbsence ? `Ausencia ${member.nextAbsence}` : "Disponible"}</p>
                   </div>
-                  <UserRoundIcon
-                    aria-hidden="true"
-                    className="mt-2 size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:mt-0"
-                  />
-                </button>
-              );
-            })}
-            {!filteredMembers.length ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">
-                No hay usuarios que coincidan con los filtros.
-              </p>
-            ) : null}
-      </div>
+                </div>
+                <ChevronRightIcon aria-hidden="true" className="mt-2 size-4 shrink-0 text-muted-foreground xl:mt-0" />
+                <span className="sr-only">Ver detalle y acciones</span>
+              </button>
+            </li>
+          );
+        })}
+        {!filteredMembers.length ? (
+          <li className="py-10 text-center text-sm text-muted-foreground">No hay usuarios que coincidan con los filtros.</li>
+        ) : null}
+      </ul>
 
       <ResponsiveSheet
+        mobileMode="fullscreen"
         description={selectedMember?.email}
         heading={selectedMember?.name}
         metadata={
@@ -1153,11 +1124,11 @@ export function TeamWorkspace({
           member={
             managedEditor?.member
               ? {
-                  assignments: managedEditor.member.assignments,
-                  email: managedEditor.member.email,
-                  id: managedEditor.member.id,
-                  name: managedEditor.member.name,
-                }
+                assignments: managedEditor.member.assignments,
+                email: managedEditor.member.email,
+                id: managedEditor.member.id,
+                name: managedEditor.member.name,
+              }
               : undefined
           }
           model={workspace}

@@ -3,6 +3,8 @@
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import {
   Building2Icon,
+  ChevronDownIcon,
+  LockKeyholeIcon,
   PencilIcon,
   PlusIcon,
   ShieldCheckIcon,
@@ -44,13 +46,6 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -127,7 +122,7 @@ function CountrySheet() {
 
   return (
     <>
-      <Button className="w-full sm:w-auto" onClick={() => setOpen(true)}>
+      <Button className="w-full md:w-auto" onClick={() => setOpen(true)}>
         <PlusIcon /> {administrationMessages.countries.add}
       </Button>
       <ResponsiveSheet
@@ -138,7 +133,7 @@ function CountrySheet() {
         title={administrationMessages.forms.createCountry}
       >
         <form
-          className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6"
+          className="mx-auto flex min-h-0 w-full min-w-0 max-w-2xl flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 md:px-6"
           onSubmit={(event) => {
             event.preventDefault();
             startTransition(async () => {
@@ -154,38 +149,43 @@ function CountrySheet() {
           }}
         >
           <FormSection
+            density="compact"
+            surface="plain"
             description="Usa el código ISO corto y un nombre reconocible."
             title="Identificación"
           >
-            <div className="space-y-2">
-              <Label htmlFor="country-code">
-                {administrationMessages.forms.code}
-              </Label>
-              <Input
-                id="country-code"
-                maxLength={3}
-                name="code"
-                onChange={(event) => setCode(event.target.value)}
-                placeholder="Ej. PA"
-                required
-                value={code}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="country-name">
-                {administrationMessages.forms.name}
-              </Label>
-              <Input
-                id="country-name"
-                name="name"
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Ej. Panamá"
-                required
-                value={name}
-              />
+            <div className="grid min-w-0 gap-4 md:grid-cols-[8rem_minmax(0,1fr)]">
+              <div className="space-y-2">
+                <Label htmlFor="country-code">
+                  {administrationMessages.forms.code}
+                </Label>
+                <Input
+                  id="country-code"
+                  maxLength={3}
+                  name="code"
+                  onChange={(event) => setCode(event.target.value)}
+                  placeholder="Ej. PA"
+                  required
+                  value={code}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="country-name">
+                  {administrationMessages.forms.name}
+                </Label>
+                <Input
+                  id="country-name"
+                  name="name"
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Ej. Panamá"
+                  required
+                  value={name}
+                />
+              </div>
             </div>
           </FormSection>
           <FormActions>
+            <Button onClick={() => setOpen(false)} type="button" variant="outline">Cancelar</Button>
             <Button
               disabled={pending || !code.trim() || !name.trim()}
               type="submit"
@@ -225,7 +225,7 @@ function TeamSheet({
             ? `Editar equipo ${team?.name}`
             : administrationMessages.countries.addTeam
         }
-        className={isEditing ? "w-auto" : "w-full sm:w-auto"}
+        className={isEditing ? "w-auto" : "w-full md:w-auto"}
         onClick={() => setOpen(true)}
         size={isEditing ? "sm" : "default"}
         variant={isEditing ? "outline" : "outline"}
@@ -242,7 +242,7 @@ function TeamSheet({
         }
       >
         <form
-          className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6"
+          className="mx-auto flex min-h-0 w-full min-w-0 max-w-2xl flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 md:px-6"
           onSubmit={(event) => {
             event.preventDefault();
             startTransition(async () => {
@@ -269,53 +269,58 @@ function TeamSheet({
           }}
         >
           <FormSection
+            density="compact"
+            surface="plain"
             description="Selecciona el país y usa un nombre operativo específico."
             title="Ubicación y nombre"
           >
-            <div className="space-y-2">
-              <Label htmlFor={`team-country-${formKey}`}>
-                {administrationMessages.forms.country}
-              </Label>
-              <Select
-                onValueChange={(value) => setCountryId(value ?? "")}
-                value={countryId}
-              >
-                <SelectTrigger
-                  aria-label={administrationMessages.forms.country}
-                  className="w-full"
-                  id={`team-country-${formKey}`}
+            <div className="grid min-w-0 gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor={`team-country-${formKey}`}>
+                  {administrationMessages.forms.country}
+                </Label>
+                <Select
+                  onValueChange={(value) => setCountryId(value ?? "")}
+                  value={countryId}
                 >
-                  <SelectValue placeholder="Selecciona un país">
-                    {
-                      countries.find((country) => country.id === countryId)
-                        ?.name
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {countries.map((country) => (
-                    <SelectItem key={country.id} value={country.id}>
-                      {country.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={`team-name-${formKey}`}>
-                {administrationMessages.forms.team}
-              </Label>
-              <Input
-                id={`team-name-${formKey}`}
-                name="name"
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Ej. Soporte Técnico Panamá"
-                required
-                value={name}
-              />
+                  <SelectTrigger
+                    aria-label={administrationMessages.forms.country}
+                    className="w-full"
+                    id={`team-country-${formKey}`}
+                  >
+                    <SelectValue placeholder="Selecciona un país">
+                      {
+                        countries.find((country) => country.id === countryId)
+                          ?.name
+                      }
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {countries.map((country) => (
+                      <SelectItem key={country.id} value={country.id}>
+                        {country.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`team-name-${formKey}`}>
+                  {administrationMessages.forms.team}
+                </Label>
+                <Input
+                  id={`team-name-${formKey}`}
+                  name="name"
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Ej. Soporte Técnico Panamá"
+                  required
+                  value={name}
+                />
+              </div>
             </div>
           </FormSection>
           <FormActions>
+            <Button onClick={() => setOpen(false)} type="button" variant="outline">Cancelar</Button>
             <Button
               disabled={pending || !countryId || !name.trim()}
               type="submit"
@@ -471,8 +476,8 @@ function CustomerSheet({
       <Button
         className={
           customer
-            ? "min-h-11 sm:min-h-0"
-            : "min-h-11 w-full sm:min-h-0 sm:w-auto"
+            ? "min-h-11 xl:min-h-0"
+            : "min-h-11 w-full xl:min-h-0 md:w-auto"
         }
         onClick={() => setOpen(true)}
         variant={customer ? "outline" : "default"}
@@ -493,38 +498,43 @@ function CustomerSheet({
         title={customer ? "Editar cliente" : "Nuevo cliente"}
       >
         <form
-          className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6"
+          className="mx-auto flex min-h-0 w-full min-w-0 max-w-2xl flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 md:px-6"
           onSubmit={save}
         >
           <FormSection
+            density="compact"
+            surface="plain"
             description="Usa el nombre que reconocerán técnicos y coordinadores."
             title="Datos del cliente"
           >
-            <div className="space-y-2">
-              <Label htmlFor={`customer-name-${customer?.id ?? "new"}`}>
-                Nombre
-              </Label>
-              <Input
-                id={`customer-name-${customer?.id ?? "new"}`}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Ej. Cliente industrial"
-                required
-                value={name}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={`customer-code-${customer?.id ?? "new"}`}>
-                Código (opcional)
-              </Label>
-              <Input
-                id={`customer-code-${customer?.id ?? "new"}`}
-                onChange={(event) => setCode(event.target.value)}
-                placeholder="Ej. CLI-001"
-                value={code}
-              />
+            <div className="grid min-w-0 gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor={`customer-name-${customer?.id ?? "new"}`}>
+                  Nombre
+                </Label>
+                <Input
+                  id={`customer-name-${customer?.id ?? "new"}`}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Ej. Cliente industrial"
+                  required
+                  value={name}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`customer-code-${customer?.id ?? "new"}`}>
+                  Código (opcional)
+                </Label>
+                <Input
+                  id={`customer-code-${customer?.id ?? "new"}`}
+                  onChange={(event) => setCode(event.target.value)}
+                  placeholder="Ej. CLI-001"
+                  value={code}
+                />
+              </div>
             </div>
           </FormSection>
           <FormActions>
+            <Button onClick={() => setOpen(false)} type="button" variant="outline">Cancelar</Button>
             <Button disabled={pending || !name.trim()} type="submit">
               {pending ? "Guardando…" : "Guardar cliente"}
             </Button>
@@ -620,9 +630,10 @@ function CustomerLocationsEditor({
   }
 
   return (
-    <details className="group mt-2 min-w-0 border-t border-border-subtle pt-2">
-      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-muted-foreground focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-ring">
+    <details className="group/locations mt-2 min-w-0 border-t border-border-subtle pt-2">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-muted-foreground focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
         Ubicaciones ({locations.length})
+        <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 transition-transform group-open/locations:rotate-180" />
       </summary>
       <div className="space-y-2 pb-1">
         {locations.map((location) => (
@@ -639,7 +650,7 @@ function CustomerLocationsEditor({
         ) : null}
       </div>
       <form
-        className="mt-3 flex min-w-0 flex-col gap-2 sm:flex-row"
+        className="mt-3 flex min-w-0 flex-col gap-2 md:flex-row"
         onSubmit={addLocation}
       >
         <Input
@@ -649,8 +660,8 @@ function CustomerLocationsEditor({
           placeholder="Ej. Planta Madrid"
           value={name}
         />
-        <Button disabled={pending || !name.trim()} size="sm" type="submit">
-          Añadir
+        <Button className="min-h-11 xl:min-h-8" disabled={pending || !name.trim()} size="sm" type="submit">
+          <PlusIcon aria-hidden="true" /> Añadir ubicación
         </Button>
       </form>
     </details>
@@ -669,20 +680,26 @@ function CustomerLocationRow({
   const [pending, startTransition] = useTransition();
   const dirty = name.trim() !== location.name;
   return (
-    <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border/70 bg-background p-2 sm:flex-row sm:items-center">
-      <Input
-        aria-label={`Nombre de ubicación ${location.name}`}
-        className="min-w-0 flex-1"
-        disabled={pending}
-        onChange={(event) => setName(event.target.value)}
-        value={name}
-      />
-      <div className="flex shrink-0 flex-wrap items-center gap-1">
+    <div className="flex min-w-0 flex-col gap-2 border-b border-border-subtle py-3 last:border-0 md:flex-row md:items-end">
+      <div className="min-w-0 flex-1 space-y-2">
+        <Label htmlFor={`location-name-${location.id}`} className="text-xs text-muted-foreground">Nombre de ubicación</Label>
+        <Input
+          aria-label={`Nombre de ubicación ${location.name}`}
+          id={`location-name-${location.id}`}
+          className="min-w-0 flex-1"
+          disabled={pending}
+          onChange={(event) => setName(event.target.value)}
+          value={name}
+        />
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2 md:shrink-0">
         <Badge variant={location.isActive ? "secondary" : "outline"}>
           {location.isActive ? "Activa" : "Inactiva"}
         </Badge>
         {dirty ? (
           <Button
+            aria-label={`Guardar ubicación ${location.name}`}
+            className="min-h-11 xl:min-h-8"
             disabled={pending || !name.trim()}
             onClick={() =>
               startTransition(async () => {
@@ -704,6 +721,8 @@ function CustomerLocationRow({
           </Button>
         ) : null}
         <Button
+          aria-label={`${location.isActive ? "Desactivar" : "Activar"} ubicación ${location.name}`}
+          className="min-h-11 xl:min-h-8"
           disabled={pending}
           onClick={() =>
             startTransition(async () => {
@@ -737,38 +756,40 @@ function CustomerCatalog({
   const router = useRouter();
   const [pendingId, setPendingId] = useState<string | null>(null);
   return (
-    <Card className="card-enterprise">
-      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <section className="min-w-0">
+      <header className="flex min-w-0 flex-col gap-3 border-b border-border pb-4 md:flex-row md:items-start md:justify-between">
         <div>
-          <CardTitle>Clientes</CardTitle>
-          <CardDescription>
+          <h2 className="text-sm font-semibold">Clientes</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
             Catálogo usado para asociar actividades.
-          </CardDescription>
+          </p>
         </div>
         <CustomerSheet />
-      </CardHeader>
-      <CardContent>
+      </header>
+      <div className="pt-1">
         {customers.length ? (
           <div className="divide-y divide-border-subtle">
             {customers.map((customer) => (
               <div
-                className="min-w-0 py-3 first:pt-0 last:pb-0"
+                className="min-w-0 py-4"
                 key={customer.id}
               >
-                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex min-w-0 flex-col gap-2 md:flex-row md:items-start md:justify-between">
                   <div className="min-w-0">
                     <p className="wrap-break-word font-medium">
                       {normalizeCustomerDisplayName(customer.name)}
                     </p>
-                    <p className="wrap-break-word text-xs text-muted-foreground">
-                      {customer.code || "Sin código"} ·{" "}
-                      {customer.isActive ? "Activo" : "Inactivo"}
-                    </p>
+                    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="wrap-break-word text-xs text-muted-foreground">{customer.code || "Sin código"}</span>
+                      <Badge variant="outline" className={customer.isActive ? "status-success" : undefined}>
+                        {customer.isActive ? "Activo" : "Inactivo"}
+                      </Badge>
+                    </div>
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <CustomerSheet customer={customer} />
                     <Button
-                      className="min-h-11 sm:min-h-0"
+                      className="min-h-11 xl:min-h-0"
                       disabled={pendingId === customer.id}
                       onClick={() => {
                         setPendingId(customer.id);
@@ -816,8 +837,8 @@ function CustomerCatalog({
             </AlertDescription>
           </Alert>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -833,7 +854,7 @@ function CreateRoleSheet({ actorPriority }: { actorPriority: number }) {
   return (
     <>
       <Button
-        className="min-h-11 w-full sm:min-h-0 sm:w-auto"
+        className="min-h-11 w-full xl:min-h-0 md:w-auto"
         onClick={() => setOpen(true)}
       >
         <PlusIcon /> Nuevo rol
@@ -846,7 +867,7 @@ function CreateRoleSheet({ actorPriority }: { actorPriority: number }) {
         title="Nuevo rol"
       >
         <form
-          className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6"
+          className="mx-auto flex min-h-0 w-full min-w-0 max-w-2xl flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 md:px-6"
           onSubmit={(event) => {
             event.preventDefault();
             startTransition(async () => {
@@ -874,10 +895,12 @@ function CreateRoleSheet({ actorPriority }: { actorPriority: number }) {
           }}
         >
           <FormSection
+            density="compact"
+            surface="plain"
             description="La clave es estable; el nombre y descripción se muestran en la interfaz."
             title="Identidad del rol"
           >
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="role-key">Clave</Label>
                 <Input
@@ -911,7 +934,9 @@ function CreateRoleSheet({ actorPriority }: { actorPriority: number }) {
                 value={description}
               />
             </div>
-            <div className="space-y-2">
+          </FormSection>
+          <FormSection density="compact" surface="plain" title="Nivel de acceso" description="La prioridad determina qué roles puede administrar este perfil.">
+            <div className="max-w-xs space-y-2">
               <Label htmlFor="role-priority">Prioridad</Label>
               <Input
                 id="role-priority"
@@ -930,6 +955,7 @@ function CreateRoleSheet({ actorPriority }: { actorPriority: number }) {
             </div>
           </FormSection>
           <FormActions>
+            <Button onClick={() => setOpen(false)} type="button" variant="outline">Cancelar</Button>
             <Button
               disabled={
                 pending ||
@@ -958,6 +984,8 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
   );
   const [mobileRoleId, setMobileRoleId] = useState(model.roles[0]?.id ?? "");
   const [confirmation, setConfirmation] =
+    useState<PermissionConfirmation | null>(null);
+  const [savingChange, setSavingChange] =
     useState<PermissionConfirmation | null>(null);
   const [pending, startTransition] = useTransition();
   const grouped = useMemo(
@@ -992,6 +1020,7 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
   function commitToggle() {
     if (!confirmation) return;
     const input = confirmation;
+    setSavingChange(input);
     setConfirmation(null);
     startTransition(async () => {
       const result: AuthorizationActionResult = await setRolePermission({
@@ -1017,7 +1046,7 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
         <ShieldCheckIcon />
         <AlertTitle>Matriz no disponible</AlertTitle>
         <AlertDescription>
-          Ejecuta el seed para crear roles y permisos base.
+          No hay roles o permisos disponibles. Revisa la configuración de acceso.
         </AlertDescription>
       </Alert>
     );
@@ -1025,55 +1054,75 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
 
   return (
     <>
-      <div className="space-y-3">
-        <div className="space-y-2">
-          <Label>Rol visible</Label>
-          <Select
-            onValueChange={(value) => setMobileRoleId(value ?? "")}
-            value={mobileRole?.id}
-          >
-            <SelectTrigger className="w-full" aria-label="Rol de la matriz">
-              <SelectValue>{mobileRole?.name ?? mobileRole?.key}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {model.roles.map((role) => (
-                <SelectItem key={role.id} value={role.id}>
-                  {role.name ?? role.key}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      <div className="max-w-4xl space-y-4">
+        <div className="grid min-w-0 gap-3 border-b border-border pb-4 md:grid-cols-[minmax(0,20rem)_1fr] md:items-end">
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor="matrix-role">Rol visible</Label>
+            <Select
+              onValueChange={(value) => setMobileRoleId(value ?? "")}
+              value={mobileRole?.id}
+            >
+              <SelectTrigger id="matrix-role" className="min-h-11 w-full xl:min-h-9" aria-label="Rol de la matriz">
+                <SelectValue>{mobileRole?.name ?? mobileRole?.key}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {model.roles.map((role) => (
+                  <SelectItem key={role.id} value={role.id}>
+                    {role.name ?? role.key}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {mobileRole ? (
+            <div className="min-w-0 space-y-1 text-xs text-muted-foreground">
+              <p>
+                {canEditRole(mobileRole)
+                  ? "Los cambios requieren confirmación."
+                  : mobileRole.isSystem
+                    ? "Rol de sistema · solo lectura"
+                    : "Prioridad protegida · solo lectura"}
+              </p>
+              <p>{permissions.filter((permission) => mobileRole.permissionIds?.includes(permission.id)).length} de {permissions.length} permisos permitidos</p>
+              {mobileRole.description ? <p className="wrap-break-word">{mobileRole.description}</p> : null}
+            </div>
+          ) : null}
         </div>
-        {mobileRole ? (
-          <p className="text-xs text-muted-foreground">
-            {canEditRole(mobileRole)
-              ? "Los cambios requieren confirmación."
-              : mobileRole.isSystem
-                ? "Rol de sistema · solo lectura"
-                : "Prioridad protegida · solo lectura"}
-          </p>
-        ) : null}
         {mobileRole
           ? [...grouped.entries()].map(([category, categoryPermissions]) => (
-              <FormSection density="compact" key={category} title={category}>
-                <div className="divide-y divide-border-subtle">
-                  {categoryPermissions.map((permission) => {
-                    const enabled =
-                      mobileRole.permissionIds?.includes(permission.id) ??
-                      false;
-                    return (
-                      <div
-                        className="flex min-h-11 items-center justify-between gap-3 py-1"
-                        key={permission.id}
-                      >
-                        <span className="min-w-0 wrap-break-word text-sm font-medium">
-                          {permission.label}
-                        </span>
+            <FormSection density="compact" surface="plain" key={category} title={category}>
+              <div className="divide-y divide-border-subtle">
+                {categoryPermissions.map((permission) => {
+                  const enabled =
+                    mobileRole.permissionIds?.includes(permission.id) ??
+                    false;
+                  const editable = canEditRole(mobileRole);
+                  const change = confirmation ?? (pending ? savingChange : null);
+                  const changing = change?.roleId === mobileRole.id && change.permissionId === permission.id;
+                  const state = changing
+                    ? `Cambio pendiente · ${change.enabled ? "Permitir" : "Retirar"}`
+                    : `${enabled ? "Permitido" : "No permitido"}${editable ? "" : " · No editable"}`;
+                  const controlId = `permission-${mobileRole.id}-${permission.id}`;
+                  return (
+                    <div
+                      className="grid min-h-14 min-w-0 grid-cols-[minmax(0,1fr)_2.75rem] items-center gap-x-3 gap-y-1 py-2 md:grid-cols-[minmax(0,1fr)_auto_2.75rem] xl:min-h-11 xl:grid-cols-[minmax(0,1fr)_auto_2rem]"
+                      key={permission.id}
+                    >
+                      <span className="min-w-0 flex-1 wrap-break-word text-sm font-medium">
+                        {permission.label}
+                      </span>
+                      <span id={`${controlId}-state`} className="col-start-1 row-start-2 flex items-center gap-1.5 text-xs text-muted-foreground md:col-start-2 md:row-start-1">
+                        {!editable ? <LockKeyholeIcon aria-hidden="true" className="size-3" /> : null}
+                        {state}
+                      </span>
+                      <div className="col-start-2 row-span-2 row-start-1 grid size-11 place-items-center md:col-start-3 md:row-span-1 xl:size-8">
                         <Checkbox
+                          aria-describedby={`${controlId}-state`}
                           aria-label={`${permission.label} para ${mobileRole.name ?? mobileRole.key}`}
                           checked={enabled}
-                          className="min-h-11 min-w-11"
-                          disabled={pending || !canEditRole(mobileRole)}
+                          className="size-4 after:-inset-3.5 xl:after:-inset-2"
+                          disabled={pending || !editable}
+                          id={controlId}
                           onCheckedChange={(checked) =>
                             requestToggle(
                               mobileRole,
@@ -1083,11 +1132,12 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
                           }
                         />
                       </div>
-                    );
-                  })}
-                </div>
-              </FormSection>
-            ))
+                    </div>
+                  );
+                })}
+              </div>
+            </FormSection>
+          ))
           : null}
       </div>
 
@@ -1125,7 +1175,7 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
         <OperationalToolbar
           context={
             <div className="w-full min-w-0">
-              <div className="space-y-2 sm:hidden">
+              <div className="space-y-2 md:hidden">
                 <Label htmlFor="administration-section">Sección</Label>
                 <Select
                   onValueChange={(value) => setSection(value ?? "catalog")}
@@ -1152,7 +1202,7 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
                 </Select>
               </div>
               <TabsList
-                className="hidden w-full sm:flex sm:w-fit"
+                className="hidden w-full md:flex md:w-fit"
                 aria-label="Vistas de administración"
               >
                 <TabsTrigger value="catalog">Territorios</TabsTrigger>
@@ -1166,54 +1216,54 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
           label="Herramientas de administración"
         />
 
-        <TabsContent className="mt-4 space-y-4" value="catalog">
-          <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+        <TabsContent className="mt-4 max-w-5xl space-y-4" value="catalog">
+          <div className="flex w-full min-w-0 flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:justify-end">
             <TeamSheet countries={model.countries} />
             <CountrySheet />
           </div>
-          <Card className="card-enterprise">
-            <CardHeader>
-              <CardTitle>{administrationMessages.countries.title}</CardTitle>
-              <CardDescription>
+          <section className="min-w-0">
+            <header className="border-b border-border pb-4">
+              <h2 className="text-sm font-semibold">{administrationMessages.countries.title}</h2>
+              <p className="mt-1 text-xs text-muted-foreground">
                 Territorios y equipos disponibles para la operación.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
+              </p>
+            </header>
+            <div className="pt-1">
               {model.countries.length ? (
                 <div className="divide-y divide-border-subtle">
                   {model.countries.map((country) => (
                     <div
-                      className="min-w-0 py-3 first:pt-0 last:pb-0"
+                      className="min-w-0 py-4"
                       key={country.id}
                     >
                       <div className="flex min-w-0 items-center justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
                           <Building2Icon
                             aria-hidden="true"
-                            className="size-4 shrink-0 text-primary"
+                            className="size-4 shrink-0 text-muted-foreground"
                           />
                           <div className="min-w-0">
                             <p className="wrap-break-word font-medium">
                               {country.name}
                             </p>
                             <p className="mono-code text-xs text-muted-foreground">
-                              {country.code}
+                              {country.code} · {country.teams.length} {country.teams.length === 1 ? "equipo" : "equipos"}
                             </p>
                           </div>
                         </div>
                         <CountryDeleteButton country={country} />
                       </div>
-                      <div className="mt-2 divide-y divide-border-subtle border-t border-border-subtle">
+                      <div className="mt-3 divide-y divide-border-subtle border-t border-border-subtle md:ml-7">
                         {country.teams.length ? (
                           country.teams.map((team) => (
                             <div
-                              className="flex min-w-0 flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between"
+                              className="flex min-w-0 flex-col gap-2 py-3 md:flex-row md:items-center md:justify-between"
                               key={team.id}
                             >
                               <p className="min-w-0 wrap-break-word text-sm">
                                 {team.name}
                               </p>
-                              <div className="flex min-w-0 items-center gap-1 self-end sm:self-auto">
+                              <div className="flex min-w-0 flex-wrap items-center gap-2 md:shrink-0">
                                 <TeamSheet
                                   countries={model.countries}
                                   team={{ ...team, countryId: country.id }}
@@ -1242,16 +1292,16 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
                   </AlertDescription>
                 </Alert>
               )}
-            </CardContent>
-          </Card>
+            </div>
+          </section>
         </TabsContent>
 
-        <TabsContent className="mt-4" value="customers">
+        <TabsContent className="mt-4 max-w-5xl" value="customers">
           <CustomerCatalog customers={model.customers ?? []} />
         </TabsContent>
 
-        <TabsContent className="mt-4 space-y-4" value="permissions">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <TabsContent className="mt-4 max-w-4xl space-y-4" value="permissions">
+          <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
             <div>
               <h2 className="font-display text-base font-semibold">
                 Permisos por rol

@@ -18,7 +18,7 @@ vi.mock("@/app/actions/authorization", () => ({
   updateManagedUser: vi.fn(),
 }));
 
-import { TeamWorkspace } from "@/features/team/team-workspace";
+import { TeamWorkspace, type TeamWorkspaceModel } from "@/features/team/team-workspace";
 import { resetTemporaryPassword } from "@/app/actions/authorization";
 
 const members = [
@@ -78,6 +78,24 @@ describe("TeamWorkspace", () => {
     expect(screen.queryByText("Luis Mora")).not.toBeInTheDocument();
     expect(screen.getByText("1 persona")).toBeVisible();
     expect(screen.queryByLabelText("Resumen operativo")).not.toBeInTheDocument();
+  });
+
+  it("deduplicates Global only in presentation while preserving individual role assignments", () => {
+    const model: TeamWorkspaceModel = {
+      actorPriority: 500, canManageUsers: true, countries: [], currentUserId: "admin", isGlobalAdmin: true,
+      permissions: [], roles: [], members: [{ ...members[0], assignments: [
+        { id: "assignment-1", roleId: "tech", roleKey: "TECNICO", roleName: "Técnico", rolePriority: 200, scopeType: "GLOBAL", scopeLabel: "Global · Global", countryId: null, teamId: null },
+        { id: "assignment-2", roleId: "audit", roleKey: "AUDITOR", roleName: "Auditor", rolePriority: 100, scopeType: "GLOBAL", scopeLabel: "Global", countryId: null, teamId: null },
+      ] }],
+    };
+    render(<TeamWorkspace model={model} />);
+    const person = screen.getByRole("button", { name: /Ana Torres/ });
+    expect(person).toHaveTextContent("Técnico, Auditor");
+    expect(person).not.toHaveTextContent("Global · Global");
+    fireEvent.click(person);
+    expect(screen.getByRole("button", { name: "Revocar Técnico" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Revocar Auditor" })).toBeVisible();
+    expect(model.members[0].assignments?.[0].scopeLabel).toBe("Global · Global");
   });
 
   it("shows status, scoped roles and effective permissions in the user detail", () => {
