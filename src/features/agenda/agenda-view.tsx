@@ -126,6 +126,7 @@ function statusTone(code: string): SemanticTone {
   if (code === "COMPLETED") return "success";
   if (code === "IN_PROGRESS") return "warning";
   if (code === "BLOCKED") return "danger";
+  if (code === "CANCELLED") return "subtle";
   return "info";
 }
 
@@ -206,7 +207,7 @@ function ActivityActions({
         render={
           <Button
             aria-label={`Acciones de ${normalizeActivityTitle(activity.title)}`}
-            className="size-11 shrink-0 xl:size-8"
+            className="size-11 shrink-0 text-muted-foreground hover:bg-muted xl:size-8"
             size="icon-sm"
             variant="ghost"
           />
@@ -492,28 +493,38 @@ function ActivityList({
     }, new Map());
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {[...groups.entries()].map(([date, groupedActivities]) => (
         <section aria-labelledby={`agenda-date-${date}`} key={date}>
-          <h2 className="mb-2 text-sm font-semibold capitalize" id={`agenda-date-${date}`}>
-            {new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "long", timeZone: "UTC", weekday: "long" }).format(new Date(`${date}T12:00:00Z`))}
+          <h2 aria-label={agendaDateFormatter.format(new Date(`${date}T12:00:00Z`))} className="border-b border-border pb-2 font-display" id={`agenda-date-${date}`}>
+            <time dateTime={date} className="flex items-center gap-2">
+              <span className="text-3xl font-bold tracking-tight tabular-nums">{Number(date.slice(-2))}</span>
+              <span className="flex flex-col text-xs leading-tight">
+                <span className="font-semibold capitalize">{agendaWeekdayFormatter.format(new Date(`${date}T12:00:00Z`))}</span>
+                <span className="text-muted-foreground">{agendaMonthFormatter.format(new Date(`${date}T12:00:00Z`))}</span>
+              </span>
+            </time>
           </h2>
-          <div className="divide-y divide-border-subtle border-y border-border-subtle">
+          <div className="divide-y divide-border-subtle">
             {groupedActivities.map((activity) => (
-              <article className={cn("flex min-h-20 items-center gap-2 py-3 xl:min-h-16 xl:gap-3", activity.status.code === "CANCELLED" && "opacity-60")} key={activity.id}>
+              <article className="flex min-w-0 items-start gap-1 py-3 md:gap-4" key={activity.id}>
                 <Button className="h-auto min-h-11 min-w-0 flex-1 items-start justify-start gap-3 whitespace-normal p-0 text-left hover:bg-transparent" onClick={() => onOpen(activity)} type="button" variant="ghost">
-                  <span className="w-20 shrink-0 pt-0.5 text-xs leading-5 tabular-nums text-muted-foreground md:w-24">
-                    {activity.allDay ? "Todo el día" : `${agendaTimeFormatter.format(new Date(activity.startsAt))}–${agendaTimeFormatter.format(new Date(activity.endsAt))}`}
+                  <span className="w-12 shrink-0 pt-0.5 text-xs leading-5 tabular-nums md:w-16">
+                    {activity.allDay ? "Todo el día" : <>
+                      <time className="block font-semibold" dateTime={activity.startsAt}>{agendaTimeFormatter.format(new Date(activity.startsAt))}</time>
+                      <time className="block text-muted-foreground" dateTime={activity.endsAt}>{agendaTimeFormatter.format(new Date(activity.endsAt))}</time>
+                    </>}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block break-words font-medium leading-snug">{normalizeActivityTitle(activity.title)}</span>
+                    <span className="block line-clamp-2 wrap-anywhere font-medium leading-snug" title={normalizeActivityTitle(activity.title) ?? undefined}>{normalizeActivityTitle(activity.title)}</span>
+                    <span className="mt-1 block wrap-anywhere text-xs leading-5">
+                      {technicianName(activity)}
+                      {activity.customer ? <span className="text-muted-foreground"> · {normalizeCustomerDisplayName(activity.customer.name)}</span> : null}
+                    </span>
                     <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                       <StatusBadge label={activity.status.name} tone={statusTone(activity.status.code)} />
-                      <PriorityBadge label={activity.priority.name} tone={priorityTone(activity.priority.code)} />
+                      <span className="text-xs text-muted-foreground">Prioridad {activity.priority.name.toLocaleLowerCase()}</span>
                       <WorkLogIndicator activity={activity} />
-                    </span>
-                    <span className="mt-1 block break-words text-xs leading-5 text-muted-foreground">
-                      {technicianName(activity)}{activity.customer ? ` · ${normalizeCustomerDisplayName(activity.customer.name)}` : ""}
                     </span>
                   </span>
                 </Button>
@@ -528,6 +539,9 @@ function ActivityList({
 }
 
 // Match the timezone already used by activity details and date/time formatting.
+const agendaDateFormatter = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+const agendaWeekdayFormatter = new Intl.DateTimeFormat("es-ES", { weekday: "long", timeZone: "UTC" });
+const agendaMonthFormatter = new Intl.DateTimeFormat("es-ES", { month: "long", timeZone: "UTC" });
 const agendaDayFormatter = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit", month: "2-digit", year: "numeric", timeZone: "America/Panama",
 });
@@ -571,6 +585,34 @@ function FilterSelect({
   );
 }
 
+type AgendaHistoryFilters = {
+  query: string;
+  country: string;
+  technician: string;
+  status: string;
+  priority: string;
+  quickFilter: AgendaQuickFilter;
+  from?: number;
+  to?: number;
+};
+
+const defaultAgendaFilters: AgendaHistoryFilters = {
+  query: "", country: "ALL", technician: "ALL", status: "ALL", priority: "ALL", quickFilter: "all",
+};
+const agendaFiltersEvent = "imada:agenda-filters";
+function subscribeAgendaFilters(listener: () => void) {
+  window.addEventListener("popstate", listener);
+  window.addEventListener(agendaFiltersEvent, listener);
+  return () => {
+    window.removeEventListener("popstate", listener);
+    window.removeEventListener(agendaFiltersEvent, listener);
+  };
+}
+function readAgendaFilters() {
+  try { return sessionStorage.getItem("imada:agenda:" + window.location.pathname + window.location.search) ?? undefined; } catch { return window.history.state?.imadaAgenda as string | undefined; }
+}
+function serverAgendaFilters() { return undefined; }
+
 export function AgendaView({ embedded = false, initialActivityId, leadingContent, model }: AgendaViewProps) {
   const router = useRouter();
   const isMobile = useIsMobile();
@@ -580,13 +622,27 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
     (current, update: { activityId: string; status: ActivityCatalogItem }) =>
       applyAgendaStatus(current, update.activityId, update.status),
   );
-  const [query, setQuery] = useState("");
-  const [country, setCountry] = useState("ALL");
-  const [technician, setTechnician] = useState("ALL");
-  const [status, setStatus] = useState("ALL");
-  const [priority, setPriority] = useState("ALL");
-  const [quickFilter, setQuickFilter] = useState<AgendaQuickFilter>("all");
-  const [dateRange, setDateRange] = useState<DateRange>();
+  const [localFilters, setLocalFilters] = useState(defaultAgendaFilters);
+  const historyFilters = useSyncExternalStore(subscribeAgendaFilters, readAgendaFilters, serverAgendaFilters);
+  const filters = useMemo(
+    () => embedded && historyFilters ? JSON.parse(historyFilters) as AgendaHistoryFilters : localFilters,
+    [embedded, historyFilters, localFilters],
+  );
+  const { query, country, technician, status, priority, quickFilter, from, to } = filters;
+  const dateRange = useMemo(() => from === undefined ? undefined : {
+    from: new Date(from), to: to === undefined ? undefined : new Date(to),
+  }, [from, to]);
+
+  function updateFilters(patch: Partial<AgendaHistoryFilters>) {
+    const next = { ...filters, ...patch };
+    if (!embedded) {
+      setLocalFilters(next);
+      return;
+    }
+    try { sessionStorage.setItem("imada:agenda:" + window.location.pathname + window.location.search, JSON.stringify(next)); } catch { /* Session storage may be restricted. */ }
+    window.history.replaceState({ ...window.history.state, imadaAgenda: JSON.stringify(next) }, "");
+    window.dispatchEvent(new Event(agendaFiltersEvent));
+  }
   const [filtersOpen, setFiltersOpen] = useState(false);
   const view = useSyncExternalStore(
     subscribeToAgendaView,
@@ -671,13 +727,7 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
   }
 
   function clearFilters() {
-    setQuery("");
-    setCountry("ALL");
-    setTechnician("ALL");
-    setStatus("ALL");
-    setPriority("ALL");
-    setQuickFilter("all");
-    setDateRange(undefined);
+    updateFilters({ ...defaultAgendaFilters, from: undefined, to: undefined });
   }
 
   function openDetail(activity: ActivityPresentation) {
@@ -727,32 +777,32 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
         allLabel="Todos los países"
         items={model.countries.map((item) => ({ id: item.id, label: item.name }))}
         label="Todos los países"
-        onChange={setCountry}
+        onChange={(country) => updateFilters({ country })}
         value={country}
       />
       <FilterSelect
         allLabel="Todos los técnicos"
         items={model.technicians.map((item) => ({ id: item.id, label: item.name || item.email || "Sin nombre" }))}
         label="Todos los técnicos"
-        onChange={setTechnician}
+        onChange={(technician) => updateFilters({ technician })}
         value={technician}
       />
       <FilterSelect
         allLabel="Todos los estados"
         items={operationalStatuses.map((item) => ({ id: item.id, label: item.name }))}
         label="Todos los estados"
-        onChange={setStatus}
+        onChange={(status) => updateFilters({ status })}
         value={status}
       />
       <FilterSelect
         allLabel="Todas las prioridades"
         items={model.priorities.map((item) => ({ id: item.id, label: item.name }))}
         label="Todas las prioridades"
-        onChange={setPriority}
+        onChange={(priority) => updateFilters({ priority })}
         value={priority}
       />
-      <ResponsiveDateRangePicker className="w-full min-w-0" label="Seleccionar rango de fechas" onChange={setDateRange} value={dateRange} />
-      <Button className="w-full xl:w-auto" disabled={!activeFilterCount} onClick={clearFilters} variant="ghost">
+      <ResponsiveDateRangePicker className="w-full min-w-0" label="Seleccionar rango de fechas" onChange={(range: DateRange | undefined) => updateFilters({ from: range?.from?.getTime(), to: range?.to?.getTime() })} value={dateRange} />
+      <Button className="w-full xl:w-auto" disabled={!activeFilterCount && quickFilter === "all"} onClick={clearFilters} variant="ghost">
         <FilterXIcon aria-hidden="true" />
         Limpiar
       </Button>
@@ -786,19 +836,21 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
 
       {leadingContent}
 
-      <div aria-label="Filtros rápidos" className="flex min-w-0 flex-nowrap gap-2 overflow-x-auto pb-1">
+      {!embedded ? (
+        <div aria-label="Filtros rápidos" className="flex min-w-0 flex-nowrap gap-2 overflow-x-auto pb-1">
         {quickFilters.map((filter) => (
           <Button
             aria-pressed={quickFilter === filter.value}
             className="min-h-11 shrink-0 px-2 text-xs whitespace-nowrap xl:min-h-8"
             key={filter.value}
-            onClick={() => setQuickFilter((current) => current === filter.value ? "all" : filter.value)}
+            onClick={() => updateFilters({ quickFilter: quickFilter === filter.value ? "all" : filter.value })}
             variant={quickFilter === filter.value ? "default" : "outline"}
           >
             {filter.label} <span className="tabular-nums">{filter.count}</span>
           </Button>
         ))}
       </div>
+      ) : null}
 
       <Tabs
         onValueChange={(next) =>
@@ -806,6 +858,41 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
         }
         value={view}
       >
+        {embedded ? (
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2" role="group" aria-label="Herramientas de agenda">
+            <div className="relative min-w-0">
+              <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input aria-label="Buscar agenda" className="min-h-11 rounded-xl pr-10 pl-9" onChange={(event) => updateFilters({ query: event.target.value })} placeholder="Buscar actividades" value={query} />
+              {query ? <Button aria-label="Borrar búsqueda" className="absolute inset-y-0 right-0 z-10 my-auto size-11" onClick={() => updateFilters({ query: "" })} size="icon-sm" variant="ghost"><XIcon aria-hidden="true" /></Button> : null}
+            </div>
+            <FilterBar activeCount={activeFilterCount + Number(quickFilter !== "all") + Number(view !== "list")} label="Filtros" title="Opciones de Agenda" progressive>
+              <fieldset className="min-w-0 space-y-2">
+                <legend className="mb-1 text-sm font-semibold">Vista de resultados</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button aria-pressed={view === "list"} onClick={() => setPreferredView("list")} variant={view === "list" ? "default" : "outline"}>Lista</Button>
+                  <Button aria-pressed={view === "kanban"} onClick={() => setPreferredView("kanban")} variant={view === "kanban" ? "default" : "outline"}>Por estado</Button>
+                </div>
+              </fieldset>
+              <fieldset className="min-w-0 space-y-2">
+                <legend className="mb-1 text-sm font-semibold">Filtros rápidos</legend>
+                <div className="grid min-w-0 grid-cols-2 gap-2">
+        {quickFilters.map((filter) => (
+          <Button
+            aria-pressed={quickFilter === filter.value}
+            className="min-h-11 min-w-0 justify-between px-3 text-xs"
+            key={filter.value}
+            onClick={() => updateFilters({ quickFilter: quickFilter === filter.value ? "all" : filter.value })}
+            variant={quickFilter === filter.value ? "default" : "outline"}
+          >
+            {filter.label} <span className="tabular-nums">{filter.count}</span>
+          </Button>
+        ))}
+      </div>
+              </fieldset>
+              {filterControls}
+            </FilterBar>
+          </div>
+        ) : (
         <OperationalToolbar
           controlsClassName="grid grid-cols-[minmax(0,1fr)_auto] items-center sm:grid sm:grid-cols-[minmax(0,1fr)_auto]"
           context={
@@ -829,8 +916,8 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
         >
           <div className="agenda-filter-search relative w-full min-w-0">
             <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input aria-label="Buscar agenda" className="min-h-11 pr-11 pl-9 xl:min-h-9" onChange={(event) => setQuery(event.target.value)} placeholder={agendaMessages.filters.searchPlaceholder} value={query} />
-            {query ? <Button aria-label="Borrar búsqueda" className="absolute top-1/2 right-0 size-11 -translate-y-1/2 xl:size-9" onClick={() => setQuery("")} size="icon-sm" variant="ghost"><XIcon aria-hidden="true" /></Button> : null}
+            <Input aria-label="Buscar agenda" className="min-h-11 pr-11 pl-9 xl:min-h-9" onChange={(event) => updateFilters({ query: event.target.value })} placeholder={agendaMessages.filters.searchPlaceholder} value={query} />
+            {query ? <Button aria-label="Borrar búsqueda" className="absolute inset-y-0 right-0 z-10 my-auto size-11 xl:size-9" onClick={() => updateFilters({ query: "" })} size="icon-sm" variant="ghost"><XIcon aria-hidden="true" /></Button> : null}
           </div>
           {isMobile ? (
             <FilterBar activeCount={activeFilterCount} className="agenda-filter-grid" label="Filtrar agenda">
@@ -852,6 +939,12 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
             </>
           )}
         </OperationalToolbar>
+        )}
+        {embedded && filteredActivities.length ? (
+          <p className={activeFilterCount || quickFilter !== "all" ? "text-xs text-muted-foreground" : "sr-only"} role="status">
+            {filteredActivities.length} {filteredActivities.length === 1 ? "actividad" : "actividades"}
+          </p>
+        ) : null}
         {!filteredActivities.length ? (
           <EmptyState
             action={model.canCreate || operationalActivities.length ? (

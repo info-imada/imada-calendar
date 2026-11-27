@@ -67,10 +67,10 @@ const workspace: WorkLogWorkspaceModel = {
 };
 
 describe("WorkLogForm", () => {
-  it("explains an empty activity queue and provides a direct path back to Calendar", () => {
+  it("explains when no authorized start is available", () => {
     render(<WorkLogForm workspace={{ ...workspace, activities: [], capabilities: { ...workspace.capabilities, canCreate: false } }} />);
-    expect(screen.getByRole("heading", { name: "No hay actividades listas para registrar" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Ir al calendario" })).toHaveAttribute("href", "/calendar");
+    expect(screen.getByRole("heading", { name: "Inicio de jornada no disponible" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Ir al calendario" })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Actividad para registrar" })).not.toBeInTheDocument();
   });
   it("preselects the activity from a deep link and starts it without native selects", async () => {
@@ -85,13 +85,15 @@ describe("WorkLogForm", () => {
     await waitFor(() => expect(mocks.startWorkLog).toHaveBeenCalledWith({ activityId: activity.id }));
   });
 
-  it("requires an activity and does not expose a territorial selector", async () => {
-    render(<WorkLogForm workspace={workspace} />);
-
-    expect(screen.queryByRole("combobox", { name: "País o equipo permitido" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /iniciar jornada/i })).toBeDisabled();
-    expect(mocks.startWorkLog).not.toHaveBeenCalled();
-    expect(screen.getByText("Selecciona una actividad para habilitar el inicio.")).toBeVisible();
+  it("starts a manual journey in a permitted territory even with an empty activity queue", async () => {
+    const user = userEvent.setup();
+    mocks.startWorkLog.mockResolvedValue({ success: true });
+    render(<WorkLogForm workspace={{
+      ...workspace, activities: [],
+      manualTerritories: [{ countryId: "country-pa", label: "Panamá" }],
+    }} />);
+    await user.click(screen.getByRole("button", { name: /iniciar jornada/i }));
+    expect(mocks.startWorkLog).toHaveBeenCalledWith({ countryId: "country-pa", teamId: undefined });
   });
 
   it("shows only the activity choice before a journey starts", async () => {
@@ -109,7 +111,7 @@ describe("WorkLogForm", () => {
   it("keeps one finalization control in the footer and confirms server-time finalization", async () => {
     const user = userEvent.setup();
     mocks.finishWorkLog.mockResolvedValue({ success: true });
-    render(<WorkLogForm workspace={{
+    const activeWorkspace: WorkLogWorkspaceModel = {
       ...workspace,
       activeWorkLog: {
         id: "work-log-1", historyId: "calendar:work-log-1", source: "CALENDAR",
@@ -124,12 +126,16 @@ describe("WorkLogForm", () => {
         createdAt: "2026-09-03T10:00:00.000Z", updatedAt: "2026-09-03T10:00:00.000Z",
         capabilities: { canUpdate: true, canFinish: true, canComplete: false, canAdminUpdate: false, canCancel: true, canUnlink: true, canDelete: false },
       },
-    }} />);
+    };
+    const view = render(<WorkLogForm workspace={activeWorkspace} />);
 
     const nextAction = screen.getByText(/siguiente paso: marcar finalización/i);
-    const data = screen.getByRole("heading", { name: "Datos y evidencia" });
+    const data = screen.getByRole("heading", { name: "Datos del trabajo" });
     expect(nextAction.compareDocumentPosition(data) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByLabelText("Tiempo transcurrido")).toBeVisible();
+    await user.type(screen.getByLabelText("Modelo o número de serie"), "REF-123");
+    view.rerender(<WorkLogForm workspace={{ ...activeWorkspace, serverNow: "2026-09-03T10:01:00.000Z" }} />);
+    expect(screen.getByLabelText("Modelo o número de serie")).toHaveValue("REF-123");
     const finalizationControls = screen.getAllByRole("button", { name: "Marcar finalización" });
     expect(finalizationControls).toHaveLength(1);
     const primary = finalizationControls[0];

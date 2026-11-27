@@ -55,7 +55,20 @@ describe("NotificationInbox", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /marcar todas como leídas/i }));
     await waitFor(() => expect(mocks.markAllNotificationsRead).toHaveBeenCalledTimes(1));
-    expect(screen.getAllByRole("button", { name: "Notificaciones" })).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Notificaciones" })).toHaveLength(2));
+  });
+
+  it("keeps unread items on a failed mutation and allows the operation to be retried", async () => {
+    mocks.markAllNotificationsRead.mockRejectedValueOnce(new Error("offline"));
+    render(<NotificationInbox initialData={initialData} />);
+    fireEvent.click(screen.getAllByRole("button", { name: /notificaciones, 1 sin leer/i })[0]);
+    const action = await screen.findByRole("button", { name: /marcar todas como leídas/i });
+    fireEvent.click(action);
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getAllByRole("button", { name: /notificaciones, 1 sin leer/i })).toHaveLength(2);
+    await waitFor(() => expect(action).toBeEnabled());
+    fireEvent.click(action);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Notificaciones" })).toHaveLength(2));
   });
 
   it("shows unread items first with readable time and complete titles", async () => {

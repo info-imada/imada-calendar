@@ -52,6 +52,11 @@ export function toWorkLogDocumentView(input: WorkLogDocumentInput): WorkLogDocum
   return {
     ...input,
     status,
+    // DATE columns are civil dates. Older outbox snapshots contain UTC
+    // midnight ISO timestamps for the same value, not event instants.
+    workDate: /^\d{4}-\d{2}-\d{2}T00:00:00(?:\.000)?Z$/.test(input.workDate)
+      ? input.workDate.slice(0, 10)
+      : input.workDate,
     completedAt: input.completedAt ?? (status === "COMPLETED" ? input.endedAt : null),
   };
 }

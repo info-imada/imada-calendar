@@ -32,7 +32,7 @@ describe("AppShell", () => {
 
     expect(screen.getAllByRole("link", { name: "Calendario" }).every((link) => link.getAttribute("aria-current") === "page")).toBe(true);
     expect(screen.getByText("Contenido operativo")).toBeVisible();
-    expect(screen.getAllByText("Ana Torres")).not.toHaveLength(0);
+    expect(screen.getByTestId("mobile-brand")).toBeVisible();
     expect(screen.getAllByRole("button", { name: "Cerrar sesión" })).not.toHaveLength(0);
     expect(screen.queryByRole("button", { name: "Abrir notificaciones" })).not.toBeInTheDocument();
     expect(screen.queryByText("Equipo disponible")).not.toBeInTheDocument();
@@ -42,7 +42,7 @@ describe("AppShell", () => {
     mockUsePathname.mockReturnValue("/settings");
     render(<AppShell canAccessAdministration canAccessTeam user={user}><p>Administración</p></AppShell>);
 
-    expect(screen.getByRole("link", { name: "Administración" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link", { name: "Administración" }).every((link) => link.getAttribute("aria-current") === "page")).toBe(true);
     expect(screen.getByRole("navigation", { name: "Navegación principal" })).toBeVisible();
   });
 
@@ -80,29 +80,28 @@ describe("AppShell", () => {
     expect(screen.queryByRole("link", { name: "Equipo" })).not.toBeInTheDocument();
   });
 
-  it("names the current module in the compact header", () => {
+  it("marks the current module in the dock without duplicating its title", () => {
     mockUsePathname.mockReturnValue("/work-logs");
     render(<AppShell canAccessAdministration={false} canAccessTeam canAccessWorkLogs user={user}><p>Formulario</p></AppShell>);
-    expect(screen.getByTestId("app-module-title")).toHaveTextContent("Registro de tarea");
+    expect(screen.queryByTestId("app-module-title")).not.toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Navegación móvil" })).toHaveTextContent("Registro");
     expect(screen.getByRole("navigation", { name: "Navegación móvil" }).querySelector('a[aria-label="Registro de tarea"]')).toHaveAttribute("aria-current", "page");
   });
 
   it("uses IMADA branding rather than repeating the page heading in the mobile masthead", () => {
     render(<AppShell canAccessAdministration={false} canAccessTeam user={user}><p>Contenido</p></AppShell>);
-    expect(screen.getByTestId("mobile-brand")).toHaveTextContent("IMADA");
-    expect(screen.getByRole("link", { name: "Ir al Calendario" })).toHaveTextContent("IMADA");
+    expect(screen.getByTestId("mobile-brand").querySelector("img")).toHaveAttribute("alt", "IMADA");
+    expect(screen.getByRole("link", { name: "Ir al Calendario" }).querySelector("img")).toHaveAttribute("alt", "IMADA");
   });
 
-  it("keeps the administration shortcut a native link inside the options drawer", () => {
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    render(<AppShell canAccessAdministration canAccessTeam user={user}><p>Calendario</p></AppShell>);
-
-    fireEvent.click(screen.getByRole("button", { name: "Más" }));
-
-    expect(screen.getByRole("link", { name: "Administración" })).toHaveAttribute("href", "/settings");
-    expect(consoleError).not.toHaveBeenCalledWith(expect.stringContaining("expected a native <button>"));
-    consoleError.mockRestore();
+  it("shares the authorized destinations in the required order", () => {
+    render(<AppShell canAccessAdministration canAccessTeam canAccessWorkLogs user={user}><p>Inicio</p></AppShell>);
+    for (const name of ["Navegación principal", "Navegación móvil"]) {
+      const links = screen.getByRole("navigation", { name }).querySelectorAll("a");
+      expect([...links].map((link) => link.getAttribute("href"))).toEqual([
+        "/work-logs", "/calendar", "/team", "/settings",
+      ]);
+    }
   });
 });
 
@@ -113,7 +112,7 @@ describe("Direction C navigation", () => {
     mockUseViewportMode.mockReturnValue("tablet");
     render(<AppShell canAccessAdministration canAccessTeam user={user}><p>Contenido</p></AppShell>);
     fireEvent.click(screen.getByRole("button", { name: "Expandir navegación" }));
-    expect(screen.getByRole("dialog", { name: "Navegación" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Navegación" })).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("dialog", { name: "Navegación" }), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Navegación" })).not.toBeInTheDocument());
   });

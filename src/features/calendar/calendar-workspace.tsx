@@ -34,7 +34,7 @@ import {
   type View,
 } from "react-big-calendar";
 
-import { FilterBar, OperationalToolbar, PageContainer, PageHeader } from "@/components/product/page";
+import { FilterBar, OperationalToolbar, PageContainer } from "@/components/product/page";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -340,21 +340,16 @@ export function CalendarWorkspace({
   }
 
   return (
-    <PageContainer>
-      <PageHeader
-        actions={
-          model.canCreate ? (
-            <Button className="min-h-11 w-full md:w-auto" disabled={noCatalog} onClick={() => openCreate()}>
-              <PlusIcon aria-hidden="true" />
-              Nueva actividad
-            </Button>
-          ) : null
-        }
-        description="Organiza las actividades, revisa la carga del equipo y registra el trabajo realizado."
-        mobileDescription="Consulta tu agenda y actúa sobre cada actividad."
-        title="Calendario"
-        density="compact"
-      />
+    <PageContainer className="workspace-page mx-auto w-full max-w-[80rem] gap-3 md:gap-4">
+      <header className="flex min-w-0 items-center justify-between gap-2">
+        <h1 className="page-heading-compact">Calendario</h1>
+        {model.canCreate ? (
+          <Button className="min-h-11 px-3" aria-label="Nueva actividad" disabled={noCatalog} onClick={() => openCreate()}>
+            <PlusIcon aria-hidden="true" />
+            Nueva actividad
+          </Button>
+        ) : null}
+      </header>
 
       {noCatalog && mode !== "agenda" ? (
         <Alert variant="destructive">
@@ -367,26 +362,27 @@ export function CalendarWorkspace({
       <OperationalToolbar
         context={
           <Tabs
-            className="w-full shrink-0 sm:w-auto"
+            className="w-full"
             onValueChange={changeMode}
             value={mode}
           >
-            <TabsList aria-label="Vista del calendario" className="grid w-full grid-cols-4">
-              <TabsTrigger className="min-h-11 px-1 text-xs md:px-3 md:text-sm" value="agenda"><ClipboardCheckIcon aria-hidden="true" />Agenda</TabsTrigger>
-              <TabsTrigger className="min-h-11 px-1 text-xs md:px-3 md:text-sm" value="month"><CalendarDaysIcon aria-hidden="true" />Mes</TabsTrigger>
-              <TabsTrigger className="min-h-11 px-1 text-xs md:px-3 md:text-sm" value="week"><Clock3Icon aria-hidden="true" />Semana</TabsTrigger>
-              <TabsTrigger className="min-h-11 px-1 text-xs md:px-3 md:text-sm" value="technician"><UsersIcon aria-hidden="true" />Técnicos</TabsTrigger>
+            <TabsList aria-label="Vista del calendario" variant="line" className="grid w-full grid-cols-4 gap-0 border-b p-0 md:inline-flex md:w-fit">
+              <TabsTrigger className="min-h-11 rounded-none px-1 text-xs data-active:border-transparent data-active:font-semibold after:bg-brand md:px-4 md:text-sm" value="agenda"><ClipboardCheckIcon aria-hidden="true" />Agenda</TabsTrigger>
+              <TabsTrigger className="min-h-11 rounded-none px-1 text-xs data-active:border-transparent data-active:font-semibold after:bg-brand md:px-4 md:text-sm" value="month"><CalendarDaysIcon aria-hidden="true" />Mes</TabsTrigger>
+              <TabsTrigger className="min-h-11 rounded-none px-1 text-xs data-active:border-transparent data-active:font-semibold after:bg-brand md:px-4 md:text-sm" value="week"><Clock3Icon aria-hidden="true" />Semana</TabsTrigger>
+              <TabsTrigger className="min-h-11 rounded-none px-1 text-xs data-active:border-transparent data-active:font-semibold after:bg-brand md:px-4 md:text-sm" value="technician"><UsersIcon aria-hidden="true" />Técnicos</TabsTrigger>
             </TabsList>
           </Tabs>
         }
         label="Herramientas del calendario"
-        meta={activeFilterCount ? <span className="text-xs text-muted-foreground">{activeFilterCount} filtros activos</span> : null}
+        className="gap-2"
+        controlsClassName="grid grid-cols-[minmax(0,1fr)_auto] border-0 pt-0 md:flex md:flex-nowrap"
       >
         {mode !== "agenda" ? <>
-          <Input aria-label="Buscar actividades" className="w-full xl:max-w-sm" onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))} placeholder="Buscar actividad, cliente o técnico" type="search" value={search} />
+          <Input aria-label="Buscar actividades" className="w-full md:w-auto md:flex-1 xl:max-w-sm" onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))} placeholder="Buscar actividad, cliente o técnico" type="search" value={search} />
           <FilterBar
           activeCount={secondaryFilterCount}
-          className="w-full xl:justify-end"
+          triggerClassName="md:w-auto md:shrink-0"
           label="Filtrar calendario"
           progressive
         >

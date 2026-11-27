@@ -13,6 +13,7 @@ import type {
 import { canDeleteWorkLog } from "@/lib/work-logs/policy";
 import { compareHistoryRows, decodeHistoryCursor, encodeHistoryCursor, type HistoryBoundary } from "@/lib/work-logs/history-cursor";
 import { getEffectivePermissions } from "@/lib/permissions";
+import { getControlHorarioConfig } from "@/lib/control-horario/connection";
 import { getPrisma } from "@/lib/prisma";
 import {
   CONTROL_HORARIO_SOURCE,
@@ -434,6 +435,33 @@ export async function getWorkLogWorkspaceModel(
     }
   }
 
+  const sharedReadOnly = activePresentation?.source === "CONTROL_HORARIO" && !getControlHorarioConfig().writesEnabled;
+  if (activePresentation && sharedReadOnly) {
+    activePresentation.capabilities = {
+      ...activePresentation.capabilities,
+      canUpdate: false, canFinish: false, canComplete: false, canCancel: false, canUnlink: false,
+    };
+  }
+  const manualTerritories: NonNullable<WorkLogWorkspaceModel["manualTerritories"]> = [];
+  const linkedToControlHorario = legacyIdentity?.source === CONTROL_HORARIO_SOURCE;
+  const startsInControlHorario = linkedToControlHorario && !getControlHorarioConfig().writesEnabled;
+  if (!activePresentation && !linkedToControlHorario) {
+    const countries = await prisma.country.findMany({
+      select: { id: true, name: true, teams: { select: { id: true, name: true }, orderBy: { name: "asc" } } },
+      orderBy: { name: "asc" },
+    });
+    for (const country of countries) {
+      const candidates = [
+        { countryId: country.id, label: country.name },
+        ...country.teams.map((team) => ({ countryId: country.id, teamId: team.id, label: `${country.name} · ${team.name}` })),
+      ];
+      for (const candidate of candidates) {
+        const permissions = await getEffectivePermissions(userId, candidate);
+        if (permissions.can("worklog:create")) manualTerritories.push(candidate);
+      }
+    }
+  }
+
   return {
     serverNow: now.toISOString(),
     currentUser: user,
@@ -442,10 +470,13 @@ export async function getWorkLogWorkspaceModel(
       id, name, code, isActive,
       locations: locations.map((location) => ({ id: location.id, name: location.name, isActive: location.isActive })),
     })),
-    activities: permittedActivities,
+    activities: startsInControlHorario ? [] : permittedActivities,
+    startsInControlHorario,
+    manualTerritories,
+    sharedReadOnly,
     capabilities: {
       canRead: globalPermissions.can("worklog:read"),
-      canCreate: permittedActivities.length > 0,
+      canCreate: (!startsInControlHorario && permittedActivities.length > 0) || manualTerritories.length > 0,
       canUpdate: globalPermissions.can("worklog:update"),
       canFinish: globalPermissions.can("worklog:finish"),
       canComplete: globalPermissions.can("worklog:complete"),

@@ -3,7 +3,6 @@
 import {
   EllipsisIcon,
   LoaderCircleIcon,
-  MapPinIcon,
   MessageCircleOffIcon,
   MessageSquareTextIcon,
   PencilIcon,
@@ -14,7 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type FormEvent } from "react";
+import { useRef, useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
 import {
   formatWorkLogIndicator,
@@ -74,6 +73,8 @@ import {
 import { cn } from "@/lib/utils";
 import { activityMessages } from "@/messages/common";
 
+import { useQuickWorkLog } from "@/features/work-logs/quick-work-log-action";
+
 type ActivityDetailPanelProps = {
   activity: ActivityPresentation | null;
   model: ActivityWorkspaceModel;
@@ -90,6 +91,7 @@ function statusClass(code: string) {
 }
 
 const auditLabels: Record<string, string> = {
+  SYNC_ACTIVITY_STATUS_FROM_WORK_LOG: "Estado actualizado desde el registro de tarea",
   CREATE_ACTIVITY: "Actividad creada",
   UPDATE_ACTIVITY: "Actividad actualizada",
   REASSIGN_ACTIVITY: "Técnico reasignado",
@@ -111,6 +113,8 @@ export function ActivityDetailPanel({
   onOpenChange,
   open,
 }: ActivityDetailPanelProps) {
+  const openQuickWorkLog = useQuickWorkLog();
+  const queuedRegistration = useRef<string | null>(null);
   const router = useRouter();
   const [statusId, setStatusId] = useState(activity?.status.id ?? "");
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -123,6 +127,7 @@ export function ActivityDetailPanel({
   const isCancelled = activity.status.code === "CANCELLED";
   const canUpdate = activity.capabilities.canUpdate && !isCancelled;
   const canComment = activity.capabilities.canComment;
+  const canChangeStatus = canUpdate && model.statuses.some((status) => status.code !== "CANCELLED" && status.id !== activity.status.id);
 
   function updateStatus() {
     setError(null);
@@ -201,6 +206,12 @@ export function ActivityDetailPanel({
         description={`${activity.type.name} · ${activity.country.name}`}
         heading={normalizeActivityTitle(activity.title) ?? "Actividad"}
         onOpenChange={onOpenChange}
+        onOpenChangeComplete={(visible) => {
+          if (visible || !queuedRegistration.current) return;
+          const activityId = queuedRegistration.current;
+          queuedRegistration.current = null;
+          openQuickWorkLog?.(activityId, () => onOpenChange(true));
+        }}
         open={open}
         title={activityMessages.detail.title}
       >
@@ -226,7 +237,11 @@ export function ActivityDetailPanel({
                 <span className="text-muted-foreground">
                   Prioridad {activity.priority.name.toLocaleLowerCase()}
                 </span>
-                {activity.workLog ? (
+                {activity.workLog?.sync.isOutOfSync ? (
+                  <Badge className="status-danger" variant="outline">
+                    Registro desincronizado
+                  </Badge>
+                ) : activity.workLog ? (
                   <span className="text-muted-foreground">
                     {
                       formatWorkLogIndicator(
@@ -235,11 +250,6 @@ export function ActivityDetailPanel({
                       ).label
                     }
                   </span>
-                ) : null}
-                {activity.workLog?.sync.isOutOfSync ? (
-                  <Badge className="status-danger" variant="outline">
-                    Desincronizada
-                  </Badge>
                 ) : null}
                 {activity.series ? (
                   <Badge className="status-subtle" variant="outline">
@@ -252,7 +262,9 @@ export function ActivityDetailPanel({
                 items={[
                   {
                     label: "Horario",
-                    value: `${formatActivityDateTime(activity.startsAt)} – ${formatActivityDateTime(activity.endsAt)}${activity.allDay ? " · Todo el día" : ""}`,
+                    value: activity.allDay
+                      ? `${formatActivityDate(activity.startsAt)} – ${formatActivityDate(activity.endsAt)} · Todo el día`
+                      : `${formatActivityDateTime(activity.startsAt)} – ${formatActivityDateTime(activity.endsAt)}`,
                   },
                   {
                     label: "Técnico",
@@ -261,25 +273,13 @@ export function ActivityDetailPanel({
                       activity.assignedTo?.email ||
                       "Sin técnico asignado",
                   },
+                  {
+                    label: "Lugar",
+                    value: `${activity.country.name}${activity.team ? ` · ${activity.team.name}` : ""}`,
+                  },
                 ]}
               />
-              {canUpdate ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    className="min-h-11 w-full md:w-auto"
-                    onClick={() => {
-                      onOpenChange(false);
-                      onEdit(activity);
-                    }}
-                    type="button"
-                    variant="outline"
-                  >
-                    <PencilIcon /> {activityMessages.actions.edit}
-                  </Button>
-                </div>
-              ) : null}
-              <section aria-label="Registro de tarea" className="space-y-2 border-t border-border-subtle pt-3">
-                <h3 className="text-sm font-semibold">Registro de tarea</h3>
+              <div aria-label="Acciones de la actividad" className="flex flex-wrap items-center gap-2 pt-1">
                 {activity.workLog && activity.capabilities.canOpenWorkLog ? (
                   <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
                     <Link
@@ -312,15 +312,27 @@ export function ActivityDetailPanel({
                   <Link
                     className={cn(buttonVariants(), "min-h-11 w-full md:w-auto")}
                     href={`/work-logs?activity=${activity.id}`}
+                    onClick={(event) => {
+                      if (!openQuickWorkLog || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      queuedRegistration.current = activity.id;
+                      onOpenChange(false);
+                    }}
                   >
                     Iniciar registro
                   </Link>
-                ) : !activity.workLog ? (
-                  <p className="text-xs text-muted-foreground">
-                    Sin registro de tarea enlazado.
-                  </p>
                 ) : null}
-              </section>
+                {canUpdate ? (
+                  <Button
+                    className="min-h-11"
+                    onClick={() => { onOpenChange(false); onEdit(activity); }}
+                    type="button"
+                    variant="ghost"
+                  >
+                    <PencilIcon /> {activityMessages.actions.edit}
+                  </Button>
+                ) : null}
+              </div>
             </section>
             <Tabs defaultValue="summary">
               <TabsList aria-label="Secciones del detalle" className="w-full">
@@ -337,24 +349,6 @@ export function ActivityDetailPanel({
                 ) : null}
               </TabsList>
               <TabsContent className="mt-4 space-y-3" value="summary">
-                <DetailSection
-                  icon={MapPinIcon}
-                  title="Ubicación"
-                >
-                  <div className="grid gap-4 min-[520px]:grid-cols-2">
-                    <DetailField
-                      icon={MapPinIcon}
-                      label="País y equipo"
-                      value={
-                        <>
-                          {activity.country.name} ·{" "}
-                          {activity.team?.name ?? "Sin equipo"}
-                        </>
-                      }
-                    />
-                  </div>
-                </DetailSection>
-
                 <DetailSection title="Cliente y parte">
                   <div className="grid gap-4 min-[520px]:grid-cols-2">
                     <DetailField
@@ -378,11 +372,7 @@ export function ActivityDetailPanel({
                     >
                       Abrir enlace del parte
                     </a>
-                  ) : (
-                    <p className="mt-3 text-sm text-muted-foreground">
-                      Sin enlace del parte
-                    </p>
-                  )}
+                  ) : null}
                 </DetailSection>
 
                 <DetailSection title="Descripción">
@@ -432,7 +422,7 @@ export function ActivityDetailPanel({
                     </div>
                   ) : canUpdate ? (
                     <>
-                      <div className="space-y-2">
+                      {canChangeStatus && <div className="space-y-2">
                         <Label htmlFor="detail-status">
                           {activityMessages.detail.changeStatus}
                         </Label>
@@ -482,7 +472,7 @@ export function ActivityDetailPanel({
                             {activityMessages.actions.applyStatus}
                           </Button>
                         </div>
-                      </div>
+                      </div>}
                       <div className="flex justify-end border-t border-border pt-3">
                         <DropdownMenu>
                           <DropdownMenuTrigger
@@ -558,7 +548,7 @@ export function ActivityDetailPanel({
                   <div className="space-y-3">
                     {activity.comments.map((comment) => (
                       <article
-                        className="rounded-xl border border-border bg-card p-3"
+                        className="border-b border-border-subtle py-3 last:border-b-0"
                         key={comment.id}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -590,7 +580,7 @@ export function ActivityDetailPanel({
                     <ol className="space-y-3">
                       {activity.audit.map((entry) => (
                         <li
-                          className="flex gap-3 rounded-xl border border-border bg-card p-3"
+                          className="flex gap-3 border-b border-border-subtle py-3 last:border-b-0"
                           key={entry.id}
                         >
                           <div className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/12 text-primary">
@@ -598,7 +588,7 @@ export function ActivityDetailPanel({
                           </div>
                           <div>
                             <p className="font-medium">
-                              {auditLabels[entry.action] ?? entry.action}
+                              {auditLabels[entry.action] ?? "Cambio registrado"}
                             </p>
                             <time className="whitespace-nowrap text-xs text-muted-foreground">
                               {formatActivityDateTime(entry.createdAt)}

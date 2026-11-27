@@ -50,7 +50,9 @@ function EvidenceImage({
       {state === "error" ? (
         <div className="space-y-2 p-3 text-center">
           <p className="text-sm text-muted-foreground" role={enlarged ? "alert" : undefined}>
-            No fue posible cargar la imagen.
+            {attachment.mimeType === "image/heic"
+              ? "Vista previa HEIC no disponible. Abre el archivo original en un dispositivo compatible."
+              : "No fue posible cargar la imagen."}
           </p>
           {enlarged ? (
             <Button

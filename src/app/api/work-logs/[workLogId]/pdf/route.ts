@@ -1,5 +1,5 @@
 import { getCurrentUser } from "@/lib/auth";
-import { buildWorkLogPdf } from "@/lib/work-logs/pdf";
+import { fromWorkLogPresentation, renderWorkLogDocument } from "@/lib/work-logs/document";
 import { getWorkLogHistoryModel } from "@/lib/work-logs/read-model";
 
 export async function GET(request: Request, { params }: { params: Promise<{ workLogId: string }> }) {
@@ -22,13 +22,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ work
   if (workLog.status !== "COMPLETED") return Response.json({ errorCode: "NOT_COMPLETED" }, { status: 409 });
 
   const appUrl = new URL(process.env.NEXTAUTH_URL ?? request.url);
-  const attachments = workLog.attachments.map((item) => ({
-    originalName: item.originalName,
-    mimeType: item.mimeType,
-    sizeBytes: item.sizeBytes,
-    url: new URL(`/api/work-logs/${encodeURIComponent(workLogId)}/attachments/${encodeURIComponent(item.id)}?source=${source}`, appUrl.origin).href,
-  }));
-  const pdf = await buildWorkLogPdf(workLog, attachments);
+  const pdf = await renderWorkLogDocument(fromWorkLogPresentation(workLog), appUrl.origin);
   return new Response(Buffer.from(pdf), { headers: {
     "Content-Type": "application/pdf",
     "Content-Disposition": 'attachment; filename="registro-de-tarea.pdf"',

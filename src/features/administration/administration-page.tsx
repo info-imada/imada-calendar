@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import {
   Building2Icon,
+  EllipsisIcon,
   ChevronDownIcon,
   LockKeyholeIcon,
   PencilIcon,
@@ -39,14 +40,13 @@ import {
   ResponsiveSheet,
 } from "@/components/product/forms";
 import {
-  OperationalToolbar,
   PageContainer,
-  PageHeader,
 } from "@/components/product/page";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -122,12 +122,12 @@ function CountrySheet() {
 
   return (
     <>
-      <Button className="w-full md:w-auto" onClick={() => setOpen(true)}>
+      <Button className="min-h-11 px-3" onClick={() => setOpen(true)}>
         <PlusIcon /> {administrationMessages.countries.add}
       </Button>
       <ResponsiveSheet
         description="Añade un territorio disponible para equipos y actividades."
-        mobileMode="fullscreen"
+        presentation="compact"
         onOpenChange={setOpen}
         open={open}
         title={administrationMessages.forms.createCountry}
@@ -154,7 +154,7 @@ function CountrySheet() {
             description="Usa el código ISO corto y un nombre reconocible."
             title="Identificación"
           >
-            <div className="grid min-w-0 gap-4 md:grid-cols-[8rem_minmax(0,1fr)]">
+            <div className="grid min-w-0 gap-4 sm:grid-cols-[6rem_minmax(0,1fr)]">
               <div className="space-y-2">
                 <Label htmlFor="country-code">
                   {administrationMessages.forms.code}
@@ -202,20 +202,22 @@ function CountrySheet() {
 function TeamSheet({
   countries,
   team,
+  countryContext,
 }: Pick<AdministrationModel, "countries"> & {
   team?: { id: string; name: string; countryId: string };
+  countryContext?: { id: string; name: string };
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(team?.name ?? "");
   const [countryId, setCountryId] = useState(
-    team?.countryId ?? countries[0]?.id ?? "",
+    team?.countryId ?? countryContext?.id ?? countries[0]?.id ?? "",
   );
   const [pending, startTransition] = useTransition();
   if (!countries.length) return null;
 
   const isEditing = Boolean(team);
-  const formKey = team?.id ?? "new";
+  const formKey = team?.id ?? countryContext?.id ?? "new";
 
   return (
     <>
@@ -223,18 +225,18 @@ function TeamSheet({
         aria-label={
           isEditing
             ? `Editar equipo ${team?.name}`
-            : administrationMessages.countries.addTeam
+            : countryContext ? `Agregar equipo en ${countryContext.name}` : administrationMessages.countries.addTeam
         }
-        className={isEditing ? "w-auto" : "w-full md:w-auto"}
+        className={isEditing ? "size-11 md:size-9" : "min-h-11 px-2 md:min-h-9"}
         onClick={() => setOpen(true)}
-        size={isEditing ? "sm" : "default"}
-        variant={isEditing ? "outline" : "outline"}
+        size={isEditing ? "icon-sm" : "sm"}
+        variant="ghost"
       >
         {isEditing ? <PencilIcon /> : <PlusIcon />}
-        {isEditing ? "Editar" : administrationMessages.countries.addTeam}
+        {isEditing ? null : countryContext ? "Agregar equipo" : administrationMessages.countries.addTeam}
       </Button>
       <ResponsiveSheet
-        mobileMode="fullscreen"
+        presentation="compact"
         onOpenChange={setOpen}
         open={open}
         title={
@@ -366,6 +368,7 @@ function TeamDeleteButton({ team }: { team: { id: string; name: string } }) {
     <>
       <Button
         aria-label={`Eliminar equipo ${team.name}`}
+        className="size-11 md:size-9"
         disabled={pending}
         onClick={() => setOpen(true)}
         size="sm"
@@ -418,16 +421,16 @@ function CountryDeleteButton({
 
   return (
     <>
-      <Button
-        aria-label={`Eliminar país ${country.name}`}
-        disabled={pending}
-        onClick={() => setOpen(true)}
-        size="sm"
-        variant="ghost"
-      >
-        <Trash2Icon />
-        <span className="sr-only">Eliminar país</span>
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button aria-label={`Acciones de ${country.name}`} disabled={pending} size="icon-sm" variant="ghost" />}>
+          <EllipsisIcon aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem aria-label={`Eliminar país ${country.name}`} className="min-h-11 text-destructive" onClick={() => setOpen(true)}>
+            <Trash2Icon aria-hidden="true" /> Eliminar país
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <ConfirmActionDialog
         confirmLabel="Eliminar país"
         description={`Eliminarás “${country.name}” y sus equipos únicamente si no hay actividades, jornadas, asignaciones ni permisos relacionados. No se modificarán datos históricos. Esta acción no se puede deshacer.`}
@@ -492,7 +495,7 @@ function CustomerSheet({
       </Button>
       <ResponsiveSheet
         description="Los clientes activos aparecen al crear una actividad."
-        mobileMode="fullscreen"
+        presentation="compact"
         onOpenChange={setOpen}
         open={open}
         title={customer ? "Editar cliente" : "Nuevo cliente"}
@@ -1162,138 +1165,68 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
 
 export function AdministrationPage({ model }: { model: AdministrationModel }) {
   const [section, setSection] = useState("catalog");
+  const [expandedCountry, setExpandedCountry] = useState<string | null>(model.countries[0]?.id ?? null);
 
   return (
-    <PageContainer>
-      <PageHeader
-        density="compact"
-        description="Configura territorios y controla el acceso avanzado del equipo."
-        title={administrationMessages.title}
-      />
+    <PageContainer className="workspace-page mx-auto w-full max-w-5xl">
+      <header className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <h1 className="page-heading-compact">Administración</h1>
+        {section === "catalog" ? <CountrySheet /> : null}
+      </header>
 
-      <Tabs className="mt-5" onValueChange={setSection} value={section}>
-        <OperationalToolbar
-          context={
-            <div className="w-full min-w-0">
-              <div className="space-y-2 md:hidden">
-                <Label htmlFor="administration-section">Sección</Label>
-                <Select
-                  onValueChange={(value) => setSection(value ?? "catalog")}
-                  value={section}
-                >
-                  <SelectTrigger
-                    aria-label="Sección de administración"
-                    className="min-h-11 w-full"
-                    id="administration-section"
-                  >
-                    <SelectValue>
-                      {section === "catalog"
-                        ? "Territorios"
-                        : section === "customers"
-                          ? "Clientes"
-                          : "Roles y permisos"}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="catalog">Territorios</SelectItem>
-                    <SelectItem value="customers">Clientes</SelectItem>
-                    <SelectItem value="permissions">Roles</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <TabsList
-                className="hidden w-full md:flex md:w-fit"
-                aria-label="Vistas de administración"
-              >
-                <TabsTrigger value="catalog">Territorios</TabsTrigger>
-                <TabsTrigger value="customers">Clientes</TabsTrigger>
-                <TabsTrigger aria-label="Roles y permisos" value="permissions">
-                  Roles
-                </TabsTrigger>
-              </TabsList>
-            </div>
-          }
-          label="Herramientas de administración"
-        />
+      <Tabs className="min-w-0 gap-3" onValueChange={setSection} value={section}>
+        <div aria-label="Herramientas de administración" role="toolbar">
+          <TabsList variant="line" className="w-full justify-start border-b p-0 md:justify-start" aria-label="Vistas de administración">
+            <TabsTrigger className="min-h-11 rounded-none px-3 data-active:border-transparent after:bg-brand md:flex-none md:px-5" value="catalog">Territorios</TabsTrigger>
+            <TabsTrigger className="min-h-11 rounded-none px-3 data-active:border-transparent after:bg-brand md:flex-none md:px-5" value="customers">Clientes</TabsTrigger>
+            <TabsTrigger aria-label="Roles y permisos" className="min-h-11 rounded-none px-3 data-active:border-transparent after:bg-brand md:flex-none md:px-5" value="permissions">Roles</TabsTrigger>
+          </TabsList>
+        </div>
 
-        <TabsContent className="mt-4 max-w-5xl space-y-4" value="catalog">
-          <div className="flex w-full min-w-0 flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:justify-end">
-            <TeamSheet countries={model.countries} />
-            <CountrySheet />
-          </div>
-          <section className="min-w-0">
-            <header className="border-b border-border pb-4">
-              <h2 className="text-sm font-semibold">{administrationMessages.countries.title}</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Territorios y equipos disponibles para la operación.
-              </p>
-            </header>
-            <div className="pt-1">
-              {model.countries.length ? (
-                <div className="divide-y divide-border-subtle">
-                  {model.countries.map((country) => (
-                    <div
-                      className="min-w-0 py-4"
-                      key={country.id}
-                    >
-                      <div className="flex min-w-0 items-center justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <Building2Icon
-                            aria-hidden="true"
-                            className="size-4 shrink-0 text-muted-foreground"
-                          />
-                          <div className="min-w-0">
-                            <p className="wrap-break-word font-medium">
-                              {country.name}
-                            </p>
-                            <p className="mono-code text-xs text-muted-foreground">
-                              {country.code} · {country.teams.length} {country.teams.length === 1 ? "equipo" : "equipos"}
-                            </p>
-                          </div>
-                        </div>
-                        <CountryDeleteButton country={country} />
-                      </div>
-                      <div className="mt-3 divide-y divide-border-subtle border-t border-border-subtle md:ml-7">
-                        {country.teams.length ? (
-                          country.teams.map((team) => (
-                            <div
-                              className="flex min-w-0 flex-col gap-2 py-3 md:flex-row md:items-center md:justify-between"
-                              key={team.id}
-                            >
-                              <p className="min-w-0 wrap-break-word text-sm">
-                                {team.name}
-                              </p>
-                              <div className="flex min-w-0 flex-wrap items-center gap-2 md:shrink-0">
-                                <TeamSheet
-                                  countries={model.countries}
-                                  team={{ ...team, countryId: country.id }}
-                                />
-                                <TeamDeleteButton team={team} />
-                              </div>
-                            </div>
-                          ))
-                        ) : (
-                          <p className="py-2 text-xs text-muted-foreground">
-                            Sin equipos
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <Alert>
-                  <Building2Icon />
-                  <AlertTitle>
-                    {administrationMessages.countries.empty}
-                  </AlertTitle>
-                  <AlertDescription>
-                    Crea el primer país para habilitar equipos y actividades.
-                  </AlertDescription>
-                </Alert>
-              )}
+        <TabsContent className="max-w-5xl space-y-3" value="catalog">
+          <h2 className="flex items-baseline justify-between pt-2 text-base font-semibold">
+            Países y equipos
+            <span className="text-xs font-normal text-muted-foreground">{model.countries.length} {model.countries.length === 1 ? "país" : "países"}</span>
+          </h2>
+          {model.countries.length ? (
+            <div className="divide-y divide-border border-y">
+              {model.countries.map((country) => (
+                <section aria-label={country.name} key={country.id}>
+                  <div className="flex items-center gap-1">
+                  <h3 className="min-w-0 flex-1">
+                    <Button type="button" variant="ghost" className="h-auto min-h-16 w-full items-center justify-start gap-3 rounded-sm px-1 text-left whitespace-normal aria-expanded:bg-transparent hover:bg-muted/40" aria-expanded={expandedCountry === country.id} aria-controls={`teams-${country.id}`} onClick={() => setExpandedCountry(expandedCountry === country.id ? null : country.id)}>
+                      <span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted font-mono text-xs font-semibold">{country.code}</span>
+                      <span className="min-w-0 flex-1 wrap-anywhere font-semibold">{country.name}</span>
+                      <span className="text-xs font-normal text-muted-foreground">{country.teams.length} {country.teams.length === 1 ? "equipo" : "equipos"}</span>
+                      <ChevronDownIcon aria-hidden="true" className={expandedCountry === country.id ? "size-4 rotate-180" : "size-4"} />
+                    </Button>
+                  </h3>
+                  <CountryDeleteButton country={country} />
+                  </div>
+                  <div id={`teams-${country.id}`} hidden={expandedCountry !== country.id} className="mb-3 ml-5 border-l border-border pl-4">
+                  {country.teams.length ? (
+                    <ul className="divide-y divide-border-subtle">
+                      {country.teams.map((team) => (
+                        <li className="flex min-w-0 items-center gap-2 py-1.5" key={team.id}>
+                          <p className="min-w-0 flex-1 wrap-anywhere text-sm">{team.name}</p>
+                          <TeamSheet countries={model.countries} team={{ ...team, countryId: country.id }} />
+                          <TeamDeleteButton team={team} />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="py-3 text-xs text-muted-foreground">Sin equipos</p>}
+                  <TeamSheet countries={model.countries} countryContext={country} />
+                  </div>
+                </section>
+              ))}
             </div>
-          </section>
+          ) : (
+            <Alert>
+              <Building2Icon aria-hidden="true" />
+              <AlertTitle>{administrationMessages.countries.empty}</AlertTitle>
+              <AlertDescription>Crea el primer país para habilitar equipos y actividades.</AlertDescription>
+            </Alert>
+          )}
         </TabsContent>
 
         <TabsContent className="mt-4 max-w-5xl" value="customers">

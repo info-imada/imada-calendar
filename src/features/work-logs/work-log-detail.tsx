@@ -6,7 +6,6 @@ import { ExternalLinkIcon, FileTextIcon } from "lucide-react";
 import { WorkLogEvidence } from "./work-log-evidence";
 import { StatusBadge } from "@/components/product/badges";
 import { DetailHeader, MetadataRow } from "@/components/product/detail-header";
-import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import type { WorkLogPresentation } from "@/features/work-logs/work-log-types";
 import { formatDuration, formatWorkLogStatus, normalizeActivityTitle, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
@@ -19,20 +18,19 @@ export function WorkLogDetail({ workLog }: { workLog: WorkLogPresentation }) {
       <div data-testid="work-log-detail-header">
         <DetailHeader
           description={`${workLog.machineReference ?? "Sin referencia"} · ${formatDuration(workLog.durationMinutes) ?? "En curso"}`}
-          eyebrow="Registro de tarea"
           meta={(
             <>
               <StatusBadge
                 label={formatWorkLogStatus(workLog.status)}
                 tone={workLog.status === "COMPLETED" ? "success" : workLog.status === "CANCELLED" ? "danger" : workLog.status === "COMPLETION_PENDING" ? "warning" : "info"}
               />
-              {workLog.attachments.length ? (
-                <Badge variant="secondary">
-                  {workLog.attachments.length} adjunto{workLog.attachments.length === 1 ? "" : "s"}
-                </Badge>
-              ) : null}
             </>
           )}
+          actions={workLog.status === "COMPLETED" ? (
+            <a className={buttonVariants({ variant: "outline", className: "min-h-11" })} href={`/api/work-logs/${encodeURIComponent(workLog.id)}/pdf?source=${workLog.source}`}>
+              <FileTextIcon aria-hidden="true" /> Descargar PDF
+            </a>
+          ) : undefined}
           title={normalizeCustomerDisplayName(workLog.customer?.name) ?? "Trabajo sin cliente"}
         />
       </div>
@@ -63,13 +61,6 @@ export function WorkLogDetail({ workLog }: { workLog: WorkLogPresentation }) {
         <h3 className="mb-3 text-sm font-semibold">Evidencia</h3>
         {workLog.attachments.length ? <WorkLogEvidence key={workLog.historyId} attachments={workLog.attachments} source={workLog.source} workLogId={workLog.id} /> : <p className="text-sm text-muted-foreground">Sin evidencia adjunta.</p>}
       </section>
-      {workLog.status === "COMPLETED" ? (
-        <section className="border-t border-border pt-4">
-          <a className={buttonVariants({ variant: "outline", className: "min-h-11 w-full sm:w-auto" })} href={`/api/work-logs/${encodeURIComponent(workLog.id)}/pdf?source=${workLog.source}`}>
-            <FileTextIcon aria-hidden="true" /> Descargar PDF
-          </a>
-        </section>
-      ) : null}
     </article>
   );
 }

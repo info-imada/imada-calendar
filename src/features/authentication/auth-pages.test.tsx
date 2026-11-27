@@ -26,7 +26,7 @@ describe("auth pages", () => {
       await ChangePasswordPage(),
     ]) {
       const view = render(page);
-      expect(screen.getByText("IMADA")).toBeVisible();
+      expect(screen.getByRole("img", { name: "IMADA" })).toBeVisible();
       expect(screen.getByRole("heading", { level: 1 })).toBeVisible();
       view.unmount();
     }

@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { WorkLogStatus } from "@/features/work-logs/work-log-types";
 import { formatWorkLogStatus } from "@/lib/presentation/formatters";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { CalendarDaysIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { CalendarDaysIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 export type WorkLogFilterState = { dateFrom: string; dateTo: string; reference: string; status: "" | WorkLogStatus };
@@ -35,7 +35,9 @@ const workLogStatuses: WorkLogStatus[] = ["IN_PROGRESS", "COMPLETION_PENDING", "
 export function WorkLogFilters({ value, onChange, showClear = true }: { value: WorkLogFilterState; onChange: (value: WorkLogFilterState) => void; showClear?: boolean }) {
   const isMobile = useIsMobile();
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const activeCount = Object.values(value).filter(Boolean).length;
+  const [reference, setReference] = useState(value.reference);
+  const activeCount = [value.dateFrom, value.dateTo, value.status].filter(Boolean).length;
+  const hasQuery = Boolean(activeCount || value.reference);
   const secondaryFilters = <>
     <div className="min-w-0 space-y-1.5 sm:w-44">
       <Label htmlFor="history-status">Estado</Label>
@@ -51,14 +53,20 @@ export function WorkLogFilters({ value, onChange, showClear = true }: { value: W
   </>;
 
   return <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
-    <div className="min-w-0 flex-1 space-y-1.5 sm:max-w-xs">
+    <form className="min-w-0 flex-1 space-y-1.5 sm:max-w-md" onSubmit={(event) => {
+      event.preventDefault();
+      if (reference.trim() !== value.reference) onChange({ ...value, reference: reference.trim() });
+    }}>
       <Label htmlFor="history-reference">Modelo o serie</Label>
-      <Input id="history-reference" onChange={(event) => onChange({ ...value, reference: event.target.value })} placeholder="Buscar por modelo o serie" value={value.reference} />
-    </div>
+      <div className="flex min-w-0 gap-2">
+        <Input id="history-reference" onChange={(event) => setReference(event.target.value)} placeholder="Buscar por modelo o serie" value={reference} />
+        <Button aria-label="Buscar en el historial" type="submit" variant="outline"><SearchIcon aria-hidden="true" /></Button>
+      </div>
+    </form>
     {isMobile ? <FilterBar activeCount={activeCount} className="sm:w-auto" title="Filtrar historial">{secondaryFilters}</FilterBar> : <>
       <Button aria-expanded={filtersOpen} aria-label={filtersOpen ? "Ocultar filtros" : "Mostrar filtros"} onClick={() => setFiltersOpen((open) => !open)} type="button" variant="outline"><SlidersHorizontalIcon aria-hidden="true" /> Filtros{activeCount ? ` (${activeCount})` : ""}</Button>
       {filtersOpen ? secondaryFilters : null}
     </>}
-    {activeCount && showClear ? <Button className="min-h-11 self-start sm:self-auto" onClick={() => onChange(emptyFilters)} type="button" variant="ghost"><XIcon aria-hidden="true" /> Limpiar filtros</Button> : null}
+    {hasQuery && showClear ? <Button className="min-h-11 self-start sm:self-auto" onClick={() => { setReference(""); onChange(emptyFilters); }} type="button" variant="ghost"><XIcon aria-hidden="true" /> Limpiar filtros</Button> : null}
   </div>;
 }

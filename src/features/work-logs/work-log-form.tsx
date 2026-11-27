@@ -9,7 +9,7 @@ import {
   SquareIcon,
   XCircleIcon,
 } from "lucide-react";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -31,7 +31,7 @@ import {
 } from "@/components/product/forms";
 import { StatusBadge } from "@/components/product/badges";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/product/states";
 import {
   Dialog,
@@ -85,12 +85,16 @@ const workLogFormSchema = z.object({
 });
 
 type WorkLogFormValues = z.infer<typeof workLogFormSchema>;
+const subscribeHydration = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
 
 function defaultsFor(
   workspace: WorkLogWorkspaceModel,
   initialActivityId?: string,
 ): WorkLogFormValues {
   const active = workspace.activeWorkLog;
+
   return {
     activityId: active?.activityId ?? initialActivityId ?? "",
     attachmentIds: active?.attachments.map((attachment) => attachment.id) ?? [],
@@ -113,12 +117,22 @@ function FieldError({ message }: { message?: string }) {
 export function WorkLogForm({
   workspace,
   initialActivityId,
+  onRefresh,
+  contextual = false,
 }: {
   workspace: WorkLogWorkspaceModel;
   initialActivityId?: string;
   initialWorkLogId?: string;
+  onRefresh?: () => Promise<void>;
+  contextual?: boolean;
 }) {
+  const ready = useSyncExternalStore(subscribeHydration, clientReady, serverReady);
   const active = workspace.activeWorkLog;
+  const startHelpId = useId();
+  const territories = workspace.manualTerritories ?? [];
+  const [territoryId, setTerritoryId] = useState("");
+  const territory = territories.find((option) => (option.teamId ?? option.countryId) === territoryId)
+    ?? (territories.length === 1 ? territories[0] : undefined);
   const router = useRouter();
   const [finishOpen, setFinishOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -133,10 +147,17 @@ export function WorkLogForm({
     defaultValues: defaultsFor(workspace, initialActivityId),
     resolver: zodResolver(workLogFormSchema),
   });
+  const lastSnapshot = useRef({ workspace, initialActivityId });
+  const hasUnsavedChanges = Object.keys(form.formState.dirtyFields).length > 0;
 
   useEffect(() => {
-    form.reset(defaultsFor(workspace, initialActivityId));
-  }, [active?.id, initialActivityId, workspace, form]);
+    const previous = lastSnapshot.current;
+    if (previous.workspace === workspace && previous.initialActivityId === initialActivityId) return;
+    lastSnapshot.current = { workspace, initialActivityId };
+    const sameJourney = active && previous.workspace.activeWorkLog?.id === active.id &&
+      previous.workspace.activeWorkLog.source === active.source;
+    form.reset(defaultsFor(workspace, initialActivityId), { keepDirtyValues: Boolean(sameJourney) });
+  }, [active, initialActivityId, workspace, form]);
 
   const watchedValues = useWatch({ control: form.control });
   const values: WorkLogFormValues = {
@@ -179,7 +200,7 @@ export function WorkLogForm({
     active?.capabilities.canComplete && active.status === "COMPLETION_PENDING",
   );
   const nextStep = !active
-    ? "Elige la actividad que vas a atender."
+    ? "Selecciona el territorio o vincula una actividad."
     : canFinish
       ? "Siguiente paso: marcar finalización cuando termine el trabajo."
       : canComplete
@@ -200,6 +221,7 @@ export function WorkLogForm({
       if (result.success) {
         onSuccess?.();
         toast.success(successMessage);
+        if (onRefresh) await onRefresh();
         router.refresh();
         return;
       }
@@ -215,16 +237,11 @@ export function WorkLogForm({
 
   function begin() {
     setCompletedRecord(null);
-    if (!values.activityId) {
-      form.setError("activityId", {
-        message: "Selecciona una actividad para iniciar la jornada.",
-      });
-      return;
+    if (selectedActivity) {
+      run(() => startWorkLog({ activityId: selectedActivity.id }), "Jornada iniciada desde la actividad");
+    } else if (territory) {
+      run(() => startWorkLog({ countryId: territory.countryId, teamId: territory.teamId }), "Jornada iniciada");
     }
-    run(
-      () => startWorkLog({ activityId: values.activityId }),
-      "Jornada iniciada desde la actividad",
-    );
   }
 
   function save() {
@@ -246,6 +263,7 @@ export function WorkLogForm({
             attachmentIds: values.attachmentIds,
           }),
         "Borrador guardado",
+        () => form.reset(values),
       );
     });
   }
@@ -319,7 +337,7 @@ export function WorkLogForm({
       <CheckCircle2Icon aria-hidden="true" />
       <AlertTitle>Registro completado</AlertTitle>
       <AlertDescription className="flex flex-wrap gap-x-4 gap-y-2">
-        <span>La jornada quedó guardada y vinculada a la actividad.</span>
+        <span>{completedRecord.activityId ? "La jornada quedó guardada y vinculada a la actividad." : "La jornada quedó guardada en el historial."}</span>
         {completedRecord.activityId ? (
           <Link
             className="font-medium text-primary underline underline-offset-4"
@@ -338,28 +356,15 @@ export function WorkLogForm({
     </Alert>
   ) : null;
 
-  if (!active && !workspace.activities.length)
-    return (
-      <div className="space-y-4">
-        {completionNotice}
-        <EmptyState
-          action={
-            <Link
-              className={buttonVariants({ className: "min-h-11" })}
-              href="/calendar"
-            >
-              Ir al calendario
-            </Link>
-          }
-          description="Cuando tengas una actividad asignada y pendiente, podrás iniciar aquí su jornada. También puedes abrirla directamente desde el calendario."
-          title="No hay actividades listas para registrar"
-        />
-      </div>
-    );
+  if (!active && !workspace.capabilities.canCreate)
+    return <div className="space-y-4">{completionNotice}<EmptyState
+      title="Inicio de jornada no disponible"
+      description={workspace.startsInControlHorario ? "Inicia la jornada en Control Horario. Aquí puedes consultar el historial." : "Tu cuenta necesita permiso para registrar trabajo en un país o equipo autorizado."}
+    /></div>;
 
   return (
     <form
-      className={`min-w-0 ${active ? "grid items-start gap-4 xl:grid-cols-[minmax(18rem,0.65fr)_minmax(0,1.35fr)]" : "space-y-4"}`}
+      className={`min-w-0 ${contextual ? "flex min-h-full flex-col gap-4" : active ? "grid items-start gap-4 xl:grid-cols-[minmax(18rem,0.65fr)_minmax(0,1.35fr)]" : "max-w-xl"}`}
       onSubmit={(event) => {
         event.preventDefault();
         if (!active) begin();
@@ -368,9 +373,10 @@ export function WorkLogForm({
       }}
       aria-label="Registro de jornada"
     >
+      {workspace.sharedReadOnly && <p className="xl:col-span-2 rounded-lg bg-muted px-4 py-3 text-sm" role="status">Esta jornada está abierta en Control Horario. Continúa allí para guardar o cerrar el trabajo.</p>}
       {completionNotice ? <div className="xl:col-span-2">{completionNotice}</div> : null}
       <FormSection
-        className="border-b border-border-subtle pb-4 xl:sticky xl:top-20 xl:col-start-1 xl:self-start"
+        className={!active ? "py-3 sm:py-4" : contextual ? "border-b border-border-subtle pb-4" : "border-b border-border-subtle pb-4 xl:sticky xl:top-20 xl:col-start-1 xl:self-start"}
         density="compact"
         surface="plain"
         title={
@@ -382,7 +388,7 @@ export function WorkLogForm({
                 ? "Jornada cancelada"
                 : active
                   ? "Jornada activa"
-                  : "Selecciona la actividad"
+                  : "Iniciar jornada"
         }
       >
         {active ? (
@@ -396,8 +402,9 @@ export function WorkLogForm({
             </span>
           </div>
         ) : (
-          <div className="min-w-0 space-y-2">
-            <Label htmlFor="work-log-activity">Actividad programada</Label>
+          <div className="min-w-0 space-y-3">
+            {workspace.activities.length > 0 && <>
+            <Label htmlFor="work-log-activity">Actividad{territories.length ? " (opcional)" : ""}</Label>
             <ActivityCombobox
               activities={workspace.activities}
               disabled={pending}
@@ -411,7 +418,21 @@ export function WorkLogForm({
               value={values.activityId}
             />
             <FieldError message={form.formState.errors.activityId?.message} />
-            {!selectedActivity ? <p className="text-xs text-muted-foreground">Selecciona una actividad para habilitar el inicio.</p> : null}
+            </>}
+            {selectedActivity && territories.length > 0 && <Button onClick={() => form.setValue("activityId", "")} variant="ghost">Registrar sin actividad</Button>}
+            {!selectedActivity && territories.length > 0 && (
+              <div className="space-y-2">
+                <Label htmlFor="work-log-territory">Territorio del trabajo</Label>
+                <Select value={territory?.teamId ?? territory?.countryId ?? ""} onValueChange={(value) => setTerritoryId(value ?? "")}>
+                  <SelectTrigger id="work-log-territory" aria-describedby={startHelpId} className="w-full max-w-md">
+                    <SelectValue placeholder="Selecciona un país o equipo">{territory?.label}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {territories.map((option) => <SelectItem key={option.teamId ?? option.countryId} value={option.teamId ?? option.countryId}>{option.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             {selectedActivity ? (
               <dl
                 aria-label="Contexto de la actividad"
@@ -450,10 +471,23 @@ export function WorkLogForm({
                 </div>
               </dl>
             ) : null}
+            <div className="flex flex-col gap-2 border-t border-border-subtle pt-4">
+              <p id={startHelpId} aria-live="polite" className="text-sm leading-5 text-muted-foreground">
+                {selectedActivity || territory
+                  ? "El tiempo empieza al iniciar. Podrás añadir datos y evidencias durante la jornada."
+                  : territories.length
+                    ? workspace.activities.length ? "Selecciona un territorio o una actividad para continuar." : "Selecciona un país o equipo para iniciar."
+                    : "Selecciona la actividad que vas a registrar."}
+              </p>
+              <Button aria-describedby={startHelpId} className="min-h-11 w-full sm:w-fit" disabled={pending || (!selectedActivity && !territory)} type="submit">
+                <PlayCircleIcon /> {pending ? "Iniciando…" : "Iniciar jornada"}
+              </Button>
+            </div>
           </div>
         )}
         {active?.status === "IN_PROGRESS" ? (
           <WorkLogTimer
+            key={active.startedAt}
             disabled={pending || !active.capabilities.canUpdate}
             onReset={() =>
               run(
@@ -505,11 +539,11 @@ export function WorkLogForm({
 
       {active ? (
         <div className="min-w-0 xl:col-start-2">
-          <fieldset className="min-w-0" disabled={pending || !canEditFields}>
+            <fieldset className="min-w-0" disabled={!ready || pending || !canEditFields}>
             <FormSection
               density="compact"
               surface="plain"
-              title="Datos y evidencia"
+              title="Datos del trabajo"
             >
               <div className="grid min-w-0 gap-3 md:grid-cols-2">
                 <div className="min-w-0 space-y-2">
@@ -669,16 +703,11 @@ export function WorkLogForm({
         </div>
       ) : null}
 
-      {(!active && workspace.capabilities.canCreate) ||
-      canSave ||
+      {canSave ||
       canFinish ||
       canComplete ? (
-        <FormActions className="bottom-[calc(4.5rem+env(safe-area-inset-bottom))] mx-0 md:bottom-0 sm:items-center xl:col-span-2">
-          {!active && workspace.capabilities.canCreate ? (
-            <Button disabled={pending || !selectedActivity} type="submit">
-              <PlayCircleIcon /> Iniciar jornada
-            </Button>
-          ) : null}
+        <FormActions className={contextual ? "bottom-0 mx-0 sm:items-center xl:col-span-2" : "bottom-[calc(4.5rem+env(safe-area-inset-bottom))] mx-0 md:bottom-0 sm:items-center xl:col-span-2"}>
+          {hasUnsavedChanges && <p className="flex items-center justify-center text-xs text-muted-foreground sm:mr-auto sm:justify-start" role="status">Cambios sin guardar</p>}
           {canSave ? (
             <Button disabled={pending} type="submit" variant="outline">
               <Clock3Icon /> Guardar borrador

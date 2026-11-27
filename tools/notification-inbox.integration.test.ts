@@ -6,29 +6,23 @@ import { queueActivityNotification } from "@/lib/notifications/activity-notifica
 import { getNotificationInbox } from "@/lib/notifications/in-app-notifications";
 import { getPrisma } from "@/lib/prisma";
 
-const marker = "[E2E CALENDAR IMADA DEV]";
-const runDevelopmentIntegration = process.env.RUN_CALENDAR_DEV_INTEGRATION === "true";
-const describeDevelopment = runDevelopmentIntegration ? describe : describe.skip;
+const marker = "[E2E CALENDAR IMADA SYNTHETIC]";
+const isolated = process.env.IMADA_ISOLATED_QA === "1" && process.env.IMADA_ISOLATED_DATABASE_QA === "1";
+const disposable = "mysql://fixture:fixture@127.0.0.1:33317/imada_qa_disposable";
 
-function assertDevelopmentDatabase() {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith("/sys_control_horario_calendar_dev")) {
-    throw new Error("This opt-in test may only run against sys_control_horario_calendar_dev.");
-  }
-}
-
-/**
- * Deliberately opt-in integration check for the Calendar-owned notification
- * flow. It never dispatches mail, touches no Laravel table, and preserves its
- * E2E rows as auditable development evidence.
- */
-describeDevelopment("development notification inbox flow", () => {
+describe.skipIf(!isolated)("isolated notification inbox flow", () => {
   it("creates activity events, isolates the inbox, and updates read state", async () => {
-    assertDevelopmentDatabase();
+    if (process.env.DATABASE_URL !== disposable) throw new Error("Inbox QA needs the disposable loopback database");
     const prisma = getPrisma();
+    const markers = await prisma.$queryRaw<{ marker: string }[]>`
+      SELECT marker FROM imada_isolated_fixture
+      WHERE marker = 'calendar-isolated-qa-v1' AND DATABASE() = 'imada_qa_disposable'
+    `;
+    expect(markers).toHaveLength(1);
+    const run = randomUUID();
     const [assignee, actor, country, customer, type, planned, inProgress, priority] = await Promise.all([
-      prisma.user.findFirstOrThrow({ where: { email: "it1@combilift.es", accessStatus: "ACTIVE" }, select: { id: true } }),
-      prisma.user.findFirstOrThrow({ where: { email: { not: "it1@combilift.es" }, accessStatus: "ACTIVE" }, select: { id: true } }),
+      prisma.user.create({ data: { email: `inbox-assignee-${run}@example.invalid`, name: "Synthetic assignee", accessStatus: "ACTIVE" }, select: { id: true } }),
+      prisma.user.create({ data: { email: `inbox-actor-${run}@example.invalid`, name: "Synthetic actor", accessStatus: "ACTIVE" }, select: { id: true } }),
       prisma.country.findFirstOrThrow({ orderBy: { name: "asc" }, select: { id: true } }),
       prisma.customer.findFirstOrThrow({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true } }),
       prisma.activityType.findFirstOrThrow({ where: { isActive: true }, orderBy: { sortOrder: "asc" }, select: { id: true } }),
@@ -43,7 +37,7 @@ describeDevelopment("development notification inbox flow", () => {
     // Each application action opens its own short transaction. Mirror that
     // boundary here: a single artificial transaction containing a complete
     // activity lifecycle can exceed Prisma's five-second interactive timeout
-    // on the remote development database.
+    // when exercised against a remote database.
     const result = await prisma.$transaction(async (transaction) => {
       const activity = await transaction.activity.create({
         data: {
@@ -124,13 +118,13 @@ describeDevelopment("development notification inbox flow", () => {
       });
     }, { timeout: 15_000 });
 
-    const inbox = await getNotificationInbox(prisma as never, assignee.id, 20);
+    const inbox = await getNotificationInbox(prisma, assignee.id, 20);
     const entries = inbox.items.filter((item) => item.href === `/activities/${result.activityId}`);
     expect(entries).toHaveLength(4);
     expect(entries.every((item) => item.readAt === null)).toBe(true);
     expect(entries.every((item) => item.href?.startsWith("/activities/") ?? false)).toBe(true);
 
-    const actorInbox = await getNotificationInbox(prisma as never, result.actorId, 20);
+    const actorInbox = await getNotificationInbox(prisma, result.actorId, 20);
     expect(actorInbox.items.some((item) => item.href === `/activities/${result.activityId}`)).toBe(false);
 
     const readResult = await prisma.notification.updateMany({

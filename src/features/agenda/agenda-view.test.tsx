@@ -86,6 +86,19 @@ describe("AgendaView", () => {
   afterEach(cleanup);
   afterAll(() => vi.unstubAllGlobals());
 
+  it("keeps results ahead of secondary controls and lets the embedded filter reveal them", async () => {
+    mocks.mobile = true;
+    const user = userEvent.setup();
+    render(<AgendaView embedded model={model} />);
+    expect(screen.getByRole("heading", { name: "miércoles, 15 de julio" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Mis actividades/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    const options = screen.getByRole("dialog", { name: "Opciones de Agenda" });
+    await user.click(within(options).getByRole("button", { name: "Por estado" }));
+    await user.click(within(options).getByRole("button", { name: "Ver resultados" }));
+    expect(screen.getByRole("combobox", { name: "Estado a mostrar" })).toBeVisible();
+  });
+
   it("uses the chronological list by default and persists the status view", async () => {
     const user = userEvent.setup();
     render(<AgendaView model={model} />);
@@ -182,7 +195,8 @@ describe("AgendaView", () => {
   it("groups the agenda by the same operational day used in its schedule", () => {
     render(<AgendaView model={{ ...model, activities: [{ ...model.activities[0], startsAt: "2026-07-16T02:00:00.000Z", endsAt: "2026-07-16T03:00:00.000Z" }] }} />);
     expect(screen.getByRole("heading", { name: "miércoles, 15 de julio" })).toBeVisible();
-    expect(screen.getByText("21:00–22:00")).toBeVisible();
+    expect(screen.getByText("21:00")).toBeVisible();
+    expect(screen.getByText("22:00")).toBeVisible();
   });
 
   it("labels an all-day activity without implying a timed appointment", () => {

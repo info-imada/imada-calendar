@@ -87,10 +87,10 @@ function contrast(a: string, b: string) {
 }
 describe("Direction C accessible color pairs", () => {
   it("uses dark text on the IMADA primary fill", () => {
-    expect(contrast("34b27b", "07130e")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast("7cbb3b", "17220f")).toBeGreaterThanOrEqual(4.5);
   });
   it("keeps link and secondary copy readable on each neutral surface", () => {
-    for (const [fg, bg] of [["15764e", "ffffff"], ["666666", "f7f7f7"], ["79d8a9", "1c1c1c"], ["a3a3a3", "171717"]]) {
+    for (const [fg, bg] of [["3a651a", "ffffff"], ["666666", "f7f7f7"], ["b3dc86", "1c1c1c"], ["a3a3a3", "171717"]]) {
       expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
     }
   });

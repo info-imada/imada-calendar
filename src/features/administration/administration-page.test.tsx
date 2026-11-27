@@ -50,7 +50,7 @@ describe("AdministrationPage", () => {
     viewport.mobile = false;
   });
 
-  it("lets mobile administrators reach customer and role sections without a horizontal tab strip", async () => {
+  it("lets mobile administrators reach customer and role sections with a compact section control", async () => {
     const user = userEvent.setup();
     viewport.mobile = true;
     render(<AdministrationPage model={{
@@ -60,10 +60,7 @@ describe("AdministrationPage", () => {
       users: [],
     }} />);
 
-    const section = screen.getByRole("combobox", { name: "Sección de administración" });
-    expect(section).toBeVisible();
-    await user.click(section);
-    await user.click(await screen.findByRole("option", { name: "Clientes" }));
+    await user.click(screen.getByRole("tab", { name: "Clientes" }));
     expect(screen.getByText("Cliente Uno")).toBeVisible();
     expect(screen.getByRole("button", { name: "Nuevo cliente" })).toBeVisible();
   });
@@ -227,7 +224,7 @@ describe("AdministrationPage", () => {
       users: [],
     }} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Agregar equipo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Agregar equipo en Panamá" }));
     expect(screen.getByRole("combobox", { name: "País" })).toHaveAttribute("data-slot", "select-trigger");
   });
 
@@ -297,7 +294,8 @@ describe("AdministrationPage", () => {
       users: [],
     }} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar país Panamá" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Acciones de Panamá" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Eliminar país Panamá" }));
     expect(screen.getByRole("alertdialog", { name: "Eliminar país" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Eliminar país" }));
 

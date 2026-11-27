@@ -5,6 +5,8 @@ import { AccessStatus, Prisma, ScopeType } from "@prisma/client";
 import type { ActivityWorkspaceModel } from "@/features/activities/activity-types";
 import { getActivityStatusSyncDecision } from "@/lib/activities/work-log-status-sync";
 import { getEffectivePermissions, type PermissionResource } from "@/lib/permissions";
+import { getControlHorarioConfig } from "@/lib/control-horario/connection";
+import { CONTROL_HORARIO_SOURCE } from "@/lib/legacy-control-horario/reader";
 import { getPrisma } from "@/lib/prisma";
 import { loadSharedWorkLogSummaries } from "@/lib/activities/shared-work-log-summary";
 
@@ -35,6 +37,11 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
     where: { userId },
     select: { scopeType: true, countryId: true, teamId: true },
   });
+  const sharedStartsEnabled = getControlHorarioConfig().writesEnabled;
+  const historicalIdentity = sharedStartsEnabled ? null : await prisma.legacyIdentity.findUnique({
+    where: { userId }, select: { source: true },
+  });
+  const mayStart = historicalIdentity?.source !== CONTROL_HORARIO_SOURCE;
   const activityWhere = buildActivityScopeWhere(userId, assignments);
   const hasGlobalScope = assignments.some((assignment) => assignment.scopeType === ScopeType.GLOBAL);
   const countryIds = assignments.flatMap((assignment) => assignment.countryId ? [assignment.countryId] : []);
@@ -185,7 +192,7 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
         canComment: activityPermissions[index].can("activity:comment"),
         canReadAudit: activityPermissions[index].can("audit:read"),
         canUpdate: activityPermissions[index].can("activity:update"),
-        canCreateWorkLog: activityPermissions[index].can("worklog:create") && !hasWorkLog,
+        canCreateWorkLog: mayStart && activityPermissions[index].can("worklog:create") && !hasWorkLog,
         canOpenWorkLog,
         canContinueWorkLog: isOwner && (activity.workLog?.status === "IN_PROGRESS" || activity.workLog?.status === "COMPLETION_PENDING" || sharedSummary?.status === "IN_PROGRESS" || sharedSummary?.status === "COMPLETION_PENDING"),
         canResynchronizeWorkLog: Boolean(activity.workLog)

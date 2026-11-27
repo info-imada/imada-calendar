@@ -4,7 +4,8 @@ import { useMemo, useState, useTransition } from "react";
 import {
   CopyIcon,
   ChevronRightIcon,
-  FilterXIcon,
+  ChevronLeftIcon,
+  ArrowDownUpIcon,
   KeyRoundIcon,
   LockKeyholeIcon,
   PencilIcon,
@@ -34,10 +35,8 @@ import {
   ResponsiveSheet,
 } from "@/components/product/forms";
 import {
-  FilterBar,
   OperationalToolbar,
   PageContainer,
-  PageHeader,
 } from "@/components/product/page";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -333,6 +332,7 @@ function MemberDetail({
                   surface="plain"
                   key={scope.key}
                   title={displayScope(scope.label)}
+                  description="Permisos efectivos concedidos en este alcance."
                 >
                   {[...categories.entries()].map(([category, permissions]) => (
                     <div key={category}>
@@ -344,7 +344,7 @@ function MemberDetail({
                             key={permission.key}
                           >
                             <span className="min-w-0 wrap-break-word">{permission.label}</span>
-                            <span className="text-xs text-muted-foreground">Permitido · {permission.source === "override" ? "Excepción" : "Por rol"}</span>
+                            {permission.source === "override" && <Badge variant="outline">Excepción</Badge>}
                           </div>
                         ))}
                       </div>
@@ -889,6 +889,8 @@ export function TeamWorkspace({
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"ALL" | AccessStatus>("ALL");
+  const [page, setPage] = useState(1);
+  const [order, setOrder] = useState("original");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [managedEditor, setManagedEditor] = useState<{
     member?: TeamMember;
@@ -902,7 +904,7 @@ export function TeamWorkspace({
 
   const filteredMembers = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
-    return workspace.members.filter((member) => {
+    const matches = workspace.members.filter((member) => {
       const scopes = member.assignments?.map(
         (assignment) => assignment.scopeLabel,
       ) ?? [member.scope ?? ""];
@@ -916,7 +918,17 @@ export function TeamWorkspace({
         (status === "ALL" || (member.accessStatus ?? "ACTIVE") === status)
       );
     });
-  }, [query, status, workspace.members]);
+    if (order !== "original") {
+      const direction = order === "asc" ? 1 : -1;
+      matches.sort((a, b) => direction * a.name.localeCompare(b.name, "es", { sensitivity: "base", numeric: true }));
+    }
+    return matches;
+  }, [query, status, order, workspace.members]);
+  const pageSize = 12;
+  const pageCount = Math.max(1, Math.ceil(filteredMembers.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const start = (currentPage - 1) * pageSize;
+  const statusOptions = [["ALL", "Todos"], ["ACTIVE", "Activos"], ["PENDING", "Pendientes"], ["SUSPENDED", "Suspendidos"]] as const;
   const activeFilterCount = (query.trim() ? 1 : 0) + (status !== "ALL" ? 1 : 0);
 
   function executeConfirmation() {
@@ -941,141 +953,121 @@ export function TeamWorkspace({
   }
 
   return (
-    <PageContainer>
-      <PageHeader
-        actions={
-          workspace.isGlobalAdmin ? (
-            <Button onClick={() => setManagedEditor({})}>
-              <PlusIcon /> Nuevo usuario
-            </Button>
-          ) : null
-        }
-        density="compact"
-        description="Gestiona estado, roles, alcance y permisos efectivos de cada usuario."
-        title="Equipo y accesos"
-      />
-      <OperationalToolbar
-        className="mt-3"
-        label="Herramientas del equipo"
-        meta={
-          <span>
-            {filteredMembers.length}{" "}
-            {filteredMembers.length === 1 ? "persona" : "personas"}
-          </span>
-        }
-      >
-        <div className="flex w-full min-w-0 flex-col gap-2 md:flex-row md:items-center">
-          <div className="relative min-w-0 flex-1">
-            <SearchIcon
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              aria-label="Buscar personas"
-              className="min-h-11 w-full pl-9 xl:min-h-0"
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar por nombre, correo o alcance"
-              value={query}
-            />
+    <PageContainer className="workspace-page mx-auto w-full max-w-[80rem]">
+      <header className="flex flex-wrap items-center justify-between gap-3 md:sticky md:top-0 md:z-10 md:bg-card md:py-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="page-heading-compact">Equipo y accesos</h1>
+            <span className="border-l pl-2.5 text-sm tabular-nums text-muted-foreground">
+              {workspace.members.length} {workspace.members.length === 1 ? "persona" : "personas"}
+            </span>
           </div>
-          <FilterBar
-            activeCount={status !== "ALL" ? 1 : 0}
-            className="flex w-full gap-2 md:w-auto"
-            label="Filtrar usuarios"
-          >
-            <Select
-              onValueChange={(value) =>
-                setStatus((value ?? "ALL") as "ALL" | AccessStatus)
-              }
-              value={status}
-            >
-              <SelectTrigger
-                aria-label="Filtrar por estado"
-                className="min-h-11 w-full xl:min-h-0 md:w-48"
-              >
-                <SelectValue>
-                  {status === "ALL"
-                    ? "Todos los estados"
-                    : statusLabels[status]}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">Todos los estados</SelectItem>
-                <SelectItem value="PENDING">Pendientes</SelectItem>
-                <SelectItem value="ACTIVE">Activos</SelectItem>
-                <SelectItem value="SUSPENDED">Suspendidos</SelectItem>
-              </SelectContent>
-            </Select>
-            <Button
-              disabled={status === "ALL"}
-              onClick={() => setStatus("ALL")}
-              variant="ghost"
-            >
-              <FilterXIcon /> Limpiar estado
-            </Button>
-          </FilterBar>
-          {activeFilterCount ? (
-            <Button
-              className="min-h-11 xl:min-h-0"
-              onClick={() => {
-                setQuery("");
-                setStatus("ALL");
-              }}
-              size="sm"
-              variant="ghost"
-            >
-              Limpiar todo
-            </Button>
-          ) : null}
         </div>
-      </OperationalToolbar>
-
-      <ul className="mt-4 divide-y divide-border-subtle border-y border-border-subtle" aria-label="Personas del equipo">
-        {filteredMembers.map((member) => {
-          const accessStatus = member.accessStatus ?? "ACTIVE";
-          const roleNames = [...new Set(
-            member.assignments?.map((assignment) => assignment.roleName),
-          )].join(", ") || "Sin rol";
-          const scopes = [...new Set(
-            member.assignments?.map((assignment) => displayScope(assignment.scopeLabel)),
-          )].join(" · ") || displayScope(member.scope ?? "Sin alcance");
-          return (
-            <li key={member.id} className="min-w-0">
-              <button
-                className="group flex w-full min-w-0 items-start gap-3 px-1 py-4 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring md:px-3 xl:items-center xl:py-3"
-                onClick={() => setSelectedId(member.id)}
-                type="button"
-              >
-                <Avatar className="size-9 shrink-0">
-                  <AvatarFallback>{initials(member.name)}</AvatarFallback>
-                </Avatar>
-                <div className="grid min-w-0 flex-1 gap-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.75fr)] xl:items-center xl:gap-4">
-                  <div className="min-w-0">
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                      <p className="min-w-0 wrap-break-word text-sm font-medium">{member.name}</p>
-                      <Badge className={statusClasses[accessStatus]} variant="outline">{statusLabels[accessStatus]}</Badge>
-                    </div>
-                    <p className="mt-0.5 break-all text-xs text-muted-foreground">{member.email}</p>
-                  </div>
-                  <div className="min-w-0 text-xs">
-                    <p className="wrap-break-word font-medium">{roleNames}</p>
-                    <p className="mt-0.5 wrap-break-word text-muted-foreground">{scopes}</p>
-                  </div>
-                  <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground xl:block xl:text-right">
-                    <p>{member.activities} próximas</p>
-                    <p>{member.nextAbsence ? `Ausencia ${member.nextAbsence}` : "Disponible"}</p>
-                  </div>
-                </div>
-                <ChevronRightIcon aria-hidden="true" className="mt-2 size-4 shrink-0 text-muted-foreground xl:mt-0" />
-                <span className="sr-only">Ver detalle y acciones</span>
-              </button>
-            </li>
-          );
-        })}
-        {!filteredMembers.length ? (
-          <li className="py-10 text-center text-sm text-muted-foreground">No hay usuarios que coincidan con los filtros.</li>
+        {workspace.isGlobalAdmin ? (
+          <Button className="min-h-11 px-3" onClick={() => setManagedEditor({})}>
+            <PlusIcon aria-hidden="true" /> Nuevo usuario
+          </Button>
         ) : null}
-      </ul>
+      </header>
+      <div className="min-w-0">
+        <OperationalToolbar className="mb-3" controlsClassName="border-0 pt-0" label="Herramientas del equipo">
+          <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-x-3 border-b md:gap-x-4" role="group" aria-label="Filtrar por estado">
+              {statusOptions.map(([value, label]) => (
+                <button type="button" key={value} aria-pressed={status === value}
+                  className="min-h-11 border-b-2 border-transparent px-0.5 text-sm text-muted-foreground aria-pressed:border-brand aria-pressed:font-semibold aria-pressed:text-foreground"
+                  onClick={() => { setStatus(value); setPage(1); }}>{label}</button>
+              ))}
+            </div>
+            <div className="flex w-full min-w-0 items-center gap-2 lg:w-auto">
+              <div className="relative min-w-0 flex-1 lg:w-72">
+                <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input aria-label="Buscar personas" className="min-h-11 pl-9 xl:min-h-9" placeholder="Nombre, correo o alcance" value={query}
+                  onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
+              </div>
+              <Select items={{ original: "Estado y nombre", asc: "Nombre A–Z", desc: "Nombre Z–A" }} value={order} onValueChange={(value) => { setOrder(value ?? "original"); setPage(1); }}>
+                <SelectTrigger aria-label="Ordenar personas" title="Ordenar personas" className="min-h-11 shrink-0 max-sm:size-11 max-sm:justify-center max-sm:p-0 max-sm:[&>svg:last-child]:hidden xl:min-h-9"><ArrowDownUpIcon aria-hidden="true" /><SelectValue className="max-sm:sr-only" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="original">Estado y nombre</SelectItem>
+                  <SelectItem value="asc">Nombre A–Z</SelectItem>
+                  <SelectItem value="desc">Nombre Z–A</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        </OperationalToolbar>
+
+      {activeFilterCount ? (
+        <p className="border-t px-4 py-2 text-xs text-muted-foreground" role="status">
+          {filteredMembers.length} de {workspace.members.length} personas <Button size="sm" variant="ghost" onClick={() => { setQuery(""); setStatus("ALL"); setPage(1); }}>Limpiar todo</Button>
+        </p>
+      ) : null}
+      <table aria-label="Personas del equipo" className="block w-full text-left md:table md:table-fixed">
+        <thead className="sr-only md:not-sr-only">
+          <tr className="border-y bg-muted/55 text-xs font-semibold text-muted-foreground">
+            <th className="w-[40%] px-2 py-3" scope="col">Persona</th>
+            <th className="w-[15%] px-3 py-3" scope="col">Estado</th>
+            <th className="w-[25%] px-3 py-3" scope="col">Roles y alcance</th>
+            <th className="w-[20%] px-3 py-3" scope="col">Planificación</th>
+          </tr>
+        </thead>
+        <tbody className="block divide-y border-t md:table-row-group md:border-t-0">
+          {filteredMembers.slice(start, start + pageSize).map((member) => {
+            const accessStatus = member.accessStatus ?? "ACTIVE";
+            const rolesByScope = new Map<string, Set<string>>();
+            for (const assignment of member.assignments ?? []) {
+              const scope = displayScope(assignment.scopeLabel);
+              if (!rolesByScope.has(scope)) rolesByScope.set(scope, new Set());
+              rolesByScope.get(scope)?.add(assignment.roleName);
+            }
+            return (
+              <tr key={member.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 px-3 py-3.5 transition-colors hover:bg-muted/35 md:table-row md:p-0">
+                <td className="min-w-0 md:px-3 md:py-2 md:pl-2">
+                  <button
+                    className="flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg text-left hover:text-primary"
+                    onClick={() => setSelectedId(member.id)}
+                    type="button"
+                  >
+                    <Avatar className="size-9 shrink-0">
+                      <AvatarFallback className="bg-muted font-semibold text-foreground">{initials(member.name)}</AvatarFallback>
+                    </Avatar>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold leading-snug" title={member.name}>{member.name}</span>
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={member.email}>{member.email}</span>
+                    </span>
+                    <ChevronRightIcon aria-hidden="true" className="ml-auto size-4 shrink-0 text-muted-foreground" />
+                  </button>
+                </td>
+                <td className="self-center md:px-3 md:py-2">
+                  <Badge className={statusClasses[accessStatus]} variant="outline">{statusLabels[accessStatus]}</Badge>
+                </td>
+                <td className="min-w-0 pl-[2.875rem] text-xs md:px-3 md:py-2 md:text-sm">
+                  {rolesByScope.size ? Array.from(rolesByScope, ([scope, roles]) => (
+                    <div key={scope}><span className="block wrap-anywhere font-medium">{Array.from(roles).join(", ")}</span><span className="block wrap-anywhere text-xs text-muted-foreground">{scope}</span></div>
+                  )) : <><span className="block">Sin rol</span><span className="text-muted-foreground">{displayScope(member.scope ?? "Sin alcance")}</span></>}
+                </td>
+                <td className="col-span-2 min-w-0 pl-[2.875rem] text-xs text-muted-foreground md:px-3 md:py-2">
+                  {member.activities ? <span className="mr-1 md:mr-0 md:block">{member.activities} {member.activities === 1 ? "actividad" : "actividades"}</span> : null}
+                  {member.nextAbsence ? <span>Ausencia {member.nextAbsence}</span> : null}
+                  {!member.activities && !member.nextAbsence ? <><span aria-hidden="true" className="hidden md:inline">—</span><span className="sr-only">Sin actividades próximas ni ausencias previstas</span></> : null}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {pageCount > 1 && <nav aria-label="Páginas del equipo" className="flex items-center justify-between gap-2 border-t py-3">
+        <span className="text-xs tabular-nums text-muted-foreground" role="status">{start + 1}–{Math.min(start + pageSize, filteredMembers.length)} de {filteredMembers.length} personas</span>
+        <div className="flex items-center gap-2">
+          <Button aria-label="Página anterior" size="icon-sm" variant="outline" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}><ChevronLeftIcon /></Button>
+          <span className="text-sm tabular-nums">{currentPage} / {pageCount}</span>
+          <Button aria-label="Página siguiente" size="icon-sm" variant="outline" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}><ChevronRightIcon /></Button>
+        </div>
+      </nav>}
+      {!filteredMembers.length ? (
+        <p className="px-4 py-10 text-center text-sm text-muted-foreground">No hay usuarios que coincidan con los filtros.</p>
+      ) : null}
+      </div>
 
       <ResponsiveSheet
         mobileMode="fullscreen"

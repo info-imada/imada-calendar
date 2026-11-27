@@ -76,6 +76,8 @@ describe("WorkLogHistory", () => {
     render(<WorkLogHistory initialFilters={emptyFilters} model={{ ...model, nextCursor: "fixture-cursor" }} />);
 
     await user.type(screen.getByRole("textbox", { name: /Modelo o serie/ }), "ABC");
+    expect(navigation.replace).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(navigation.replace).toHaveBeenLastCalledWith("/work-logs?reference=ABC", { scroll: false }));
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
     expect(navigation.replace).toHaveBeenLastCalledWith("/work-logs?reference=ABC&page=2&after=fixture-cursor", { scroll: false });

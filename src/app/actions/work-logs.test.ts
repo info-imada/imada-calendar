@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => {
   const transaction = {
     $queryRaw: vi.fn(),
+    legacyIdentity: { findUnique: vi.fn() },
     country: { findUnique: vi.fn() },
     team: { findFirst: vi.fn() },
     activity: { findUnique: vi.fn(), update: vi.fn() },
@@ -39,7 +40,6 @@ const mocks = vi.hoisted(() => {
     resolveControlHorarioLocation: vi.fn(),
     createControlHorarioWorkLog: vi.fn(),
     createPrismaControlHorarioExecutor: vi.fn(),
-    findActiveControlHorarioWorkLogId: vi.fn().mockResolvedValue(null),
     readControlHorarioWorkLogForOwner: vi.fn(),
     updateControlHorarioWorkLog: vi.fn(),
     finishControlHorarioWorkLog: vi.fn(),
@@ -70,7 +70,6 @@ vi.mock("@/lib/control-horario/customer-resolver", () => ({
 vi.mock("@/lib/control-horario/work-log-writer", () => ({
   createControlHorarioWorkLog: mocks.createControlHorarioWorkLog,
   createPrismaControlHorarioExecutor: mocks.createPrismaControlHorarioExecutor,
-  findActiveControlHorarioWorkLogId: mocks.findActiveControlHorarioWorkLogId,
   readControlHorarioWorkLogForOwner: mocks.readControlHorarioWorkLogForOwner,
   updateControlHorarioWorkLog: mocks.updateControlHorarioWorkLog,
   finishControlHorarioWorkLog: mocks.finishControlHorarioWorkLog,
@@ -100,6 +99,7 @@ describe("work log lifecycle actions", () => {
     mocks.getCurrentUser.mockResolvedValue(user);
     mocks.getControlHorarioConfig.mockReturnValue({ writesEnabled: false, databaseUrl: "" });
     mocks.requirePermission.mockResolvedValue(undefined);
+    mocks.transaction.legacyIdentity.findUnique.mockResolvedValue(null);
     mocks.transaction.country.findUnique.mockResolvedValue({ id: countryId });
     mocks.transaction.team.findFirst.mockResolvedValue({ id: teamId });
     mocks.transaction.workLog.findFirst.mockResolvedValue(null);
@@ -145,6 +145,23 @@ describe("work log lifecycle actions", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("starts a Calendar-owned journey without inventing an activity", async () => {
+    mocks.getEffectivePermissions.mockResolvedValue({ can: (key: string) => key === "worklog:create" });
+    mocks.transaction.workLog.create.mockResolvedValue({ id: workLogId, status: "IN_PROGRESS", activityId: null });
+    await expect(startWorkLog({ countryId, teamId })).resolves.toMatchObject({ success: true, activityId: null });
+    expect(mocks.transaction.team.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: teamId, countryId } }));
+    expect(mocks.transaction.workLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ activityId: null, countryId, teamId, activeKey: user.id }),
+    }));
+    expect(mocks.synchronizeActivityFromWorkLog).not.toHaveBeenCalled();
+  });
+
+  it("rejects an independent start outside the actor's effective territory", async () => {
+    mocks.getEffectivePermissions.mockResolvedValue({ can: () => false });
+    await expect(startWorkLog({ countryId })).resolves.toMatchObject({ success: false, errorCode: "FORBIDDEN" });
+    expect(mocks.transaction.workLog.create).not.toHaveBeenCalled();
   });
 
   it("uses the authenticated server time and creates one active jornada", async () => {
@@ -196,33 +213,10 @@ describe("work log lifecycle actions", () => {
     await expect(startWorkLog({ activityId })).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
   });
 
-  it("blocks Calendar start when the linked Control Horario identity already has an unlinked active row", async () => {
-    mocks.getCurrentUser.mockResolvedValue({
-      ...user,
-      legacyIdentity: { source: "control_horario", legacyUserId: "42" },
-    });
-    mocks.findActiveControlHorarioWorkLogId.mockResolvedValue(901n);
+  it.each([{ activityId }, { countryId }])("blocks Calendar-only starts for a linked identity, including a newly linked account", async (input) => {
+    mocks.transaction.legacyIdentity.findUnique.mockResolvedValue({ source: "control_horario" });
 
-    await expect(startWorkLog({ activityId })).resolves.toMatchObject({
-      success: false,
-      errorCode: "CONFLICT",
-    });
-
-    expect(mocks.findActiveControlHorarioWorkLogId).toHaveBeenCalledWith({}, 42n);
-    expect(mocks.transaction.workLog.create).not.toHaveBeenCalled();
-  });
-
-  it("fails closed when it cannot check a linked Control Horario identity for an active row", async () => {
-    mocks.getCurrentUser.mockResolvedValue({
-      ...user,
-      legacyIdentity: { source: "control_horario", legacyUserId: "42" },
-    });
-    mocks.findActiveControlHorarioWorkLogId.mockRejectedValue(new Error("schema unavailable"));
-
-    await expect(startWorkLog({ activityId })).resolves.toMatchObject({
-      success: false,
-      errorCode: "UNEXPECTED",
-    });
+    await expect(startWorkLog(input)).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
     expect(mocks.transaction.workLog.create).not.toHaveBeenCalled();
   });
 

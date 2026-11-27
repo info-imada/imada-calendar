@@ -12,10 +12,9 @@ const customerId = "cmrl0x4sa000280o3h9q67aaa";
 const locationId = "cmrl0x4sa001480o3h9q67aab";
 
 describe("work log validation", () => {
-  it("accepts only an activity when starting a jornada", () => {
-    expect(startWorkLogInputSchema.safeParse({
-      countryId: "country_calendar_pa_2026",
-    }).success).toBe(false);
+  it("rejects ambiguous starts and missing territory", () => {
+    expect(startWorkLogInputSchema.safeParse({ activityId: workLogId, countryId: customerId }).success).toBe(false);
+    expect(startWorkLogInputSchema.safeParse({ teamId: locationId }).success).toBe(false);
   });
   it("accepts incomplete drafts and normalizes text", () => {
     expect(draftWorkLogInputSchema.parse({ workLogId, description: "  Revisión inicial  ", attachmentIds: [] })).toEqual({
@@ -37,17 +36,17 @@ describe("work log validation", () => {
     }).success).toBe(true);
   });
 
-  it("accepts an activity start and rejects scoped unplanned starts", () => {
+  it("accepts either an activity or an explicit manual territory", () => {
     expect(startWorkLogInputSchema.safeParse({ activityId: workLogId }).success).toBe(true);
-    expect(startWorkLogInputSchema.safeParse({ countryId: customerId, teamId: locationId }).success).toBe(false);
-    expect(startWorkLogInputSchema.safeParse({ countryId: customerId }).success).toBe(false);
+    expect(startWorkLogInputSchema.safeParse({ countryId: customerId, teamId: locationId }).success).toBe(true);
+    expect(startWorkLogInputSchema.safeParse({ countryId: customerId }).success).toBe(true);
   });
 
-  it("rejects stable catalog IDs without an activity when starting a jornada", () => {
+  it("accepts stable catalog IDs for independent registrations", () => {
     expect(startWorkLogInputSchema.safeParse({
       countryId: "country_calendar_pa_2026",
       teamId: "team_calendar_pa_support_2026",
-    }).success).toBe(false);
+    }).success).toBe(true);
   });
 
   it("rejects unsupported attachment MIME and oversized files", () => {

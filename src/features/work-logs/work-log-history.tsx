@@ -127,13 +127,13 @@ export function WorkLogHistory({
   const compactHistoryRows = (
     <ul
       aria-label="Registros de tarea"
-      className="divide-y divide-border rounded-lg border border-border bg-card"
+      className="divide-y divide-border border-y border-border"
     >
       {model.items.map((item) => (
         <li className="min-w-0" key={item.historyId}>
           <button
             aria-label={`Ver detalle de ${item.machineReference ?? item.id} · ${normalizeCustomerDisplayName(item.customer?.name) ?? "Sin cliente"} · ${formatDate(item.workDate, item.timezone)} · ${formatWorkLogStatus(item.status)}`}
-            className="flex min-h-24 w-full min-w-0 items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:px-4"
+            className="flex min-h-20 w-full min-w-0 items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:px-4"
             onClick={() => setSelectedHistoryId(item.historyId)}
             type="button"
           >
@@ -157,7 +157,7 @@ export function WorkLogHistory({
   );
 
   const desktopHistoryTable = (
-    <div className="min-w-0 overflow-x-auto rounded-lg border border-border">
+    <div className="min-w-0 overflow-x-auto border-y border-border">
       <Table className="min-w-205">
         <TableHeader className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
           <TableRow>
@@ -221,9 +221,12 @@ export function WorkLogHistory({
           </Button>
         </div>
       </div>
-      <p aria-live="polite" className="text-xs text-muted-foreground">
-        {resultSummary} · actualización automática cada 30 segundos.
-      </p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border-subtle pt-3 text-xs text-muted-foreground">
+        <p aria-live="polite">{resultSummary}</p>
+        {filters.reference && <span>Modelo o serie: <strong className="font-medium text-foreground">{filters.reference}</strong></span>}
+        {filters.status && <span>{formatWorkLogStatus(filters.status)}</span>}
+        {(filters.dateFrom || filters.dateTo) && <span>{filters.dateFrom || "Cualquier inicio"} – {filters.dateTo || "Cualquier fin"}</span>}
+      </div>
       {isPending ? (
         <div
           className="space-y-2"

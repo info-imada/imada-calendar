@@ -278,6 +278,7 @@ type FilterBarProps = {
   label?: string;
   progressive?: boolean;
   title?: string;
+  triggerClassName?: string;
 };
 
 export function FilterBar({
@@ -288,13 +289,14 @@ export function FilterBar({
   label = "Abrir filtros",
   progressive = false,
   title = "Filtros",
+  triggerClassName,
 }: FilterBarProps) {
   const isMobile = useIsMobile();
 
   if (!isMobile) {
     if (progressive) return (
       <Popover>
-        <PopoverTrigger render={<Button aria-label={`${label}${activeCount ? ` (${activeCount})` : ""}`} data-active-count={activeCount} variant="outline" />}>
+        <PopoverTrigger render={<Button aria-label={`${label}${activeCount ? ` (${activeCount})` : ""}`} data-active-count={activeCount} className={triggerClassName} variant="outline" />}>
           <SlidersHorizontalIcon aria-hidden="true" /> {label}{activeCount ? ` (${activeCount})` : ""}
         </PopoverTrigger>
         <PopoverContent align="end" aria-label={title} className="grid w-[min(22rem,calc(100vw-2rem))] gap-3 p-4">
@@ -319,7 +321,7 @@ export function FilterBar({
   return (
     <Drawer>
       <DrawerTrigger
-        render={<Button aria-label={`${label}${activeCount ? ` (${activeCount})` : ""}`} className="w-full justify-between" variant="outline" />}
+        render={<Button aria-label={`${label}${activeCount ? ` (${activeCount})` : ""}`} className={cn("w-full justify-between", triggerClassName)} variant="outline" />}
       >
         <span className="flex items-center gap-2">
           <SlidersHorizontalIcon aria-hidden="true" />

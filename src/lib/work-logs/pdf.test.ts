@@ -1,4 +1,6 @@
-import { PDFDocument, PDFName } from "pdf-lib";
+// @vitest-environment node
+
+import { PDFDict, PDFDocument, PDFName } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 
 import { buildWorkLogPdf } from "@/lib/work-logs/pdf";
@@ -10,7 +12,7 @@ const workLog = {
 } satisfies WorkLogPresentation;
 
 describe("work log PDF", () => {
-  it("generates a Letter PDF only for completed records", async () => {
+  it("generates an A4 PDF only for completed records", async () => {
     const bytes = await buildWorkLogPdf(workLog);
     expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe("%PDF-");
     const pdf = await PDFDocument.load(bytes);
@@ -31,7 +33,7 @@ describe("work log PDF", () => {
 
   it("embeds supported image evidence without losing its aspect-ratio resource", async () => {
     const png = Uint8Array.from(Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+WMmD5wAAAABJRU5ErkJggg==",
+      "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEElEQVR4nGOo2W0NRAwoFABcqQiteFx7MQAAAABJRU5ErkJggg==",
       "base64",
     ));
     const bytes = await buildWorkLogPdf(workLog, [{
@@ -43,7 +45,8 @@ describe("work log PDF", () => {
     }]);
     const pdf = await PDFDocument.load(bytes);
 
-    expect(pdf.getPages()[0].node.Resources()?.has(PDFName.of("XObject"))).toBe(true);
+    const resources = pdf.getPages()[0].node.Resources();
+    expect(resources?.lookup(PDFName.of("XObject"), PDFDict).keys()).toHaveLength(2);
     expect(pdf.getPages()[0].node.Annots()?.size()).toBeGreaterThan(0);
   });
 
