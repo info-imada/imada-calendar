@@ -8,6 +8,7 @@ import {
   LockKeyholeIcon,
   PencilIcon,
   PlusIcon,
+  SearchIcon,
   ShieldCheckIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -60,6 +61,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 import { administrationMessages } from "@/messages/common";
+import { countryInputSchema, customerInputSchema, roleCreateInputSchema, teamInputSchema } from "@/lib/validations/administration";
 
 export type AdministrationModel = {
   actorPriority?: number;
@@ -113,12 +115,41 @@ type PermissionConfirmation = {
   enabled: boolean;
 };
 
+function useCatalogValidation() {
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  return {
+    errors,
+    clear(field: string) {
+      setErrors((current) => ({ ...current, [field]: "" }));
+    },
+    attributes(field: string, id: string) {
+      return { "aria-invalid": Boolean(errors[field]), "aria-describedby": errors[field] ? `${id}-error` : undefined };
+    },
+    validate(
+      result: { success: true } | { success: false; error: { issues: { path: PropertyKey[] }[] } },
+      fields: Record<string, { id: string; message: string }>,
+    ) {
+      if (result.success) { setErrors({}); return true; }
+      const invalid = result.error.issues.map((issue) => String(issue.path[0]));
+      setErrors(Object.fromEntries(invalid.map((field) => [field, fields[field]?.message ?? "Revisa este dato."])));
+      const first = fields[invalid[0]];
+      if (first) document.getElementById(first.id)?.focus();
+      return false;
+    },
+  };
+}
+
+function CatalogFieldError({ id, message }: { id: string; message?: string }) {
+  return message ? <p id={`${id}-error`} className="text-xs text-destructive" role="alert">{message}</p> : null;
+}
+
 function CountrySheet() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [pending, startTransition] = useTransition();
+  const validation = useCatalogValidation();
 
   return (
     <>
@@ -136,6 +167,10 @@ function CountrySheet() {
           className="mx-auto flex min-h-0 w-full min-w-0 max-w-2xl flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 md:px-6"
           onSubmit={(event) => {
             event.preventDefault();
+            if (!validation.validate(countryInputSchema.safeParse({ code, name }), {
+              code: { id: "country-code", message: "Usa un código de 2 o 3 letras." },
+              name: { id: "country-name", message: "El nombre debe tener entre 2 y 80 caracteres." },
+            })) return;
             startTransition(async () => {
               const result = await createCountry({ code, name });
               if (result.success) {
@@ -160,27 +195,32 @@ function CountrySheet() {
                   {administrationMessages.forms.code}
                 </Label>
                 <Input
+                  {...validation.attributes("code", "country-code")}
                   id="country-code"
                   maxLength={3}
                   name="code"
-                  onChange={(event) => setCode(event.target.value)}
+                  onChange={(event) => { setCode(event.target.value); validation.clear("code"); }}
+                  autoCapitalize="characters"
                   placeholder="Ej. PA"
                   required
                   value={code}
                 />
+                <CatalogFieldError id="country-code" message={validation.errors.code} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="country-name">
                   {administrationMessages.forms.name}
                 </Label>
                 <Input
+                  {...validation.attributes("name", "country-name")}
                   id="country-name"
                   name="name"
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => { setName(event.target.value); validation.clear("name"); }}
                   placeholder="Ej. Panamá"
                   required
                   value={name}
                 />
+                <CatalogFieldError id="country-name" message={validation.errors.name} />
               </div>
             </div>
           </FormSection>
@@ -214,6 +254,7 @@ function TeamSheet({
     team?.countryId ?? countryContext?.id ?? countries[0]?.id ?? "",
   );
   const [pending, startTransition] = useTransition();
+  const validation = useCatalogValidation();
   if (!countries.length) return null;
 
   const isEditing = Boolean(team);
@@ -247,6 +288,10 @@ function TeamSheet({
           className="mx-auto flex min-h-0 w-full min-w-0 max-w-2xl flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 md:px-6"
           onSubmit={(event) => {
             event.preventDefault();
+            if (!validation.validate(teamInputSchema.safeParse({ countryId, name }), {
+                countryId: { id: `team-country-${formKey}`, message: "Selecciona un país." },
+                name: { id: `team-name-${formKey}`, message: "El nombre debe tener entre 2 y 120 caracteres." }
+            })) return;
             startTransition(async () => {
               const result = team
                 ? await updateTeam({ teamId: team.id, countryId, name })
@@ -282,12 +327,13 @@ function TeamSheet({
                   {administrationMessages.forms.country}
                 </Label>
                 <Select
-                  onValueChange={(value) => setCountryId(value ?? "")}
+                  onValueChange={(value) => { setCountryId(value ?? ""); validation.clear("countryId"); }}
                   value={countryId}
                 >
                   <SelectTrigger
                     aria-label={administrationMessages.forms.country}
                     className="w-full"
+                    {...validation.attributes("countryId", `team-country-${formKey}`)}
                     id={`team-country-${formKey}`}
                   >
                     <SelectValue placeholder="Selecciona un país">
@@ -305,19 +351,22 @@ function TeamSheet({
                     ))}
                   </SelectContent>
                 </Select>
+                <CatalogFieldError id={`team-country-${formKey}`} message={validation.errors.countryId} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`team-name-${formKey}`}>
                   {administrationMessages.forms.team}
                 </Label>
                 <Input
+                  {...validation.attributes("name", `team-name-${formKey}`)}
                   id={`team-name-${formKey}`}
                   name="name"
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => { setName(event.target.value); validation.clear("name"); }}
                   placeholder="Ej. Soporte Técnico Panamá"
                   required
                   value={name}
                 />
+                <CatalogFieldError id={`team-name-${formKey}`} message={validation.errors.name} />
               </div>
             </div>
           </FormSection>
@@ -454,9 +503,14 @@ function CustomerSheet({
   const [name, setName] = useState(customer?.name ?? "");
   const [code, setCode] = useState(customer?.code ?? "");
   const [pending, startTransition] = useTransition();
+  const validation = useCatalogValidation();
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!validation.validate(customerInputSchema.safeParse({ name, code }), {
+      name: { id: `customer-name-${customer?.id ?? "new"}`, message: "El nombre debe tener entre 2 y 160 caracteres." },
+      code: { id: `customer-code-${customer?.id ?? "new"}`, message: "El código admite hasta 40 caracteres." }
+    })) return;
     startTransition(async () => {
       const result = customer
         ? await updateCustomer({ customerId: customer.id, name, code })
@@ -516,23 +570,27 @@ function CustomerSheet({
                   Nombre
                 </Label>
                 <Input
+                  {...validation.attributes("name", `customer-name-${customer?.id ?? "new"}`)}
                   id={`customer-name-${customer?.id ?? "new"}`}
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => { setName(event.target.value); validation.clear("name"); }}
                   placeholder="Ej. Cliente industrial"
                   required
                   value={name}
                 />
+                <CatalogFieldError id={`customer-name-${customer?.id ?? "new"}`} message={validation.errors.name} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`customer-code-${customer?.id ?? "new"}`}>
                   Código (opcional)
                 </Label>
                 <Input
+                  {...validation.attributes("code", `customer-code-${customer?.id ?? "new"}`)}
                   id={`customer-code-${customer?.id ?? "new"}`}
-                  onChange={(event) => setCode(event.target.value)}
+                  onChange={(event) => { setCode(event.target.value); validation.clear("code"); }}
                   placeholder="Ej. CLI-001"
                   value={code}
                 />
+                <CatalogFieldError id={`customer-code-${customer?.id ?? "new"}`} message={validation.errors.code} />
               </div>
             </div>
           </FormSection>
@@ -633,7 +691,7 @@ function CustomerLocationsEditor({
   }
 
   return (
-    <details className="group/locations mt-2 min-w-0 border-t border-border-subtle pt-2">
+    <details className="group/locations mt-2 min-w-0 border-t border-border-subtle pt-2 lg:mt-0 lg:border-t-0 lg:pt-0">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-muted-foreground focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
         Ubicaciones ({locations.length})
         <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 transition-transform group-open/locations:rotate-180" />
@@ -758,26 +816,49 @@ function CustomerCatalog({
 }: Pick<AdministrationModel, "customers">) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
+  const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
+  const visibleCustomers = customers.filter((customer) =>
+    (status === "all" || customer.isActive === (status === "active")) &&
+    normalize([customer.name, customer.code, ...(customer.locations ?? []).map((location) => location.name)].join(" ")).includes(normalize(query.trim())),
+  );
   return (
     <section className="min-w-0">
       <header className="flex min-w-0 flex-col gap-3 border-b border-border pb-4 md:flex-row md:items-start md:justify-between">
         <div>
-          <h2 className="text-sm font-semibold">Clientes</h2>
+          <h2 className="text-base font-semibold">Clientes <span className="ml-2 text-sm font-normal tabular-nums text-muted-foreground">{customers.length}</span></h2>
           <p className="mt-1 text-xs text-muted-foreground">
             Catálogo usado para asociar actividades.
           </p>
         </div>
         <CustomerSheet />
       </header>
+      <div className="flex min-w-0 flex-wrap items-center gap-2 py-3">
+        <div className="relative min-w-0 flex-1 basis-48">
+          <SearchIcon aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input aria-label="Buscar clientes" type="search" className="pl-9" placeholder="Nombre, código o ubicación" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </div>
+        <Select items={{ all: "Todos los estados", active: "Activos", inactive: "Inactivos" }} value={status} onValueChange={(value) => setStatus(value ?? "all")}>
+          <SelectTrigger aria-label="Estado de clientes"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos los estados</SelectItem>
+            <SelectItem value="active">Activos</SelectItem>
+            <SelectItem value="inactive">Inactivos</SelectItem>
+          </SelectContent>
+        </Select>
+        {query || status !== "all" ? <Button variant="ghost" onClick={() => { setQuery(""); setStatus("all"); }} aria-label="Limpiar búsqueda y filtros">Limpiar</Button> : null}
+      </div>
+      <p className="pb-2 text-xs tabular-nums text-muted-foreground" role="status">{visibleCustomers.length} de {customers.length} clientes</p>
       <div className="pt-1">
-        {customers.length ? (
+        {visibleCustomers.length ? (
           <div className="divide-y divide-border-subtle">
-            {customers.map((customer) => (
+            {visibleCustomers.map((customer) => (
               <div
-                className="min-w-0 py-4"
+                className="min-w-0 py-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-x-8"
                 key={customer.id}
               >
-                <div className="flex min-w-0 flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between lg:flex-col xl:flex-row">
                   <div className="min-w-0">
                     <p className="wrap-break-word font-medium">
                       {normalizeCustomerDisplayName(customer.name)}
@@ -831,6 +912,8 @@ function CustomerCatalog({
               </div>
             ))}
           </div>
+        ) : customers.length ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">No hay clientes que coincidan con estos filtros.</p>
         ) : (
           <Alert>
             <Building2Icon />
@@ -853,6 +936,7 @@ function CreateRoleSheet({ actorPriority }: { actorPriority: number }) {
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState("");
   const [pending, startTransition] = useTransition();
+  const validation = useCatalogValidation();
 
   return (
     <>
@@ -873,6 +957,12 @@ function CreateRoleSheet({ actorPriority }: { actorPriority: number }) {
           className="mx-auto flex min-h-0 w-full min-w-0 max-w-2xl flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 md:px-6"
           onSubmit={(event) => {
             event.preventDefault();
+            if (!validation.validate(roleCreateInputSchema.safeParse({ key, name: roleName, description, priority: Number(priority) }), {
+                key: { id: "role-key", message: "Usa entre 3 y 40 letras, números o guiones bajos; empieza con una letra." },
+                name: { id: "role-name", message: "El nombre debe tener entre 2 y 80 caracteres." },
+                description: { id: "role-description", message: "La descripción admite hasta 240 caracteres." },
+                priority: { id: "role-priority", message: "Introduce un nivel entero entre 1 y 999, inferior al tuyo." }
+            })) return;
             startTransition(async () => {
               const result = await createRole({
                 key,
@@ -907,51 +997,59 @@ function CreateRoleSheet({ actorPriority }: { actorPriority: number }) {
               <div className="space-y-2">
                 <Label htmlFor="role-key">Clave</Label>
                 <Input
+                  {...validation.attributes("key", "role-key")}
                   id="role-key"
                   name="key"
-                  onChange={(event) => setKey(event.target.value)}
+                  onChange={(event) => { setKey(event.target.value); validation.clear("key"); }}
                   placeholder="Ej. SUPERVISOR_CAMPO"
                   required
                   value={key}
                 />
+                <CatalogFieldError id="role-key" message={validation.errors.key} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="role-name">Nombre</Label>
                 <Input
+                  {...validation.attributes("name", "role-name")}
                   id="role-name"
                   name="name"
-                  onChange={(event) => setRoleName(event.target.value)}
+                  onChange={(event) => { setRoleName(event.target.value); validation.clear("name"); }}
                   placeholder="Ej. Supervisor de campo"
                   required
                   value={roleName}
                 />
+                <CatalogFieldError id="role-name" message={validation.errors.name} />
               </div>
             </div>
             <div className="space-y-2">
               <Label htmlFor="role-description">Descripción</Label>
               <Textarea
+                {...validation.attributes("description", "role-description")}
                 id="role-description"
                 name="description"
-                onChange={(event) => setDescription(event.target.value)}
+                onChange={(event) => { setDescription(event.target.value); validation.clear("description"); }}
                 placeholder="Ej. Supervisa la ejecución regional sin administrar el catálogo."
                 value={description}
               />
+              <CatalogFieldError id="role-description" message={validation.errors.description} />
             </div>
           </FormSection>
           <FormSection density="compact" surface="plain" title="Nivel de acceso" description="La prioridad determina qué roles puede administrar este perfil.">
             <div className="max-w-xs space-y-2">
               <Label htmlFor="role-priority">Prioridad</Label>
               <Input
+                {...validation.attributes("priority", "role-priority")}
                 id="role-priority"
                 max={Math.max(actorPriority - 1, 1)}
                 min={1}
                 name="priority"
-                onChange={(event) => setPriority(event.target.value)}
+                onChange={(event) => { setPriority(event.target.value); validation.clear("priority"); }}
                 placeholder={`Ej. ${Math.max(actorPriority - 50, 1)}`}
                 required
                 type="number"
                 value={priority}
               />
+              <CatalogFieldError id="role-priority" message={validation.errors.priority} />
               <p className="text-xs text-muted-foreground">
                 Debe ser menor que {actorPriority}.
               </p>
@@ -1057,7 +1155,7 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
 
   return (
     <>
-      <div className="max-w-4xl space-y-4">
+      <div className="space-y-4">
         <div className="grid min-w-0 gap-3 border-b border-border pb-4 md:grid-cols-[minmax(0,20rem)_1fr] md:items-end">
           <div className="min-w-0 space-y-2">
             <Label htmlFor="matrix-role">Rol visible</Label>
@@ -1079,7 +1177,8 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
           </div>
           {mobileRole ? (
             <div className="min-w-0 space-y-1 text-xs text-muted-foreground">
-              <p>
+              <p className="flex items-center gap-1.5">
+                {!canEditRole(mobileRole) ? <LockKeyholeIcon aria-hidden="true" className="size-3" /> : null}
                 {canEditRole(mobileRole)
                   ? "Los cambios requieren confirmación."
                   : mobileRole.isSystem
@@ -1091,6 +1190,7 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
             </div>
           ) : null}
         </div>
+        <div className="grid min-w-0 items-start gap-x-10 gap-y-5 xl:grid-cols-2">
         {mobileRole
           ? [...grouped.entries()].map(([category, categoryPermissions]) => (
             <FormSection density="compact" surface="plain" key={category} title={category}>
@@ -1115,8 +1215,7 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
                         {permission.label}
                       </span>
                       <span id={`${controlId}-state`} className="col-start-1 row-start-2 flex items-center gap-1.5 text-xs text-muted-foreground md:col-start-2 md:row-start-1">
-                        {!editable ? <LockKeyholeIcon aria-hidden="true" className="size-3" /> : null}
-                        {state}
+                        {changing ? state : <>{enabled ? "Permitido" : "No permitido"}{!editable ? <> <span className="sr-only">· No editable</span></> : null}</>}
                       </span>
                       <div className="col-start-2 row-span-2 row-start-1 grid size-11 place-items-center md:col-start-3 md:row-span-1 xl:size-8">
                         <Checkbox
@@ -1142,6 +1241,7 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
             </FormSection>
           ))
           : null}
+        </div>
       </div>
 
       <ConfirmActionDialog
@@ -1168,7 +1268,7 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
   const [expandedCountry, setExpandedCountry] = useState<string | null>(model.countries[0]?.id ?? null);
 
   return (
-    <PageContainer className="workspace-page mx-auto w-full max-w-5xl">
+    <PageContainer className="workspace-page w-full">
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <h1 className="page-heading-compact">Administración</h1>
         {section === "catalog" ? <CountrySheet /> : null}
@@ -1183,15 +1283,15 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
           </TabsList>
         </div>
 
-        <TabsContent className="max-w-5xl space-y-3" value="catalog">
+        <TabsContent className="space-y-3" value="catalog">
           <h2 className="flex items-baseline justify-between pt-2 text-base font-semibold">
             Países y equipos
             <span className="text-xs font-normal text-muted-foreground">{model.countries.length} {model.countries.length === 1 ? "país" : "países"}</span>
           </h2>
           {model.countries.length ? (
-            <div className="divide-y divide-border border-y">
+            <div className="grid min-w-0 items-start gap-x-8 xl:grid-cols-2">
               {model.countries.map((country) => (
-                <section aria-label={country.name} key={country.id}>
+                <section className="min-w-0 border-t border-border" aria-label={country.name} key={country.id}>
                   <div className="flex items-center gap-1">
                   <h3 className="min-w-0 flex-1">
                     <Button type="button" variant="ghost" className="h-auto min-h-16 w-full items-center justify-start gap-3 rounded-sm px-1 text-left whitespace-normal aria-expanded:bg-transparent hover:bg-muted/40" aria-expanded={expandedCountry === country.id} aria-controls={`teams-${country.id}`} onClick={() => setExpandedCountry(expandedCountry === country.id ? null : country.id)}>
@@ -1229,11 +1329,11 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
           )}
         </TabsContent>
 
-        <TabsContent className="mt-4 max-w-5xl" value="customers">
+        <TabsContent className="mt-4" value="customers">
           <CustomerCatalog customers={model.customers ?? []} />
         </TabsContent>
 
-        <TabsContent className="mt-4 max-w-4xl space-y-4" value="permissions">
+        <TabsContent className="mt-4 space-y-4" value="permissions">
           <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
             <div>
               <h2 className="font-display text-base font-semibold">

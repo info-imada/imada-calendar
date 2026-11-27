@@ -75,6 +75,17 @@ test("administrator routes reflow across every approved breakpoint", async ({ pa
     await expect(page.locator("h1")).toBeVisible();
     for (const width of widths) {
       await page.setViewportSize({ width, height: width < 768 ? 844 : 960 });
+      if (width >= 1280) {
+        const canvas = await page.locator(".workspace-page").evaluate((surface) => {
+          const parent = surface.parentElement!;
+          const styles = getComputedStyle(parent);
+          return {
+            available: parent.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight),
+            actual: surface.getBoundingClientRect().width,
+          };
+        });
+        expect(Math.abs(canvas.available - canvas.actual), `${route} uses the available desktop canvas at ${width}`).toBeLessThanOrEqual(1);
+      }
       await capture(page, `${route}-light-${width}`);
     }
     await page.evaluate(() => { localStorage.setItem("theme", "dark"); document.documentElement.classList.remove("light"); document.documentElement.classList.add("dark"); });
@@ -121,6 +132,14 @@ test("calendar views, forms, tablet overlay and administration remain reachable"
     const country = page.getByRole("dialog");
     await expect(country.getByLabel("Nombre")).toBeVisible();
     await capture(page, `settings-country-form-${width}`);
+    await country.getByLabel("Código", { exact: true }).fill("1");
+    await country.getByLabel("Nombre", { exact: true }).fill("Territorio de prueba");
+    await country.getByRole("button", { name: "Guardar", exact: true }).click();
+    await expect(country.getByLabel("Código", { exact: true })).toBeFocused();
+    await expect(country.getByRole("alert")).toHaveText("Usa un código de 2 o 3 letras.");
+    await capture(page, `settings-country-validation-${width}`);
+    await country.getByLabel("Código", { exact: true }).clear();
+    await country.getByLabel("Nombre", { exact: true }).clear();
     await page.keyboard.press("Escape");
     await expect(country).toBeHidden();
     await page.getByRole("tab", { name: "Clientes", exact: true }).click();
@@ -128,6 +147,12 @@ test("calendar views, forms, tablet overlay and administration remain reachable"
     const customer = page.getByRole("dialog");
     await expect(customer.getByLabel("Nombre")).toBeVisible();
     await capture(page, `settings-customer-form-${width}`);
+    await customer.getByLabel("Nombre", { exact: true }).fill("A");
+    await customer.getByRole("button", { name: "Guardar cliente", exact: true }).click();
+    await expect(customer.getByLabel("Nombre", { exact: true })).toBeFocused();
+    await expect(customer.getByRole("alert")).toHaveText("El nombre debe tener entre 2 y 160 caracteres.");
+    await capture(page, `settings-customer-validation-${width}`);
+    await customer.getByLabel("Nombre", { exact: true }).clear();
     await page.keyboard.press("Escape");
     await expect(customer).toBeHidden();
   }

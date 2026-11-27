@@ -50,6 +50,51 @@ describe("AdministrationPage", () => {
     viewport.mobile = false;
   });
 
+  it("keeps invalid territory data in the form, explains the field error and focuses the correction", async () => {
+    const user = userEvent.setup();
+    render(<AdministrationPage model={{ countries: [], roles: [] }} />);
+    await user.click(screen.getByRole("button", { name: "Agregar país" }));
+    const code = screen.getByRole("textbox", { name: "Código" });
+    await user.type(code, "1");
+    await user.type(screen.getByRole("textbox", { name: "Nombre" }), "Panamá");
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(mocks.createCountry).not.toHaveBeenCalled();
+    expect(code).toHaveFocus();
+    expect(code).toHaveAttribute("aria-invalid", "true");
+    expect(code).toHaveAccessibleDescription("Usa un código de 2 o 3 letras.");
+    expect(code).toHaveValue("1");
+    await user.clear(code);
+    await user.type(code, "PA");
+    expect(code).not.toHaveAttribute("aria-invalid", "true");
+    mocks.createCountry.mockResolvedValue({ success: true });
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(mocks.createCountry).toHaveBeenCalledWith({ code: "PA", name: "Panamá" }));
+  });
+
+  it("finds customers by location and code, preserves status filtering and can clear an empty search", async () => {
+    const user = userEvent.setup();
+    render(<AdministrationPage model={{ countries: [], roles: [], customers: [
+      { id: "a", name: "Cliente Norte", code: "CLI-001", isActive: true, locations: [{ id: "l", name: "Planta Bogotá", isActive: true }] },
+      { id: "b", name: "Cliente Sur", code: "CLI-002", isActive: false },
+    ] }} />);
+    await user.click(screen.getByRole("tab", { name: "Clientes" }));
+    const search = screen.getByRole("searchbox", { name: "Buscar clientes" });
+    expect(screen.getByRole("combobox", { name: "Estado de clientes" })).toHaveTextContent("Todos los estados");
+    await user.type(search, "bogota");
+    expect(screen.getByText("Cliente Norte")).toBeVisible();
+    expect(screen.queryByText("Cliente Sur")).not.toBeInTheDocument();
+    await user.clear(search);
+    await user.click(screen.getByRole("combobox", { name: "Estado de clientes" }));
+    await user.click(screen.getByRole("option", { name: "Inactivos" }));
+    expect(screen.queryByText("Cliente Norte")).not.toBeInTheDocument();
+    expect(screen.getByText("Cliente Sur")).toBeVisible();
+    await user.type(search, "CLI-001");
+    expect(screen.getByText("No hay clientes que coincidan con estos filtros.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Limpiar búsqueda y filtros" }));
+    expect(screen.getByText("Cliente Norte")).toBeVisible();
+    expect(screen.getByText("Cliente Sur")).toBeVisible();
+  });
+
   it("lets mobile administrators reach customer and role sections with a compact section control", async () => {
     const user = userEvent.setup();
     viewport.mobile = true;

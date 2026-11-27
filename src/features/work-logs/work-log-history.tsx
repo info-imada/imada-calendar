@@ -196,13 +196,13 @@ export function WorkLogHistory({
 
   return (
     <div aria-busy={isPending} className="min-w-0 space-y-3">
-      <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
+      <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <WorkLogFilters
           onChange={applyFilters}
           showClear={Boolean(model.items.length)}
           value={filters}
         />
-        <div className="flex flex-wrap gap-2 xl:shrink-0">
+        <div className="flex flex-wrap gap-2 md:shrink-0">
           <Button
             aria-label="Actualizar historial ahora"
             onClick={() => router.refresh()}
@@ -221,7 +221,7 @@ export function WorkLogHistory({
           </Button>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border-subtle pt-3 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <p aria-live="polite">{resultSummary}</p>
         {filters.reference && <span>Modelo o serie: <strong className="font-medium text-foreground">{filters.reference}</strong></span>}
         {filters.status && <span>{formatWorkLogStatus(filters.status)}</span>}

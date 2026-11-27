@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { BrandMark } from "@/components/layout/brand-mark";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
@@ -100,14 +100,6 @@ function NavigationLink({ compact = false, iconOnly = false, onNavigate, href, i
   return iconOnly ? <Tooltip><TooltipTrigger render={link} /><TooltipContent side="right">{label}</TooltipContent></Tooltip> : link;
 }
 
-function BrandMark({ className }: { className?: string }) {
-  return (
-    <span className={cn("imada-brandplate shrink-0 rounded-md", className)}>
-      <Image alt="IMADA" src="/imada-logo.jpg" width={160} height={160} />
-    </span>
-  );
-}
-
 function UserIdentity({ user }: { user: AppShellUser }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
@@ -175,7 +167,7 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
         <a className="sr-only fixed top-2 left-2 z-[100] rounded-lg bg-popover p-3 text-sm focus:not-sr-only" href="#main-content">Saltar al contenido</a>
         <aside aria-label="Barra lateral" data-collapsed={iconOnly} className={cn("sticky top-0 hidden h-svh w-16 shrink-0 flex-col border-r border-border bg-card px-2 py-3 min-[768px]:flex", !iconOnly && "min-[1280px]:w-60 min-[1280px]:px-3")}>
           <div className={cn("mb-5 flex items-center justify-between", iconOnly && "flex-col gap-1")}>
-          <Link aria-label="Ir al Calendario" className="flex h-11 items-center justify-center gap-3 rounded-lg min-[1280px]:justify-start min-[1280px]:px-2" href="/calendar">
+          <Link aria-label={canAccessWorkLogs ? "Ir al Registro de tarea" : "Ir al Calendario"} className="flex h-11 items-center justify-center gap-3 rounded-lg min-[1280px]:justify-start min-[1280px]:px-2" href={canAccessWorkLogs ? "/work-logs" : "/calendar"}>
             <BrandMark className={iconOnly ? "w-11" : "w-[4.5rem]"} />
             <span className={cn("border-l pl-3 text-xs font-semibold leading-tight text-muted-foreground", iconOnly && "sr-only")}>Registro de tarea</span>
           </Link>
@@ -205,7 +197,7 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
             </div>
             <div className="flex items-center gap-1"><QuickWorkLogButton labeled />{inbox}</div>
           </header>}
-          <div className="content-container w-full min-w-0 px-3.5 py-4 md:px-4 xl:px-6 xl:py-5 has-[.workspace-page]:px-4 md:has-[.workspace-page]:px-7 md:has-[.workspace-page]:py-7 xl:has-[.workspace-page]:px-10 xl:has-[.workspace-page]:py-9">{children}</div>
+          <div className="content-container w-full min-w-0 px-3.5 py-4 md:px-4 xl:px-6 xl:py-5 has-[.workspace-page]:px-4 md:has-[.workspace-page]:px-6 md:has-[.workspace-page]:py-6 xl:has-[.workspace-page]:px-8 xl:has-[.workspace-page]:py-7">{children}</div>
         </main>
 
         <Drawer onOpenChange={setMoreOpen} open={moreOpen && viewportMode === "mobile"}>

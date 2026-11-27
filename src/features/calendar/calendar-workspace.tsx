@@ -340,7 +340,7 @@ export function CalendarWorkspace({
   }
 
   return (
-    <PageContainer className="workspace-page mx-auto w-full max-w-[80rem] gap-3 md:gap-4">
+    <PageContainer className="workspace-page w-full gap-3 md:gap-4">
       <header className="flex min-w-0 items-center justify-between gap-2">
         <h1 className="page-heading-compact">Calendario</h1>
         {model.canCreate ? (

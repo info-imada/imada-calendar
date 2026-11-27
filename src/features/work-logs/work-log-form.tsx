@@ -364,7 +364,7 @@ export function WorkLogForm({
 
   return (
     <form
-      className={`min-w-0 ${contextual ? "flex min-h-full flex-col gap-4" : active ? "grid items-start gap-4 xl:grid-cols-[minmax(18rem,0.65fr)_minmax(0,1.35fr)]" : "max-w-xl"}`}
+      className={`min-w-0 ${contextual ? "flex min-h-full flex-col gap-4" : active ? "grid items-start gap-6 xl:grid-cols-[minmax(16rem,0.55fr)_minmax(0,1.45fr)]" : "w-full"}`}
       onSubmit={(event) => {
         event.preventDefault();
         if (!active) begin();
@@ -376,9 +376,10 @@ export function WorkLogForm({
       {workspace.sharedReadOnly && <p className="xl:col-span-2 rounded-lg bg-muted px-4 py-3 text-sm" role="status">Esta jornada está abierta en Control Horario. Continúa allí para guardar o cerrar el trabajo.</p>}
       {completionNotice ? <div className="xl:col-span-2">{completionNotice}</div> : null}
       <FormSection
-        className={!active ? "py-3 sm:py-4" : contextual ? "border-b border-border-subtle pb-4" : "border-b border-border-subtle pb-4 xl:sticky xl:top-20 xl:col-start-1 xl:self-start"}
+        className={!active && !contextual ? "py-3 sm:py-4 md:grid md:grid-cols-[minmax(12rem,0.55fr)_minmax(0,1.45fr)] md:gap-8 md:space-y-0" : contextual ? "border-b border-border-subtle pb-4" : "border-b border-border-subtle pb-4 xl:sticky xl:top-6 xl:col-start-1 xl:self-start"}
         density="compact"
         surface="plain"
+        description={!active ? "Registra tu trabajo aquí, con o sin una actividad programada." : undefined}
         title={
           active?.status === "COMPLETION_PENDING"
             ? "Jornada pendiente de completar"
@@ -402,7 +403,20 @@ export function WorkLogForm({
             </span>
           </div>
         ) : (
-          <div className="min-w-0 space-y-3">
+          <div className="min-w-0 space-y-4">
+            {!selectedActivity && territories.length > 0 && (
+              <div className="space-y-2">
+                <Label htmlFor="work-log-territory">Territorio del trabajo</Label>
+                <Select value={territory?.teamId ?? territory?.countryId ?? ""} onValueChange={(value) => setTerritoryId(value ?? "")}>
+                  <SelectTrigger id="work-log-territory" aria-describedby={startHelpId} className="w-full">
+                    <SelectValue placeholder="Selecciona un país o equipo">{territory?.label}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {territories.map((option) => <SelectItem key={option.teamId ?? option.countryId} value={option.teamId ?? option.countryId}>{option.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             {workspace.activities.length > 0 && <>
             <Label htmlFor="work-log-activity">Actividad{territories.length ? " (opcional)" : ""}</Label>
             <ActivityCombobox
@@ -420,19 +434,6 @@ export function WorkLogForm({
             <FieldError message={form.formState.errors.activityId?.message} />
             </>}
             {selectedActivity && territories.length > 0 && <Button onClick={() => form.setValue("activityId", "")} variant="ghost">Registrar sin actividad</Button>}
-            {!selectedActivity && territories.length > 0 && (
-              <div className="space-y-2">
-                <Label htmlFor="work-log-territory">Territorio del trabajo</Label>
-                <Select value={territory?.teamId ?? territory?.countryId ?? ""} onValueChange={(value) => setTerritoryId(value ?? "")}>
-                  <SelectTrigger id="work-log-territory" aria-describedby={startHelpId} className="w-full max-w-md">
-                    <SelectValue placeholder="Selecciona un país o equipo">{territory?.label}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {territories.map((option) => <SelectItem key={option.teamId ?? option.countryId} value={option.teamId ?? option.countryId}>{option.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
             {selectedActivity ? (
               <dl
                 aria-label="Contexto de la actividad"

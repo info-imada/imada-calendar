@@ -57,7 +57,7 @@
 .dark {
   --radius: 0.625rem;
   --brand-ink: #b3dc86;
-  --content-max: 120rem;
+  --content-max: none;
   --touch-target: 2.75rem;
   --density-page-gap: clamp(1rem, 1.35vw, 1.5rem);
   --text-page-title: clamp(1.5rem, 1.25rem + 0.45vw, 1.75rem);

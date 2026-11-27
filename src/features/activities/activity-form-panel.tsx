@@ -415,7 +415,7 @@ function ActivityForm({
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
       <ScrollArea className="min-h-0 flex-1 bg-card">
-        <div className="mx-auto min-w-0 max-w-xl space-y-5 px-4 pt-5 pb-6 md:px-6">
+        <div className="min-w-0 space-y-5 px-4 pt-5 pb-6 md:px-6">
           {formError ? (
             <Alert aria-live="polite" role="alert" variant="destructive">
               <CalendarClockIcon className="size-4" />

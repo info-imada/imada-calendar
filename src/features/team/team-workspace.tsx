@@ -953,7 +953,7 @@ export function TeamWorkspace({
   }
 
   return (
-    <PageContainer className="workspace-page mx-auto w-full max-w-[80rem]">
+    <PageContainer className="workspace-page w-full">
       <header className="flex flex-wrap items-center justify-between gap-3 md:sticky md:top-0 md:z-10 md:bg-card md:py-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">

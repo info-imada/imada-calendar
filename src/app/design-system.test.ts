@@ -19,7 +19,8 @@ function themeBlock(selector: string) {
 
 describe("product design token contract", () => {
   it("defines shared density, layout and touch targets", () => {
-    expect(globalStyles).toContain("--content-max: 120rem");
+    // Operational collections use the available canvas; reading surfaces own their local measure.
+    expect(globalStyles).toContain("--content-max: none");
     expect(globalStyles).toContain("--touch-target: 2.75rem");
     expect(globalStyles).toContain(".intentional-scroll");
   });
