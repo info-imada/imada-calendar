@@ -1,9 +1,10 @@
 "use client";
 
-import { CameraIcon, ExternalLinkIcon, FileImageIcon, FileTextIcon, FileVideoIcon, PaperclipIcon, VideoIcon } from "lucide-react";
+import { CameraIcon, PaperclipIcon, VideoIcon } from "lucide-react";
 import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { toast } from "sonner";
 
+import { WorkLogEvidence } from "./work-log-evidence";
 import { ResponsiveSheet } from "@/components/product/forms";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -18,8 +19,9 @@ import {
 const imageMimeTypes = workLogAttachmentMimeTypes.filter((mimeType) => mimeType.startsWith("image/"));
 const videoMimeTypes = workLogAttachmentMimeTypes.filter((mimeType) => mimeType.startsWith("video/"));
 
-export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments, onChange }: {
+export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments, onChange, readOnly = false }: {
   workLogId: string | null;
+  readOnly?: boolean;
   source?: WorkLogSource;
   attachments: WorkLogAttachmentPresentation[];
   onChange: (ids: string[]) => void;
@@ -33,7 +35,7 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
   const photoInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const optimisticKey = `${source}:${workLogId ?? "new"}`;
-  const disabled = pending || !workLogId;
+  const disabled = pending || !workLogId || readOnly;
   const local = useMemo(() => {
     const attachmentIds = new Set(attachments.map((attachment) => attachment.id));
     return [
@@ -146,7 +148,7 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
         onDragLeave={() => setDragging(false)}
         onDragOver={(event) => event.preventDefault()}
         onDrop={handleDrop}
-        onKeyDown={(event) => { if (!disabled && (event.key === "Enter" || event.key === " ")) openFilePicker(); }}
+        onKeyDown={(event) => { if (!disabled && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openFilePicker(); } }}
         role="button"
         tabIndex={disabled ? -1 : 0}
       >
@@ -155,31 +157,16 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
       </div>
 
       <input accept={workLogAttachmentMimeTypes.join(",")} className="sr-only" disabled={disabled} id={`work-log-files-${workLogId ?? "new"}`} multiple onChange={handleChange} ref={inputRef} type="file" />
-      <input accept={imageMimeTypes.join(",")} capture="environment" className="sr-only" data-capture="photo" disabled={disabled} onChange={handleChange} ref={photoInputRef} type="file" />
-      <input accept={videoMimeTypes.join(",")} capture="environment" className="sr-only" data-capture="video" disabled={disabled} onChange={handleChange} ref={videoInputRef} type="file" />
+      <input accept={imageMimeTypes.join(",")} capture="environment" aria-label="Tomar foto de evidencia" className="sr-only" data-capture="photo" disabled={disabled} onChange={handleChange} ref={photoInputRef} type="file" />
+      <input accept={videoMimeTypes.join(",")} capture="environment" aria-label="Grabar vídeo de evidencia" className="sr-only" data-capture="video" disabled={disabled} onChange={handleChange} ref={videoInputRef} type="file" />
 
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         <Button className="min-h-11" disabled={disabled} onClick={() => setCaptureOpen(true)} type="button" variant="outline"><CameraIcon />Cámara</Button>
         <Button className="min-h-11" disabled={disabled} onClick={openFilePicker} type="button" variant="outline"><PaperclipIcon />{pending ? "Subiendo…" : "Archivos"}</Button>
       </div>
-      {uploadStatus ? <p aria-live="polite" className="text-xs text-muted-foreground" role="status">{uploadStatus}</p> : null}
+      {uploadStatus ? <p aria-label="Estado de carga de adjuntos" aria-live="polite" className="text-xs text-muted-foreground" role="status">{uploadStatus}</p> : null}
 
-      {local.length ? <ul aria-label="Archivos adjuntos" className="grid min-w-0 gap-2 sm:grid-cols-2">{local.map((attachment) => {
-        const isVideo = attachment.mimeType.startsWith("video/");
-        const isImage = attachment.mimeType.startsWith("image/");
-        const attachmentUrl = workLogId
-          ? `/api/work-logs/${encodeURIComponent(workLogId)}/attachments/${encodeURIComponent(attachment.id)}?source=${source}`
-          : null;
-        return <li className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs" key={attachment.id}>
-          {isImage && attachmentUrl ? <>
-            {/* Authenticated, source-qualified attachment URLs redirect to a short-lived object URL; Next's optimizer cannot forward that session safely. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img alt={`Vista previa de ${attachment.originalName}`} className="size-11 shrink-0 rounded-md border border-border object-contain" src={attachmentUrl} />
-          </> : isVideo ? <FileVideoIcon className="size-4 shrink-0 text-primary" /> : attachment.mimeType === "application/pdf" ? <FileTextIcon className="size-4 shrink-0 text-primary" /> : <FileImageIcon className="size-4 shrink-0 text-primary" />}
-          <span className="min-w-0 flex-1"><span className="block truncate">{attachment.originalName}</span><span className="text-muted-foreground">{Math.round(attachment.sizeBytes / 1024)} KB</span></span>
-          {attachmentUrl ? <a aria-label={isVideo ? `Abrir vídeo ${attachment.originalName}` : `Abrir archivo ${attachment.originalName}`} className="inline-flex shrink-0 items-center gap-1 font-medium text-primary underline-offset-4 hover:underline" href={attachmentUrl} rel="noreferrer" target="_blank"><ExternalLinkIcon className="size-3.5" />{isVideo ? "Abrir vídeo" : "Abrir"}</a> : null}
-        </li>;
-      })}</ul> : null}
+      {local.length > 0 && workLogId ? <WorkLogEvidence key={`${source}:${workLogId}`} attachments={local} source={source} workLogId={workLogId} /> : null}
 
       <ResponsiveSheet description="Elige cómo quieres capturar la evidencia. Se validará antes de subirla." onOpenChange={setCaptureOpen} open={captureOpen} title="Abrir cámara">
         <div className="grid gap-3 p-4 sm:p-6">

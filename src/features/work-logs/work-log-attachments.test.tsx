@@ -42,7 +42,19 @@ describe("WorkLogAttachments", () => {
     ]} onChange={vi.fn()} source="CONTROL_HORARIO" workLogId="71" />);
 
     expect(screen.getByRole("img", { name: /vista previa de evidence\.jpg/i })).toHaveAttribute("src", "/api/work-logs/71/attachments/712?source=CONTROL_HORARIO");
-    expect(screen.getByRole("link", { name: /abrir vídeo walkthrough\.mp4/i })).toHaveAttribute("href", "/api/work-logs/71/attachments/713?source=CONTROL_HORARIO");
+    expect(screen.getByRole("link", { name: /abrir vídeo: walkthrough\.mp4/i })).toHaveAttribute("href", "/api/work-logs/71/attachments/713?source=CONTROL_HORARIO");
+  });
+
+  it("keeps evidence available to inspect while upload controls are read-only", () => {
+    render(<WorkLogAttachments attachments={[
+      { id: "712", uploadUuid: "upload-712", originalName: "evidence.jpg", mimeType: "image/jpeg", sizeBytes: 1024, referenceUrl: null },
+    ]} onChange={vi.fn()} readOnly source="CONTROL_HORARIO" workLogId="71" />);
+
+    expect(screen.getByRole("button", { name: "Cámara" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Archivos" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ampliar evidence.jpg" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar evidence.jpg" }));
+    expect(screen.getByRole("dialog", { name: "evidence.jpg" })).toBeVisible();
   });
 
   it("announces upload progress and keeps the source-qualified attachment IDs", async () => {
@@ -56,10 +68,10 @@ describe("WorkLogAttachments", () => {
     render(<WorkLogAttachments attachments={[]} onChange={onChange} source="CONTROL_HORARIO" workLogId="71" />);
 
     fireEvent.change(document.querySelector('input[id="work-log-files-71"]')!, { target: { files: [new File(["image"], "evidence.jpg", { type: "image/jpeg" })] } });
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Subiendo 1 de 1"));
+    await waitFor(() => expect(screen.getByRole("status", { name: "Estado de carga de adjuntos" })).toHaveTextContent("Subiendo 1 de 1"));
     finishUpload?.({ ok: true });
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(["712"]));
-    expect(screen.getByRole("status")).toHaveTextContent("1 archivo añadido");
+    expect(screen.getByRole("status", { name: "Estado de carga de adjuntos" })).toHaveTextContent("1 archivo añadido");
     expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/work-logs/attachments/presign", expect.objectContaining({ body: expect.stringContaining('"action":"confirm"') }));
   });
 });

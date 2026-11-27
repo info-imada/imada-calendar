@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -38,7 +38,7 @@ afterAll(() => {
   HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
 });
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 import { WorkLogForm } from "@/features/work-logs/work-log-form";
 import type { WorkLogWorkspaceModel } from "@/features/work-logs/work-log-types";
@@ -86,12 +86,12 @@ describe("WorkLogForm", () => {
   });
 
   it("requires an activity and does not expose a territorial selector", async () => {
-    const user = userEvent.setup();
     render(<WorkLogForm workspace={workspace} />);
 
     expect(screen.queryByRole("combobox", { name: "País o equipo permitido" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /iniciar jornada/i }));
-    expect(screen.getByText("Selecciona una actividad para iniciar la jornada.")).toBeVisible();
+    expect(screen.getByRole("button", { name: /iniciar jornada/i })).toBeDisabled();
+    expect(mocks.startWorkLog).not.toHaveBeenCalled();
+    expect(screen.getByText("Selecciona una actividad para habilitar el inicio.")).toBeVisible();
   });
 
   it("shows only the activity choice before a journey starts", async () => {
@@ -106,7 +106,9 @@ describe("WorkLogForm", () => {
     expect(start).toBeVisible();
   });
 
-  it("places the active journey and its next action before intervention fields", () => {
+  it("keeps one finalization control in the footer and confirms server-time finalization", async () => {
+    const user = userEvent.setup();
+    mocks.finishWorkLog.mockResolvedValue({ success: true });
     render(<WorkLogForm workspace={{
       ...workspace,
       activeWorkLog: {
@@ -128,6 +130,16 @@ describe("WorkLogForm", () => {
     const data = screen.getByRole("heading", { name: "Datos y evidencia" });
     expect(nextAction.compareDocumentPosition(data) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByLabelText("Tiempo transcurrido")).toBeVisible();
+    const finalizationControls = screen.getAllByRole("button", { name: "Marcar finalización" });
+    expect(finalizationControls).toHaveLength(1);
+    const primary = finalizationControls[0];
+    expect(primary.closest('[data-slot="sticky-form-actions"]')).not.toBeNull();
+    await user.click(primary);
+    expect(mocks.finishWorkLog).not.toHaveBeenCalled();
+    const confirmation = screen.getByRole("alertdialog");
+    await user.click(within(confirmation).getByRole("button", { name: "Marcar finalización" }));
+    await waitFor(() => expect(mocks.finishWorkLog).toHaveBeenCalledWith({ workLogId: "work-log-1", source: "CALENDAR" }));
+    expect(mocks.finishWorkLog).toHaveBeenCalledTimes(1);
   });
 
   it("keeps intervention data in one compact evidence section after the journey starts", () => {
@@ -194,6 +206,8 @@ describe("WorkLogForm", () => {
       },
     }} />);
 
+    expect(screen.getByText("Duración")).toBeVisible();
+    expect(screen.queryByLabelText("Tiempo transcurrido")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /completar registro/i }));
     await waitFor(() => expect(mocks.completeWorkLog).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("link", { name: "Volver a la actividad" })).toHaveAttribute("href", `/calendar?activityId=${activity.id}`);

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -52,9 +52,16 @@ describe("WorkLogHistory", () => {
     expect(row).toHaveTextContent("Completada");
     expect(row).not.toHaveTextContent("Cambio de pieza");
     await user.click(within(row).getByRole("button", { name: /ver detalle/i }));
+    expect(within(screen.getByRole("dialog")).getAllByText("IMADA")).toHaveLength(1);
     expect(screen.getByRole("link", { name: /evidencia\.jpg/i })).toHaveAttribute(
       "href", "/api/work-logs/71/attachments/712?source=CONTROL_HORARIO",
     );
+    await user.click(screen.getByRole("button", { name: "Ampliar evidencia.jpg" }));
+    const viewer = screen.getByRole("dialog", { name: "evidencia.jpg" });
+    fireEvent.load(within(viewer).getByRole("img", { name: "evidencia.jpg" }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByText("Cambio de pieza")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Ampliar evidencia.jpg" })).toHaveFocus();
   });
 
   it("keeps an explicit compact presentation for tablet instead of compressing the table", () => {
@@ -74,6 +81,33 @@ describe("WorkLogHistory", () => {
     expect(navigation.replace).toHaveBeenLastCalledWith("/work-logs?reference=ABC&page=2&after=fixture-cursor", { scroll: false });
     await user.click(screen.getByRole("button", { name: "Actualizar historial ahora" }));
     expect(navigation.refresh).toHaveBeenCalled();
+  });
+
+  it("exports with the current filters and releases the temporary download URL", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(["fixture"]) });
+    vi.stubGlobal("fetch", fetchMock);
+    const createUrl = vi.fn().mockReturnValue("blob:synthetic-export");
+    const revokeUrl = vi.fn();
+    const createDescriptor = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+    const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createUrl });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeUrl });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    try {
+      render(<WorkLogHistory initialFilters={{ ...emptyFilters, reference: "ABC", status: "COMPLETED" }} model={model} />);
+      await user.click(screen.getByRole("button", { name: "Exportar Excel" }));
+      await waitFor(() => expect(revokeUrl).toHaveBeenCalledWith("blob:synthetic-export"));
+      expect(fetchMock).toHaveBeenCalledWith("/api/work-logs/export?reference=ABC&status=COMPLETED");
+      expect(createUrl).toHaveBeenCalledWith(expect.any(Blob));
+      expect(click).toHaveBeenCalledOnce();
+    } finally {
+      click.mockRestore();
+      if (createDescriptor) Object.defineProperty(URL, "createObjectURL", createDescriptor);
+      else Reflect.deleteProperty(URL, "createObjectURL");
+      if (revokeDescriptor) Object.defineProperty(URL, "revokeObjectURL", revokeDescriptor);
+      else Reflect.deleteProperty(URL, "revokeObjectURL");
+    }
   });
 
   it("offers a filter reset for an empty result", async () => {

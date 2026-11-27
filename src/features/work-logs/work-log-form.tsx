@@ -29,7 +29,7 @@ import {
   FormActions,
   FormSection,
 } from "@/components/product/forms";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/product/badges";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/product/states";
@@ -56,10 +56,12 @@ import { WorkLogAttachments } from "@/features/work-logs/work-log-attachments";
 import { WorkLogTimer } from "@/features/work-logs/work-log-timer";
 import type { WorkLogWorkspaceModel } from "@/features/work-logs/work-log-types";
 import {
+  formatDuration,
   formatWorkLogStatus,
   normalizeActivityTitle,
   normalizeCustomerDisplayName,
 } from "@/lib/presentation/formatters";
+import { formatWorkLogDateTime } from "@/lib/work-logs/time";
 import { useRouter } from "next/navigation";
 
 const workLogFormSchema = z.object({
@@ -357,38 +359,38 @@ export function WorkLogForm({
 
   return (
     <form
-      className="min-w-0 space-y-4"
+      className={`min-w-0 ${active ? "grid items-start gap-4 xl:grid-cols-[minmax(18rem,0.65fr)_minmax(0,1.35fr)]" : "space-y-4"}`}
       onSubmit={(event) => {
         event.preventDefault();
         if (!active) begin();
         else if (canComplete) complete();
         else if (canSave) save();
       }}
+      aria-label="Registro de jornada"
     >
-      {completionNotice}
+      {completionNotice ? <div className="xl:col-span-2">{completionNotice}</div> : null}
       <FormSection
-        className="border-b border-border-subtle pb-4"
+        className="border-b border-border-subtle pb-4 xl:sticky xl:top-20 xl:col-start-1 xl:self-start"
         density="compact"
         surface="plain"
         title={
           active?.status === "COMPLETION_PENDING"
             ? "Jornada pendiente de completar"
-            : active
-              ? "Jornada activa"
-              : "Selecciona la actividad"
+            : active?.status === "COMPLETED"
+              ? "Registro completado"
+              : active?.status === "CANCELLED"
+                ? "Jornada cancelada"
+                : active
+                  ? "Jornada activa"
+                  : "Selecciona la actividad"
         }
       >
         {active ? (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Badge
-              variant={
-                active.status === "COMPLETED" || active.status === "CANCELLED"
-                  ? "secondary"
-                  : "default"
-              }
-            >
-              {formatWorkLogStatus(active.status)}
-            </Badge>
+            <StatusBadge
+              label={formatWorkLogStatus(active.status)}
+              tone={active.status === "COMPLETED" ? "success" : active.status === "CANCELLED" ? "danger" : active.status === "COMPLETION_PENDING" ? "warning" : "info"}
+            />
             <span className="text-xs text-muted-foreground">
               Hora del servidor · {active.timezone}
             </span>
@@ -409,6 +411,7 @@ export function WorkLogForm({
               value={values.activityId}
             />
             <FieldError message={form.formState.errors.activityId?.message} />
+            {!selectedActivity ? <p className="text-xs text-muted-foreground">Selecciona una actividad para habilitar el inicio.</p> : null}
             {selectedActivity ? (
               <dl
                 aria-label="Contexto de la actividad"
@@ -467,6 +470,22 @@ export function WorkLogForm({
             startResetUsedAt={active.startResetUsedAt}
           />
         ) : null}
+        {active && active.status !== "IN_PROGRESS" ? (
+          <dl className="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <dt className="text-xs text-muted-foreground">Inicio</dt>
+              <dd className="mt-1 font-medium">{formatWorkLogDateTime(active.startedAt, active.timezone)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Finalización</dt>
+              <dd className="mt-1 font-medium">{active.endedAt ? formatWorkLogDateTime(active.endedAt, active.timezone) : "Sin finalizar"}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Duración</dt>
+              <dd className="mt-1 font-mono font-semibold">{formatDuration(active.durationMinutes) ?? "En curso"}</dd>
+            </div>
+          </dl>
+        ) : null}
         {active?.activity ? (
           <p className="min-w-0 text-sm text-muted-foreground">
             <span className="font-medium text-foreground">
@@ -485,152 +504,148 @@ export function WorkLogForm({
       </FormSection>
 
       {active ? (
-        <fieldset className="min-w-0" disabled={pending || !canEditFields}>
-          <FormSection
-            density="compact"
-            surface="plain"
-            title="Datos y evidencia"
-          >
-            <div className="grid min-w-0 gap-3 md:grid-cols-2">
-              <div className="min-w-0 space-y-2">
-                <Label htmlFor="work-log-customer">Cliente</Label>
-                <Select
-                  onValueChange={(value) => {
-                    form.setValue("customerId", value ?? "", {
-                      shouldDirty: true,
-                    });
-                    form.setValue("customerLocationId", "", {
-                      shouldDirty: true,
-                    });
-                  }}
-                  value={values.customerId}
-                >
-                  <SelectTrigger
-                    aria-invalid={Boolean(form.formState.errors.customerId)}
-                    className="w-full"
-                    id="work-log-customer"
+        <div className="min-w-0 xl:col-start-2">
+          <fieldset className="min-w-0" disabled={pending || !canEditFields}>
+            <FormSection
+              density="compact"
+              surface="plain"
+              title="Datos y evidencia"
+            >
+              <div className="grid min-w-0 gap-3 md:grid-cols-2">
+                <div className="min-w-0 space-y-2">
+                  <Label htmlFor="work-log-customer">Cliente</Label>
+                  <Select
+                    onValueChange={(value) => {
+                      form.setValue("customerId", value ?? "", {
+                        shouldDirty: true,
+                      });
+                      form.setValue("customerLocationId", "", {
+                        shouldDirty: true,
+                      });
+                    }}
+                    value={values.customerId}
                   >
-                    <SelectValue placeholder="Selecciona un cliente">
-                      {normalizeCustomerDisplayName(selectedCustomer?.name)}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {workspace.customers.map((customer) => (
-                      <SelectItem key={customer.id} value={customer.id}>
-                        {normalizeCustomerDisplayName(customer.name)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FieldError
-                  message={form.formState.errors.customerId?.message}
-                />
-              </div>
-              <div className="min-w-0 space-y-2">
-                <Label htmlFor="work-log-location">Ubicación</Label>
-                <Select
-                  disabled={!selectedCustomer?.locations.length}
-                  onValueChange={(value) =>
-                    form.setValue("customerLocationId", value ?? "", {
-                      shouldDirty: true,
-                    })
-                  }
-                  value={values.customerLocationId}
-                >
-                  <SelectTrigger
-                    aria-invalid={Boolean(
-                      form.formState.errors.customerLocationId,
-                    )}
-                    className="w-full"
-                    id="work-log-location"
-                  >
-                    <SelectValue
-                      placeholder={
-                        selectedCustomer
-                          ? "Selecciona una ubicación"
-                          : "Selecciona primero un cliente"
-                      }
+                    <SelectTrigger
+                      aria-invalid={Boolean(form.formState.errors.customerId)}
+                      className="w-full"
+                      id="work-log-customer"
                     >
-                      {selectedCustomerLocation?.name}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {selectedCustomer?.locations.map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        {item.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FieldError
-                  message={form.formState.errors.customerLocationId?.message}
-                />
+                      <SelectValue placeholder="Selecciona un cliente">
+                        {normalizeCustomerDisplayName(selectedCustomer?.name)}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {workspace.customers.map((customer) => (
+                        <SelectItem key={customer.id} value={customer.id}>
+                          {normalizeCustomerDisplayName(customer.name)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FieldError
+                    message={form.formState.errors.customerId?.message}
+                  />
+                </div>
+                <div className="min-w-0 space-y-2">
+                  <Label htmlFor="work-log-location">Ubicación</Label>
+                  <Select
+                    disabled={!selectedCustomer?.locations.length}
+                    onValueChange={(value) =>
+                      form.setValue("customerLocationId", value ?? "", {
+                        shouldDirty: true,
+                      })
+                    }
+                    value={values.customerLocationId}
+                  >
+                    <SelectTrigger
+                      aria-invalid={Boolean(
+                        form.formState.errors.customerLocationId,
+                      )}
+                      className="w-full"
+                      id="work-log-location"
+                    >
+                      <SelectValue
+                        placeholder={
+                          selectedCustomer
+                            ? "Selecciona una ubicación"
+                            : "Selecciona primero un cliente"
+                        }
+                      >
+                        {selectedCustomerLocation?.name}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {selectedCustomer?.locations.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FieldError
+                    message={form.formState.errors.customerLocationId?.message}
+                  />
+                </div>
+                <div className="min-w-0 space-y-2">
+                  <Label htmlFor="work-log-reference">
+                    Modelo o número de serie
+                  </Label>
+                  <Input
+                    aria-invalid={Boolean(form.formState.errors.machineReference)}
+                    id="work-log-reference"
+                    placeholder="Ej. IMADA-12345"
+                    {...form.register("machineReference")}
+                  />
+                  <FieldError
+                    message={form.formState.errors.machineReference?.message}
+                  />
+                </div>
+                <div className="min-w-0 space-y-2">
+                  <Label htmlFor="work-log-manual-location">
+                    Ubicación manual{" "}
+                    <span className="font-normal text-muted-foreground">
+                      (si no está en catálogo)
+                    </span>
+                  </Label>
+                  <Input
+                    id="work-log-manual-location"
+                    placeholder="Ej. Bodega norte"
+                    {...form.register("location")}
+                  />
+                  <FieldError message={form.formState.errors.location?.message} />
+                </div>
+                <div className="min-w-0 space-y-2 md:col-span-2">
+                  <Label htmlFor="work-log-description">Descripción</Label>
+                  <Textarea
+                    aria-invalid={Boolean(form.formState.errors.description)}
+                    className="min-h-28"
+                    id="work-log-description"
+                    placeholder="Describe las actividades, revisiones y resultados de la tarea"
+                    {...form.register("description")}
+                  />
+                  <FieldError
+                    message={form.formState.errors.description?.message}
+                  />
+                </div>
               </div>
-              <div className="min-w-0 space-y-2">
-                <Label htmlFor="work-log-reference">
-                  Modelo o número de serie
-                </Label>
-                <Input
-                  aria-invalid={Boolean(form.formState.errors.machineReference)}
-                  id="work-log-reference"
-                  placeholder="Ej. IMADA-12345"
-                  {...form.register("machineReference")}
-                />
-                <FieldError
-                  message={form.formState.errors.machineReference?.message}
-                />
-              </div>
-              <div className="min-w-0 space-y-2">
-                <Label htmlFor="work-log-manual-location">
-                  Ubicación manual{" "}
-                  <span className="font-normal text-muted-foreground">
-                    (si no está en catálogo)
-                  </span>
-                </Label>
-                <Input
-                  id="work-log-manual-location"
-                  placeholder="Ej. Bodega norte"
-                  {...form.register("location")}
-                />
-                <FieldError message={form.formState.errors.location?.message} />
-              </div>
-              <div className="min-w-0 space-y-2 md:col-span-2">
-                <Label htmlFor="work-log-description">Descripción</Label>
-                <Textarea
-                  aria-invalid={Boolean(form.formState.errors.description)}
-                  className="min-h-28"
-                  id="work-log-description"
-                  placeholder="Describe las actividades, revisiones y resultados de la tarea"
-                  {...form.register("description")}
-                />
-                <FieldError
-                  message={form.formState.errors.description?.message}
-                />
-              </div>
-              <div className="min-w-0 md:col-span-2">
-                <WorkLogAttachments
-                  attachments={active?.attachments ?? []}
-                  onChange={(ids) =>
-                    form.setValue("attachmentIds", ids, {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    })
-                  }
-                  source={active?.source}
-                  workLogId={active?.id ?? null}
-                />
-                <FieldError
-                  message={form.formState.errors.attachmentIds?.message}
-                />
-              </div>
-            </div>
-          </FormSection>
-        </fieldset>
+            </FormSection>
+          </fieldset>
+          <section aria-label="Evidencia de la jornada" className="min-w-0 border-t border-border py-4">
+            <WorkLogAttachments
+              attachments={active.attachments}
+              onChange={(ids) => form.setValue("attachmentIds", ids, { shouldDirty: true, shouldValidate: true })}
+              readOnly={pending || !canEditFields}
+              source={active.source}
+              workLogId={active.id}
+            />
+            <FieldError message={form.formState.errors.attachmentIds?.message} />
+          </section>
+        </div>
       ) : null}
 
       {active &&
       (active.capabilities.canUnlink || active.capabilities.canCancel) ? (
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3 xl:col-span-2">
           {active.capabilities.canUnlink ? (
             <Button
               disabled={pending}
@@ -658,9 +673,9 @@ export function WorkLogForm({
       canSave ||
       canFinish ||
       canComplete ? (
-        <FormActions className="sm:items-center">
+        <FormActions className="bottom-[calc(4.5rem+env(safe-area-inset-bottom))] mx-0 md:bottom-0 sm:items-center xl:col-span-2">
           {!active && workspace.capabilities.canCreate ? (
-            <Button disabled={pending} type="submit">
+            <Button disabled={pending || !selectedActivity} type="submit">
               <PlayCircleIcon /> Iniciar jornada
             </Button>
           ) : null}
