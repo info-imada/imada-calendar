@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -80,6 +80,19 @@ const linkedActivity: ActivityPresentation = {
 };
 
 describe("ActivityDetailPanel", () => {
+  it("keeps edit beside the overview instead of beneath secondary lifecycle details", () => {
+    render(<ActivityDetailPanel activity={activity} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
+    const overview = screen.getByRole("region", { name: "Datos principales de la actividad" });
+    expect(within(overview).getByRole("button", { name: "Editar actividad" })).toBeVisible();
+  });
+
+  it("does not infer an active journey from a linked record with unavailable status", () => {
+    render(<ActivityDetailPanel activity={{ ...linkedActivity, workLog: { ...linkedActivity.workLog!, status: null, source: "CONTROL_HORARIO" } }} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
+    expect(screen.getByText("Registro disponible")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Ver registro" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Continuar registro" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Iniciar registro" })).not.toBeInTheDocument();
+  });
   it("keeps editing as a visible primary action", () => {
     render(
       <ActivityDetailPanel

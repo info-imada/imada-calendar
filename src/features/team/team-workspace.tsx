@@ -3,7 +3,9 @@
 import { useMemo, useState, useTransition } from "react";
 import {
   CopyIcon,
-  FilterXIcon,
+  ChevronRightIcon,
+  ChevronLeftIcon,
+  ArrowDownUpIcon,
   KeyRoundIcon,
   LockKeyholeIcon,
   PencilIcon,
@@ -12,7 +14,6 @@ import {
   ShieldCheckIcon,
   UserCheckIcon,
   UserCogIcon,
-  UserRoundIcon,
   UserXIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -34,10 +35,8 @@ import {
   ResponsiveSheet,
 } from "@/components/product/forms";
 import {
-  FilterBar,
   OperationalToolbar,
   PageContainer,
-  PageHeader,
 } from "@/components/product/page";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -144,6 +143,11 @@ function initials(name: string) {
     .toUpperCase();
 }
 
+// Presentation only: stored scope labels and assignment payloads stay intact.
+function displayScope(label: string) {
+  return /^(global\s*·\s*)+global$/i.test(label.trim()) ? "Global" : label;
+}
+
 function MemberDetail({
   member,
   model,
@@ -167,8 +171,8 @@ function MemberDetail({
   );
   const [roleId, setRoleId] = useState(
     currentAssignment?.roleId ??
-      model.roles.find((role) => role.priority < model.actorPriority)?.id ??
-      "",
+    model.roles.find((role) => role.priority < model.actorPriority)?.id ??
+    "",
   );
   const [permissionId, setPermissionId] = useState(
     model.permissions[0]?.id ?? "",
@@ -196,7 +200,7 @@ function MemberDetail({
   }
 
   return (
-    <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4 sm:px-6">
+    <div className="mx-auto min-h-0 w-full min-w-0 max-w-2xl flex-1 overflow-x-hidden overflow-y-auto px-4 py-4 md:px-6">
       {model.isGlobalAdmin && !isSelf ? (
         <div className="mb-3 flex justify-end">
           <Button
@@ -219,13 +223,14 @@ function MemberDetail({
           value={section}
         />
 
-        <TabsContent className="space-y-3 pt-3" value="summary">
+        <TabsContent className="min-w-0 space-y-2 divide-y divide-border-subtle pt-3" value="summary">
           <FormSection
             density="compact"
+            surface="plain"
             description="Identidad y situación operativa actual."
             title="Perfil"
           >
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 md:grid-cols-2">
               <div>
                 <p className="text-xs text-muted-foreground">Correo</p>
                 <p className="mt-1 break-all text-sm font-medium">
@@ -260,6 +265,7 @@ function MemberDetail({
           </FormSection>
           <FormSection
             density="compact"
+            surface="plain"
             description="Roles asignados y territorio donde aplican."
             title="Roles y alcance"
           >
@@ -267,15 +273,15 @@ function MemberDetail({
               <div className="space-y-2">
                 {member.assignments.map((assignment) => (
                   <div
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border-subtle p-3"
+                    className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle py-3 last:border-0"
                     key={assignment.id}
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-medium">
                         {assignment.roleName}
                       </p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {assignment.scopeLabel}
+                      <p className="wrap-break-word text-xs text-muted-foreground">
+                        {displayScope(assignment.scopeLabel)}
                       </p>
                     </div>
                     {canMutate ? (
@@ -308,7 +314,7 @@ function MemberDetail({
           </FormSection>
         </TabsContent>
 
-        <TabsContent className="space-y-3 pt-3" value="permissions">
+        <TabsContent className="min-w-0 space-y-2 divide-y divide-border-subtle pt-3" value="permissions">
           {member.permissionScopes?.length ? (
             member.permissionScopes.map((scope) => {
               const categories = scope.permissions.reduce(
@@ -323,25 +329,23 @@ function MemberDetail({
               return (
                 <FormSection
                   density="compact"
+                  surface="plain"
                   key={scope.key}
-                  title={scope.label}
+                  title={displayScope(scope.label)}
+                  description="Permisos efectivos concedidos en este alcance."
                 >
                   {[...categories.entries()].map(([category, permissions]) => (
                     <div key={category}>
                       <p className="label-overline mb-2">{category}</p>
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="divide-y divide-border-subtle">
                         {permissions.map((permission) => (
-                          <Badge
-                            className={
-                              permission.source === "override"
-                                ? "status-info"
-                                : undefined
-                            }
+                          <div
+                            className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-sm"
                             key={permission.key}
-                            variant="outline"
                           >
-                            {permission.label}
-                          </Badge>
+                            <span className="min-w-0 wrap-break-word">{permission.label}</span>
+                            {permission.source === "override" && <Badge variant="outline">Excepción</Badge>}
+                          </div>
                         ))}
                       </div>
                     </div>
@@ -360,6 +364,7 @@ function MemberDetail({
           )}
           <FormSection
             density="compact"
+            surface="plain"
             description="Excepciones explícitas aplicadas sobre los permisos heredados."
             title="Overrides"
           >
@@ -367,7 +372,7 @@ function MemberDetail({
               <div className="space-y-2">
                 {member.overrides.map((override) => (
                   <div
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border-subtle p-3"
+                    className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle py-3 last:border-0"
                     key={override.id}
                   >
                     <div className="min-w-0">
@@ -380,14 +385,14 @@ function MemberDetail({
                           }
                           variant="outline"
                         >
-                          {override.effect === "DENY" ? "Denegar" : "Conceder"}
+                          {override.effect === "DENY" ? "No permitido" : "Permitido"}
                         </Badge>
                         <p className="text-sm font-medium">
                           {override.permissionLabel}
                         </p>
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {override.scopeLabel}
+                        {displayScope(override.scopeLabel)}
                       </p>
                     </div>
                     {model.isGlobalAdmin && !isSelf ? (
@@ -423,7 +428,7 @@ function MemberDetail({
         </TabsContent>
 
         {model.isGlobalAdmin && !isSelf ? (
-          <TabsContent className="space-y-3 pt-3" value="access">
+          <TabsContent className="min-w-0 space-y-2 divide-y divide-border-subtle pt-3" value="access">
             {!canMutate ? (
               <Alert>
                 <ShieldCheckIcon />
@@ -439,11 +444,12 @@ function MemberDetail({
             {canMutate && assignableRoles.length ? (
               <FormSection
                 density="compact"
-                description="El backend volverá a validar prioridad y contención territorial."
+                surface="plain"
+                description="Elige el rol y el territorio donde aplicará."
                 title="Asignar rol"
               >
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-2 sm:col-span-2">
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="space-y-2">
                     <Label>Rol</Label>
                     <Select
                       onValueChange={(value) => setRoleId(value ?? "")}
@@ -466,7 +472,7 @@ function MemberDetail({
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="space-y-2 sm:col-span-2">
+                  <div className="space-y-2">
                     <Label>Alcance</Label>
                     <Select
                       onValueChange={(value) =>
@@ -557,6 +563,7 @@ function MemberDetail({
                   ) : null}
                 </div>
                 <Button
+                  className="min-h-11 w-full md:w-auto xl:min-h-9"
                   disabled={
                     !roleId ||
                     (scopeType === "COUNTRY" && !countryId) ||
@@ -585,11 +592,12 @@ function MemberDetail({
             {model.isGlobalAdmin && !isSelf ? (
               <FormSection
                 density="compact"
+                surface="plain"
                 description="DENY siempre prevalece sobre permisos heredados o concedidos."
                 title="Excepción individual"
               >
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-2 sm:col-span-2">
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="space-y-2 md:col-span-2">
                     <Label>Permiso</Label>
                     <Select
                       onValueChange={(value) => setPermissionId(value ?? "")}
@@ -729,6 +737,7 @@ function MemberDetail({
                   ) : null}
                 </div>
                 <Button
+                  className="min-h-11 w-full md:w-auto xl:min-h-9"
                   disabled={
                     !permissionId ||
                     (scopeType === "COUNTRY" && !countryId) ||
@@ -761,10 +770,11 @@ function MemberDetail({
             {model.isGlobalAdmin && !isSelf ? (
               <FormSection
                 density="compact"
-                description="Acciones sensibles disponibles únicamente para ADMIN GLOBAL."
+                surface="plain"
+                description="Controla el acceso y recupera las credenciales del usuario."
                 title="Estado y autenticación"
               >
-                <div className="flex flex-wrap gap-2">
+                <div className="flex min-w-0 flex-col gap-2 md:flex-row md:flex-wrap">
                   {member.accessStatus !== "ACTIVE" ? (
                     <Button
                       onClick={() =>
@@ -879,6 +889,8 @@ export function TeamWorkspace({
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"ALL" | AccessStatus>("ALL");
+  const [page, setPage] = useState(1);
+  const [order, setOrder] = useState("original");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [managedEditor, setManagedEditor] = useState<{
     member?: TeamMember;
@@ -892,7 +904,7 @@ export function TeamWorkspace({
 
   const filteredMembers = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
-    return workspace.members.filter((member) => {
+    const matches = workspace.members.filter((member) => {
       const scopes = member.assignments?.map(
         (assignment) => assignment.scopeLabel,
       ) ?? [member.scope ?? ""];
@@ -906,7 +918,17 @@ export function TeamWorkspace({
         (status === "ALL" || (member.accessStatus ?? "ACTIVE") === status)
       );
     });
-  }, [query, status, workspace.members]);
+    if (order !== "original") {
+      const direction = order === "asc" ? 1 : -1;
+      matches.sort((a, b) => direction * a.name.localeCompare(b.name, "es", { sensitivity: "base", numeric: true }));
+    }
+    return matches;
+  }, [query, status, order, workspace.members]);
+  const pageSize = 12;
+  const pageCount = Math.max(1, Math.ceil(filteredMembers.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const start = (currentPage - 1) * pageSize;
+  const statusOptions = [["ALL", "Todos"], ["ACTIVE", "Activos"], ["PENDING", "Pendientes"], ["SUSPENDED", "Suspendidos"]] as const;
   const activeFilterCount = (query.trim() ? 1 : 0) + (status !== "ALL" ? 1 : 0);
 
   function executeConfirmation() {
@@ -931,183 +953,124 @@ export function TeamWorkspace({
   }
 
   return (
-    <PageContainer>
-      <PageHeader
-        actions={
-          workspace.isGlobalAdmin ? (
-            <Button onClick={() => setManagedEditor({})}>
-              <PlusIcon /> Nuevo usuario
-            </Button>
-          ) : null
-        }
-        density="compact"
-        description="Gestiona estado, roles, alcance y permisos efectivos de cada usuario."
-        title="Equipo y accesos"
-      />
-      <OperationalToolbar
-        className="mt-3"
-        label="Herramientas del equipo"
-        meta={
-          <span>
-            {filteredMembers.length}{" "}
-            {filteredMembers.length === 1 ? "persona" : "personas"}
-          </span>
-        }
-      >
-        <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative min-w-0 flex-1">
-            <SearchIcon
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              aria-label="Buscar personas"
-              className="min-h-11 w-full pl-9 sm:min-h-0"
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar por nombre, correo o alcance"
-              value={query}
-            />
+    <PageContainer className="workspace-page w-full">
+      <header className="flex flex-wrap items-center justify-between gap-3 md:sticky md:top-0 md:z-10 md:bg-card md:py-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="page-heading-compact">Equipo y accesos</h1>
+            <span className="border-l pl-2.5 text-sm tabular-nums text-muted-foreground">
+              {workspace.members.length} {workspace.members.length === 1 ? "persona" : "personas"}
+            </span>
           </div>
-          <FilterBar
-            activeCount={status !== "ALL" ? 1 : 0}
-            className="flex w-full gap-2 sm:w-auto"
-            label="Filtrar usuarios"
-          >
-            <Select
-              onValueChange={(value) =>
-                setStatus((value ?? "ALL") as "ALL" | AccessStatus)
-              }
-              value={status}
-            >
-              <SelectTrigger
-                aria-label="Filtrar por estado"
-                className="min-h-11 w-full sm:min-h-0 sm:w-48"
-              >
-                <SelectValue>
-                  {status === "ALL"
-                    ? "Todos los estados"
-                    : statusLabels[status]}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">Todos los estados</SelectItem>
-                <SelectItem value="PENDING">Pendientes</SelectItem>
-                <SelectItem value="ACTIVE">Activos</SelectItem>
-                <SelectItem value="SUSPENDED">Suspendidos</SelectItem>
-              </SelectContent>
-            </Select>
-            <Button
-              disabled={status === "ALL"}
-              onClick={() => setStatus("ALL")}
-              variant="ghost"
-            >
-              <FilterXIcon /> Limpiar estado
-            </Button>
-          </FilterBar>
-          {activeFilterCount ? (
-            <Button
-              className="min-h-11 sm:min-h-0"
-              onClick={() => {
-                setQuery("");
-                setStatus("ALL");
-              }}
-              size="sm"
-              variant="ghost"
-            >
-              Limpiar todo
-            </Button>
-          ) : null}
         </div>
-      </OperationalToolbar>
+        {workspace.isGlobalAdmin ? (
+          <Button className="min-h-11 px-3" onClick={() => setManagedEditor({})}>
+            <PlusIcon aria-hidden="true" /> Nuevo usuario
+          </Button>
+        ) : null}
+      </header>
+      <div className="min-w-0">
+        <OperationalToolbar className="mb-3" controlsClassName="border-0 pt-0" label="Herramientas del equipo">
+          <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-x-3 border-b md:gap-x-4" role="group" aria-label="Filtrar por estado">
+              {statusOptions.map(([value, label]) => (
+                <button type="button" key={value} aria-pressed={status === value}
+                  className="min-h-11 border-b-2 border-transparent px-0.5 text-sm text-muted-foreground aria-pressed:border-brand aria-pressed:font-semibold aria-pressed:text-foreground"
+                  onClick={() => { setStatus(value); setPage(1); }}>{label}</button>
+              ))}
+            </div>
+            <div className="flex w-full min-w-0 items-center gap-2 lg:w-auto">
+              <div className="relative min-w-0 flex-1 lg:w-72">
+                <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input aria-label="Buscar personas" className="min-h-11 pl-9 xl:min-h-9" placeholder="Nombre, correo o alcance" value={query}
+                  onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
+              </div>
+              <Select items={{ original: "Estado y nombre", asc: "Nombre A–Z", desc: "Nombre Z–A" }} value={order} onValueChange={(value) => { setOrder(value ?? "original"); setPage(1); }}>
+                <SelectTrigger aria-label="Ordenar personas" title="Ordenar personas" className="min-h-11 shrink-0 max-sm:size-11 max-sm:justify-center max-sm:p-0 max-sm:[&>svg:last-child]:hidden xl:min-h-9"><ArrowDownUpIcon aria-hidden="true" /><SelectValue className="max-sm:sr-only" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="original">Estado y nombre</SelectItem>
+                  <SelectItem value="asc">Nombre A–Z</SelectItem>
+                  <SelectItem value="desc">Nombre Z–A</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        </OperationalToolbar>
 
-      <div className="mt-4 divide-y divide-border-subtle border-y border-border-subtle">
-            {filteredMembers.map((member) => {
-              const accessStatus = member.accessStatus ?? "ACTIVE";
-              return (
-                <button
-                  className="group flex w-full min-w-0 items-start gap-3 rounded-lg px-2 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:items-center sm:px-3"
-                  key={member.id}
-                  onClick={() => setSelectedId(member.id)}
-                  type="button"
-                >
-                  <Avatar className="size-9 shrink-0">
-                    <AvatarFallback>{initials(member.name)}</AvatarFallback>
-                  </Avatar>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                      <p className="min-w-0 wrap-break-word text-sm font-medium">
-                        {member.name}
-                      </p>
-                      <Badge
-                        className={statusClasses[accessStatus]}
-                        variant="outline"
-                      >
-                        {statusLabels[accessStatus]}
-                      </Badge>
-                    </div>
-                    <p className="break-all text-xs text-muted-foreground">
-                      {member.email}
-                    </p>
-                    <div className="mt-1.5 space-y-0.5 text-xs md:hidden">
-                      <p className="wrap-break-word font-medium">
-                        {member.assignments
-                          ?.map((assignment) => assignment.roleName)
-                          .join(", ") || "Sin rol"}
-                      </p>
-                      <p className="wrap-break-word text-muted-foreground">
-                        {member.assignments
-                          ?.map((assignment) => assignment.scopeLabel)
-                          .join(" · ") ||
-                          member.scope ||
-                          "Sin alcance"}
-                      </p>
-                    </div>
-                    <p className="mt-1.5 wrap-break-word text-xs text-muted-foreground sm:hidden">
-                      {member.activities} próximas ·{" "}
-                      {member.nextAbsence
-                        ? `Ausencia ${member.nextAbsence}`
-                        : "Disponible"}
-                    </p>
-                  </div>
-                  <div className="hidden min-w-0 flex-1 md:block">
-                    <p className="truncate text-xs font-medium">
-                      {member.assignments
-                        ?.map((assignment) => assignment.roleName)
-                        .join(", ") || "Sin rol"}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {member.assignments
-                        ?.map((assignment) => assignment.scopeLabel)
-                        .join(" · ") ||
-                        member.scope ||
-                        "Sin alcance"}
-                    </p>
-                  </div>
-                  <div className="hidden text-right sm:block">
-                    <p className="text-xs font-medium">
-                      {member.activities} próximas
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {member.nextAbsence
-                        ? `Ausencia ${member.nextAbsence}`
-                        : "Disponible"}
-                    </p>
-                  </div>
-                  <UserRoundIcon
-                    aria-hidden="true"
-                    className="mt-2 size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:mt-0"
-                  />
-                </button>
-              );
-            })}
-            {!filteredMembers.length ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">
-                No hay usuarios que coincidan con los filtros.
-              </p>
-            ) : null}
+      {activeFilterCount ? (
+        <p className="border-t px-4 py-2 text-xs text-muted-foreground" role="status">
+          {filteredMembers.length} de {workspace.members.length} personas <Button size="sm" variant="ghost" onClick={() => { setQuery(""); setStatus("ALL"); setPage(1); }}>Limpiar todo</Button>
+        </p>
+      ) : null}
+      <table aria-label="Personas del equipo" className="block w-full text-left md:table md:table-fixed">
+        <thead className="sr-only md:not-sr-only">
+          <tr className="border-y bg-muted/55 text-xs font-semibold text-muted-foreground">
+            <th className="w-[40%] px-2 py-3" scope="col">Persona</th>
+            <th className="w-[15%] px-3 py-3" scope="col">Estado</th>
+            <th className="w-[25%] px-3 py-3" scope="col">Roles y alcance</th>
+            <th className="w-[20%] px-3 py-3" scope="col">Planificación</th>
+          </tr>
+        </thead>
+        <tbody className="block divide-y border-t md:table-row-group md:border-t-0">
+          {filteredMembers.slice(start, start + pageSize).map((member) => {
+            const accessStatus = member.accessStatus ?? "ACTIVE";
+            const rolesByScope = new Map<string, Set<string>>();
+            for (const assignment of member.assignments ?? []) {
+              const scope = displayScope(assignment.scopeLabel);
+              if (!rolesByScope.has(scope)) rolesByScope.set(scope, new Set());
+              rolesByScope.get(scope)?.add(assignment.roleName);
+            }
+            return (
+              <tr key={member.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 px-3 py-3.5 transition-colors hover:bg-muted/35 md:table-row md:p-0">
+                <td className="min-w-0 md:px-3 md:py-2 md:pl-2">
+                  <button
+                    className="flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg text-left hover:text-primary"
+                    onClick={() => setSelectedId(member.id)}
+                    type="button"
+                  >
+                    <Avatar className="size-9 shrink-0">
+                      <AvatarFallback className="bg-muted font-semibold text-foreground">{initials(member.name)}</AvatarFallback>
+                    </Avatar>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold leading-snug" title={member.name}>{member.name}</span>
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={member.email}>{member.email}</span>
+                    </span>
+                    <ChevronRightIcon aria-hidden="true" className="ml-auto size-4 shrink-0 text-muted-foreground" />
+                  </button>
+                </td>
+                <td className="self-center md:px-3 md:py-2">
+                  <Badge className={statusClasses[accessStatus]} variant="outline">{statusLabels[accessStatus]}</Badge>
+                </td>
+                <td className="min-w-0 pl-[2.875rem] text-xs md:px-3 md:py-2 md:text-sm">
+                  {rolesByScope.size ? Array.from(rolesByScope, ([scope, roles]) => (
+                    <div key={scope}><span className="block wrap-anywhere font-medium">{Array.from(roles).join(", ")}</span><span className="block wrap-anywhere text-xs text-muted-foreground">{scope}</span></div>
+                  )) : <><span className="block">Sin rol</span><span className="text-muted-foreground">{displayScope(member.scope ?? "Sin alcance")}</span></>}
+                </td>
+                <td className="col-span-2 min-w-0 pl-[2.875rem] text-xs text-muted-foreground md:px-3 md:py-2">
+                  {member.activities ? <span className="mr-1 md:mr-0 md:block">{member.activities} {member.activities === 1 ? "actividad" : "actividades"}</span> : null}
+                  {member.nextAbsence ? <span>Ausencia {member.nextAbsence}</span> : null}
+                  {!member.activities && !member.nextAbsence ? <><span aria-hidden="true" className="hidden md:inline">—</span><span className="sr-only">Sin actividades próximas ni ausencias previstas</span></> : null}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {pageCount > 1 && <nav aria-label="Páginas del equipo" className="flex items-center justify-between gap-2 border-t py-3">
+        <span className="text-xs tabular-nums text-muted-foreground" role="status">{start + 1}–{Math.min(start + pageSize, filteredMembers.length)} de {filteredMembers.length} personas</span>
+        <div className="flex items-center gap-2">
+          <Button aria-label="Página anterior" size="icon-sm" variant="outline" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}><ChevronLeftIcon /></Button>
+          <span className="text-sm tabular-nums">{currentPage} / {pageCount}</span>
+          <Button aria-label="Página siguiente" size="icon-sm" variant="outline" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}><ChevronRightIcon /></Button>
+        </div>
+      </nav>}
+      {!filteredMembers.length ? (
+        <p className="px-4 py-10 text-center text-sm text-muted-foreground">No hay usuarios que coincidan con los filtros.</p>
+      ) : null}
       </div>
 
       <ResponsiveSheet
+        mobileMode="fullscreen"
         description={selectedMember?.email}
         heading={selectedMember?.name}
         metadata={
@@ -1153,11 +1116,11 @@ export function TeamWorkspace({
           member={
             managedEditor?.member
               ? {
-                  assignments: managedEditor.member.assignments,
-                  email: managedEditor.member.email,
-                  id: managedEditor.member.id,
-                  name: managedEditor.member.name,
-                }
+                assignments: managedEditor.member.assignments,
+                email: managedEditor.member.email,
+                id: managedEditor.member.id,
+                name: managedEditor.member.name,
+              }
               : undefined
           }
           model={workspace}

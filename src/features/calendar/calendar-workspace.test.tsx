@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -159,7 +159,66 @@ const model: ActivityWorkspaceModel = {
 };
 
 describe("CalendarWorkspace", () => {
-  afterEach(() => { cleanup(); mocks.isMobile = false; });
+  afterEach(() => { cleanup(); mocks.isMobile = false; window.history.replaceState(null, "", "/calendar"); });
+
+  it("selects a compact month date and creates on that date without losing the month", async () => {
+    mocks.isMobile = true;
+    const user = userEvent.setup();
+    render(<CalendarWorkspace initialMode="month" model={model} />);
+    await user.click(screen.getByRole("button", { name: /jueves.*16 de julio de 2026/i }));
+    expect(screen.queryByRole("button", { name: "Mantenimiento Panamá" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /jueves.*16.*julio/i })).toBeVisible();
+    await user.click(screen.getAllByRole("button", { name: "Nueva actividad" })[0]);
+    expect(screen.getByRole("dialog", { name: "Formulario de actividad" })).toHaveTextContent("2026-07-16");
+    expect(screen.getByRole("tab", { name: "Mes" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("separates unassigned work in the compact technician day agenda", () => {
+    mocks.isMobile = true;
+    render(<CalendarWorkspace initialMode="technician" model={{ ...model, activities: [model.activities[0], { ...model.activities[0], id: "unassigned", title: "Pendiente de asignación", assignedTo: null }] }} />);
+    const unassigned = screen.getByRole("region", { name: "Sin asignar" });
+    expect(within(unassigned).getByRole("button", { name: "Pendiente de asignación" })).toBeVisible();
+    expect(within(unassigned).queryByRole("button", { name: "Mantenimiento Panamá" })).not.toBeInTheDocument();
+  });
+
+  it("warns about events outside operating hours and reveals them on desktop", () => {
+    const start = new Date(2026, 6, 15, 5);
+    const end = new Date(2026, 6, 15, 6);
+    render(<CalendarWorkspace initialMode="week" model={{ ...model, activities: [{ ...model.activities[0], startsAt: start.toISOString(), endsAt: end.toISOString() }] }} />);
+    expect(screen.getByRole("status")).toHaveTextContent("1 actividad fuera del horario operativo");
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar día completo" }));
+    expect(screen.getByTestId("big-calendar")).toHaveAttribute("data-min-hour", "0");
+  });
+
+  it("updates only the supported view query while retaining the activity link", () => {
+    window.history.replaceState(null, "", "/calendar?activityId=activity-pa");
+    render(<CalendarWorkspace model={model} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Mes" }));
+    const query = new URLSearchParams(window.location.search);
+    expect(query.get("view")).toBe("month");
+    expect(query.get("activityId")).toBe("activity-pa");
+  });
+
+  it("restores date, view and filters after leaving and remounting the calendar", async () => {
+    mocks.isMobile = true;
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/calendar?view=month&date=2026-07-16&countryId=country-pa&technicianId=tech-pa&search=Mantenimiento&activityId=activity-pa&legacySource=calendar");
+    const first = render(<CalendarWorkspace model={model} />);
+    expect(screen.getByRole("tab", { name: "Mes" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: /jueves.*16.*julio/i })).toBeVisible();
+    expect(screen.getByRole("searchbox", { name: "Buscar actividades" })).toHaveValue("Mantenimiento");
+    await user.click(screen.getByRole("button", { name: /miércoles.*15 de julio de 2026/i }));
+    first.unmount();
+    render(<CalendarWorkspace model={model} />);
+    expect(screen.getByRole("button", { name: "Mantenimiento Panamá" })).toBeVisible();
+    expect(screen.getByRole("searchbox", { name: "Buscar actividades" })).toHaveValue("Mantenimiento");
+    const query = new URLSearchParams(window.location.search);
+    expect(query.get("date")).toBe("2026-07-15");
+    expect(query.get("countryId")).toBe("country-pa");
+    expect(query.get("technicianId")).toBe("tech-pa");
+    expect(query.get("activityId")).toBe("activity-pa");
+    expect(query.get("legacySource")).toBe("calendar");
+  });
 
   it("keeps search visible and secondary calendar filters progressive", async () => {
     const user = userEvent.setup();

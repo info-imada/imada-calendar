@@ -1,6 +1,6 @@
 "use client";
 
-import { DownloadIcon, ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
+import { ChevronRightIcon, DownloadIcon, ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -127,51 +127,37 @@ export function WorkLogHistory({
   const compactHistoryRows = (
     <ul
       aria-label="Registros de tarea"
-      className="divide-y divide-border rounded-xl border border-border bg-card"
+      className="divide-y divide-border border-y border-border"
     >
       {model.items.map((item) => (
-        <li className="min-w-0 space-y-2 px-3 py-3" key={item.historyId}>
-          <div className="flex min-w-0 items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-xs text-muted-foreground">
-                {formatDate(item.workDate, item.timezone)}
-              </p>
-              <p
-                className="truncate font-medium"
-                title={normalizeCustomerDisplayName(item.customer?.name) ?? undefined}
-              >
-                {normalizeCustomerDisplayName(item.customer?.name) ?? "Sin cliente"}
-              </p>
-            </div>
-            <Badge className={statusClass(item.status)} variant="outline">
-              {formatWorkLogStatus(item.status)}
-            </Badge>
-          </div>
-          <p className="truncate text-sm" title={item.machineReference ?? undefined}>
-            {item.machineReference ?? "Sin referencia"}
-          </p>
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="min-w-0 truncate">
-              {item.technician.name ?? item.technician.email ?? "Técnico sin nombre"} · {formatDuration(item.durationMinutes) ?? "En curso"}
+        <li className="min-w-0" key={item.historyId}>
+          <button
+            aria-label={`Ver detalle de ${item.machineReference ?? item.id} · ${normalizeCustomerDisplayName(item.customer?.name) ?? "Sin cliente"} · ${formatDate(item.workDate, item.timezone)} · ${formatWorkLogStatus(item.status)}`}
+            className="flex min-h-20 w-full min-w-0 items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:px-4"
+            onClick={() => setSelectedHistoryId(item.historyId)}
+            type="button"
+          >
+            <span className="min-w-0 flex-1 space-y-1">
+              <span className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-muted-foreground">{formatDate(item.workDate, item.timezone)}</span>
+                <Badge className={statusClass(item.status)} variant="outline">{formatWorkLogStatus(item.status)}</Badge>
+              </span>
+              <span className="block truncate text-sm font-semibold">{normalizeCustomerDisplayName(item.customer?.name) ?? "Sin cliente"}</span>
+              <span className="block truncate text-sm">{item.machineReference ?? "Sin referencia"}</span>
+              <span className="flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                <span className="min-w-0 truncate">{item.technician.name ?? item.technician.email ?? "Técnico sin nombre"}</span>
+                <span className="shrink-0 tabular-nums">{formatDuration(item.durationMinutes) ?? "En curso"}</span>
+              </span>
             </span>
-            <Button
-              aria-label={`Ver detalle de ${item.machineReference ?? item.id}`}
-              className="min-h-11"
-              onClick={() => setSelectedHistoryId(item.historyId)}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              Ver detalle <ExternalLinkIcon aria-hidden="true" />
-            </Button>
-          </div>
+            <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          </button>
         </li>
       ))}
     </ul>
   );
 
   const desktopHistoryTable = (
-    <div className="min-w-0 overflow-x-auto rounded-xl border border-border">
+    <div className="min-w-0 overflow-x-auto border-y border-border">
       <Table className="min-w-205">
         <TableHeader className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
           <TableRow>
@@ -210,13 +196,13 @@ export function WorkLogHistory({
 
   return (
     <div aria-busy={isPending} className="min-w-0 space-y-3">
-      <div className="flex min-w-0 flex-col gap-3 min-[1152px]:flex-row min-[1152px]:items-end min-[1152px]:justify-between">
+      <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <WorkLogFilters
           onChange={applyFilters}
           showClear={Boolean(model.items.length)}
           value={filters}
         />
-        <div className="flex flex-wrap gap-2 min-[1152px]:shrink-0">
+        <div className="flex flex-wrap gap-2 md:shrink-0">
           <Button
             aria-label="Actualizar historial ahora"
             onClick={() => router.refresh()}
@@ -235,9 +221,12 @@ export function WorkLogHistory({
           </Button>
         </div>
       </div>
-      <p aria-live="polite" className="text-xs text-muted-foreground">
-        {resultSummary} · actualización automática cada 30 segundos.
-      </p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <p aria-live="polite">{resultSummary}</p>
+        {filters.reference && <span>Modelo o serie: <strong className="font-medium text-foreground">{filters.reference}</strong></span>}
+        {filters.status && <span>{formatWorkLogStatus(filters.status)}</span>}
+        {(filters.dateFrom || filters.dateTo) && <span>{filters.dateFrom || "Cualquier inicio"} – {filters.dateTo || "Cualquier fin"}</span>}
+      </div>
       {isPending ? (
         <div
           className="space-y-2"
@@ -248,7 +237,7 @@ export function WorkLogHistory({
           <Skeleton className="h-20 w-full" />
         </div>
       ) : !model.items.length ? (
-        <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm">
+        <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm">
           <p>
             {hasFilters
               ? "No hay registros que coincidan con estos filtros."
@@ -308,21 +297,12 @@ export function WorkLogHistory({
         </>
       )}
       <ResponsiveSheet
-        description={
-          selectedWorkLog
-            ? `${formatDate(selectedWorkLog.workDate, selectedWorkLog.timezone)} · ${formatWorkLogStatus(selectedWorkLog.status)}`
-            : undefined
-        }
-        heading={
-          normalizeCustomerDisplayName(selectedWorkLog?.customer?.name) ??
-          "Registro de tarea"
-        }
         onOpenChange={(open) => !open && setSelectedHistoryId(null)}
         open={Boolean(selectedWorkLog)}
         title="Detalle de la tarea"
       >
         {selectedWorkLog ? (
-          <div className="min-h-0 overflow-y-auto p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
             <WorkLogDetail workLog={selectedWorkLog} />
           </div>
         ) : null}

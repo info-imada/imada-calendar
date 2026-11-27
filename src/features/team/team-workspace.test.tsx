@@ -18,7 +18,7 @@ vi.mock("@/app/actions/authorization", () => ({
   updateManagedUser: vi.fn(),
 }));
 
-import { TeamWorkspace } from "@/features/team/team-workspace";
+import { TeamWorkspace, type TeamWorkspaceModel } from "@/features/team/team-workspace";
 import { resetTemporaryPassword } from "@/app/actions/authorization";
 
 const members = [
@@ -50,16 +50,29 @@ describe("TeamWorkspace", () => {
 
     expect(screen.getByRole("textbox", { name: "Buscar personas" })).toBeVisible();
     const ana = screen.getByRole("button", { name: /Ana Torres/ });
-    expect(ana).toHaveTextContent("Panamá · Soporte técnico");
-    expect(ana).toHaveTextContent("Disponible");
+    expect(ana.closest("tr")).toHaveTextContent("Panamá · Soporte técnico");
+    expect(ana.closest("tr")).toHaveTextContent("3 actividades");
     const luis = screen.getByRole("button", { name: /Luis Mora/ });
-    expect(luis).toHaveTextContent("Ausencia 18 jul");
+    expect(luis.closest("tr")).toHaveTextContent("Ausencia 18 jul");
 
     fireEvent.change(screen.getByRole("textbox", { name: "Buscar personas" }), {
       target: { value: "México" },
     });
     expect(screen.queryByRole("button", { name: /Ana Torres/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Luis Mora/ })).toBeVisible();
+  });
+
+  it("paginates the authorized directory and searches beyond the visible page", () => {
+    const directory = Array.from({ length: 15 }, (_, index) => ({
+      ...members[0], id: String(index), name: `Persona ${index}`, email: `qa-${index}@example.invalid`,
+    }));
+    render(<TeamWorkspace members={directory} />);
+    expect(screen.queryByText("Persona 14")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
+    expect(screen.getByText("Persona 14")).toBeVisible();
+    fireEvent.change(screen.getByRole("textbox", { name: "Buscar personas" }), { target: { value: "Persona 0" } });
+    expect(screen.getByText("Persona 0")).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "Páginas del equipo" })).not.toBeInTheDocument();
   });
 
   it("uses a surface-free operational toolbar and filters technicians", () => {
@@ -76,8 +89,26 @@ describe("TeamWorkspace", () => {
 
     expect(screen.getByText("Ana Torres")).toBeVisible();
     expect(screen.queryByText("Luis Mora")).not.toBeInTheDocument();
-    expect(screen.getByText("1 persona")).toBeVisible();
+    expect(screen.getByText("1 de 2 personas")).toBeVisible();
     expect(screen.queryByLabelText("Resumen operativo")).not.toBeInTheDocument();
+  });
+
+  it("deduplicates Global only in presentation while preserving individual role assignments", () => {
+    const model: TeamWorkspaceModel = {
+      actorPriority: 500, canManageUsers: true, countries: [], currentUserId: "admin", isGlobalAdmin: true,
+      permissions: [], roles: [], members: [{ ...members[0], assignments: [
+        { id: "assignment-1", roleId: "tech", roleKey: "TECNICO", roleName: "Técnico", rolePriority: 200, scopeType: "GLOBAL", scopeLabel: "Global · Global", countryId: null, teamId: null },
+        { id: "assignment-2", roleId: "audit", roleKey: "AUDITOR", roleName: "Auditor", rolePriority: 100, scopeType: "GLOBAL", scopeLabel: "Global", countryId: null, teamId: null },
+      ] }],
+    };
+    render(<TeamWorkspace model={model} />);
+    const person = screen.getByRole("button", { name: /Ana Torres/ });
+    expect(person.closest("tr")).toHaveTextContent("Técnico, Auditor");
+    expect(person.closest("tr")).not.toHaveTextContent("Global · Global");
+    fireEvent.click(person);
+    expect(screen.getByRole("button", { name: "Revocar Técnico" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Revocar Auditor" })).toBeVisible();
+    expect(model.members[0].assignments?.[0].scopeLabel).toBe("Global · Global");
   });
 
   it("shows status, scoped roles and effective permissions in the user detail", () => {

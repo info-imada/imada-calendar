@@ -24,7 +24,6 @@ import {
   createPrismaControlHorarioExecutor,
   findControlHorarioWorkLogAttachment,
   finishControlHorarioWorkLog,
-  findActiveControlHorarioWorkLogId,
   readControlHorarioWorkLogForOwner,
   resetControlHorarioWorkLogStart,
   updateControlHorarioWorkLog,
@@ -148,7 +147,6 @@ function revalidateWorkLogRoutes() {
   revalidatePath("/");
   revalidatePath("/work-logs");
   revalidatePath("/activities");
-  revalidatePath("/calendar");
   revalidatePath("/calendar");
 }
 
@@ -536,12 +534,14 @@ export async function startWorkLog(
   if (!parsed.success)
     return validationFailure(parsed.error.flatten().fieldErrors);
 
+  const activitySelection = "activityId" in parsed.data ? parsed.data : null;
+  const territorySelection = "countryId" in parsed.data ? parsed.data : null;
   const now = new Date();
   try {
-    if (getControlHorarioConfig().writesEnabled) {
+    if (activitySelection && getControlHorarioConfig().writesEnabled) {
       const created = await startSharedControlHorarioWorkLog(
         user,
-        parsed.data.activityId,
+        activitySelection.activityId,
         now,
       );
       await dispatchBestEffort(created.notificationIds);
@@ -555,8 +555,15 @@ export async function startWorkLog(
     }
     const result = await getPrisma().$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT id FROM calendar_users WHERE id = ${user.id} FOR UPDATE`;
-      const activity = await transaction.activity.findUnique({
-        where: { id: parsed.data.activityId },
+      // PHP can acquire its own active row after a read. Linked accounts must
+      // start in the shared store rather than create a parallel Calendar row.
+      const identity = await transaction.legacyIdentity.findUnique({
+        where: { userId: user.id }, select: { source: true },
+      });
+      if (identity?.source === CONTROL_HORARIO_SOURCE) throw new WorkLogDomainError("CONFLICT");
+
+      const activity = activitySelection ? await transaction.activity.findUnique({
+        where: { id: activitySelection.activityId },
         select: {
           id: true,
           countryId: true,
@@ -568,34 +575,27 @@ export async function startWorkLog(
           status: { select: { code: true } },
           workLog: { select: { id: true } },
         },
-      });
-      if (!activity) throw new WorkLogDomainError("NOT_FOUND");
-      if (activity.workLog) throw new WorkLogDomainError("CONFLICT");
+      }) : null;
+      if (activitySelection && !activity) throw new WorkLogDomainError("NOT_FOUND");
+      if (activity?.workLog) throw new WorkLogDomainError("CONFLICT");
       if (
-        ["COMPLETED", "CANCELLED", "BLOCKED"].includes(activity.status.code)
+        activity && ["COMPLETED", "CANCELLED", "BLOCKED"].includes(activity.status.code)
       ) {
         throw new WorkLogDomainError("CONFLICT");
       }
-      await requirePermission(
-        user.id,
-        "worklog:create",
-        resource(activity.countryId, activity.teamId),
-      );
-      if (user.legacyIdentity?.source === CONTROL_HORARIO_SOURCE) {
-        const identity = await resolveControlHorarioIdentity(user.id);
-        const activeSharedWorkLogId = await findActiveControlHorarioWorkLogId(
-          createPrismaControlHorarioExecutor(transaction),
-          identity.legacyUserId,
-        );
-        if (activeSharedWorkLogId !== null)
-          throw new WorkLogDomainError("CONFLICT");
+      const countryId = activity?.countryId ?? territorySelection?.countryId;
+      const teamId = activity?.teamId ?? territorySelection?.teamId ?? null;
+      if (!countryId) throw new WorkLogDomainError("NOT_FOUND");
+      if (territorySelection) {
+        const territory = teamId
+          ? await transaction.team.findFirst({ where: { id: teamId, countryId }, select: { id: true } })
+          : await transaction.country.findUnique({ where: { id: countryId }, select: { id: true } });
+        if (!territory) throw new WorkLogDomainError("NOT_FOUND");
+        const permissions = await getEffectivePermissions(user.id, resource(countryId, teamId), transaction);
+        if (!permissions.can("worklog:create")) throw new WorkLogDomainError("FORBIDDEN");
+      } else {
+        await requirePermission(user.id, "worklog:create", resource(countryId, teamId));
       }
-      const activityId = activity.id;
-      const countryId = activity.countryId;
-      const teamId = activity.teamId;
-      const customerId = activity.customerId;
-      const machineReference = activity.partNumber;
-      const activityStatusBeforeStartId = activity.statusId;
       const active = await transaction.workLog.findFirst({
         where: { userId: user.id, activeKey: { not: null } },
         select: { id: true },
@@ -604,12 +604,12 @@ export async function startWorkLog(
       const created = await transaction.workLog.create({
         data: {
           userId: user.id,
-          activityId,
+          activityId: activity?.id ?? null,
           countryId,
           teamId,
-          customerId,
-          machineReference,
-          activityStatusBeforeStartId,
+          customerId: activity?.customerId ?? null,
+          machineReference: activity?.partNumber ?? null,
+          activityStatusBeforeStartId: activity?.statusId ?? null,
           workDate: dateOnlyUtc(
             getWorkDate(now, user.timezone ?? "America/Panama"),
           ),
@@ -639,7 +639,7 @@ export async function startWorkLog(
             queueActivityNotification,
           })
         : null;
-      await createWorkLogInAppNotification(transaction, {
+      if (activity) await createWorkLogInAppNotification(transaction, {
         eventId: `started:${created.id}`,
         kind: "WORK_LOG_STARTED",
         workLogId: created.id,

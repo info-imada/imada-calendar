@@ -9,15 +9,9 @@ import { buildActivityEmail } from "@/lib/email/templates/activity-email";
 import { buildWorkLogEmail } from "@/lib/email/templates/work-log-email";
 import { getPrisma } from "@/lib/prisma";
 import type { EmailPayload, WorkLogNotificationPayload } from "@/lib/notifications/types";
-import { buildWorkLogPdf } from "@/lib/work-logs/pdf";
-import { getR2ObjectBytes } from "@/lib/storage/r2";
-import { buildEmailAttachmentUrl } from "@/lib/storage/email-attachment-capability";
+import { renderWorkLogDocument } from "@/lib/work-logs/document";
 import { resolveEffectiveEmailRecipients } from "@/lib/notifications/recipients";
 import { toWorkLogDocumentView } from "@/lib/work-logs/shared-view-model";
-import {
-  createPrismaControlHorarioExecutor,
-  listControlHorarioWorkLogAttachments,
-} from "@/lib/control-horario/work-log-writer";
 
 const MAX_ATTEMPTS = 6;
 const LEASE_MS = 10 * 60 * 1000;
@@ -43,33 +37,6 @@ async function buildCompletedWorkLogPdf(payload: WorkLogNotificationPayload, app
   if (payload.kind !== "WORK_LOG_COMPLETED") throw new Error("PDF_REQUIRES_COMPLETED_WORK_LOG");
   const workLog = payload.workLog;
   const isShared = workLog.source === "CONTROL_HORARIO";
-  const attachmentRows = isShared
-    ? await getPrisma().$transaction(async (transaction) => {
-        const attachments = await listControlHorarioWorkLogAttachments(
-          createPrismaControlHorarioExecutor(transaction),
-          { workLogId: BigInt(workLog.id) },
-        );
-        return attachments.map((attachment) => ({
-          id: attachment.id.toString(),
-          originalName: attachment.originalName,
-          mimeType: attachment.mimeType,
-          sizeBytes: attachment.sizeBytes,
-          objectKey: attachment.objectKey,
-        }));
-      })
-    : await getPrisma().workLogAttachment.findMany({
-        where: { workLogId: workLog.id },
-        select: { id: true, originalName: true, mimeType: true, sizeBytes: true, objectKey: true },
-      });
-  const attachmentData = await Promise.all(attachmentRows.map(async (attachment) => {
-    const url = buildEmailAttachmentUrl(appUrl, workLog.id, attachment.id, isShared ? "CONTROL_HORARIO" : "CALENDAR");
-    if (!attachment.objectKey) return { originalName: attachment.originalName, mimeType: attachment.mimeType, sizeBytes: attachment.sizeBytes, url };
-    try {
-      return { originalName: attachment.originalName, mimeType: attachment.mimeType, sizeBytes: attachment.sizeBytes, url, bytes: attachment.mimeType === "image/jpeg" || attachment.mimeType === "image/png" ? await getR2ObjectBytes(attachment.objectKey) : undefined };
-    } catch {
-      return { originalName: attachment.originalName, mimeType: attachment.mimeType, sizeBytes: attachment.sizeBytes, url };
-    }
-  }));
   const document = toWorkLogDocumentView({
     source: isShared ? "CONTROL_HORARIO" : "CALENDAR",
     id: workLog.id,
@@ -87,9 +54,9 @@ async function buildCompletedWorkLogPdf(payload: WorkLogNotificationPayload, app
     durationMinutes: workLog.durationMinutes,
     status: workLog.status,
     description: workLog.description,
-    attachments: attachmentRows,
+    attachments: workLog.attachments.map((item) => ({ ...item, sizeBytes: item.sizeBytes ?? 0 })),
   });
-  return Buffer.from(await buildWorkLogPdf(document, attachmentData));
+  return Buffer.from(await renderWorkLogDocument(document, appUrl));
 }
 
 async function buildContent(row: EmailNotification) {

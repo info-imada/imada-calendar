@@ -16,7 +16,7 @@ export default async function AuthenticatedAppLayout({ children }: { children: R
     redirect("/login");
   }
 
-  const [canAccessAdministration, canAccessTeam, canAccessWorkLogs, notificationInbox] = await Promise.all([
+  const [canAccessAdministration, canAccessTeam, canAccessWorkLogs, canQuickWorkLog, notificationInbox] = await Promise.all([
     requireAdministrationAccess(user.id).then(() => true).catch(() => false),
     canAccessPermissionAnywhere(user.id, "availability:read"),
     user.legacyIdentity ? Promise.resolve(true) : Promise.all([
@@ -24,6 +24,7 @@ export default async function AuthenticatedAppLayout({ children }: { children: R
       canAccessPermissionAnywhere(user.id, "worklog:create"),
       canAccessPermissionAnywhere(user.id, "worklog:update"),
     ]).then((permissions) => permissions.some(Boolean)),
+    canAccessPermissionAnywhere(user.id, "worklog:create"),
     getNotificationInbox(getPrisma(), user.id).catch(() => ({ unreadCount: 0, items: [], unavailable: true })),
   ]);
 
@@ -32,6 +33,7 @@ export default async function AuthenticatedAppLayout({ children }: { children: R
       canAccessAdministration={canAccessAdministration}
       canAccessTeam={canAccessTeam}
       canAccessWorkLogs={canAccessWorkLogs}
+      canQuickWorkLog={canQuickWorkLog}
       notificationInbox={notificationInbox}
       user={{ email: user.email, name: user.name, timezone: user.timezone }}
     >

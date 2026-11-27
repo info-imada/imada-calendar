@@ -31,12 +31,25 @@ describe("ActivityFormPanel", () => {
     render(<ActivityFormPanel model={model} onOpenChange={() => undefined} open />);
 
     expect(screen.queryByLabelText("Progreso del formulario")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Actividad" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Fecha y hora" })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Título" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Programación" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Asignación" })).toBeVisible();
+
     expect(screen.getByRole("button", { name: "Guardar actividad" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Siguiente" })).not.toBeInTheDocument();
     expect(screen.getByText("Opciones")).toBeVisible();
+  });
+
+  it("orders work, schedule, destination and responsibility before optional fields", () => {
+    render(<ActivityFormPanel model={model} onOpenChange={() => undefined} open />);
+    const work = screen.getByRole("textbox", { name: "Título" });
+    const schedule = screen.getByRole("heading", { name: "Programación" });
+    const destination = screen.getByRole("heading", { name: "Asignación" });
+    expect(screen.getByRole("combobox", { name: "Tipo" })).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Prioridad" })).toBeVisible();
+    expect(work.compareDocumentPosition(schedule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(schedule.compareDocumentPosition(destination) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(destination.compareDocumentPosition(screen.getByText("Opciones")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("does not persist an implicit submit from a field", () => {
@@ -56,7 +69,7 @@ describe("ActivityFormPanel", () => {
     await user.click(screen.getByRole("combobox", { name: "Cliente" }));
     await user.click(screen.getByText("Sin cliente", { exact: true }));
     expect(screen.getByRole("button", { name: "Guardar actividad" })).toBeDisabled();
-    expect(screen.getByText("Selecciona un cliente.")).toBeVisible();
+    expect(screen.getAllByText("Selecciona un cliente.")[0]).toBeVisible();
   });
 
   it("confirms before discarding entered information", async () => {
@@ -65,6 +78,9 @@ describe("ActivityFormPanel", () => {
     render(<ActivityFormPanel model={model} onOpenChange={onOpenChange} open />);
 
     await user.type(screen.getByRole("textbox", { name: "Título" }), "Visita técnica");
+    await user.click(screen.getByRole("button", { name: "Cerrar" }));
+    await user.click(screen.getByRole("button", { name: "Seguir editando" }));
+    expect(screen.getByRole("textbox", { name: "Título" })).toHaveValue("Visita técnica");
     await user.click(screen.getByRole("button", { name: "Cerrar" }));
     expect(screen.getByRole("alertdialog")).toHaveTextContent("Descartar cambios sin guardar");
     await user.click(screen.getByRole("button", { name: "Descartar" }));
@@ -75,6 +91,16 @@ describe("ActivityFormPanel", () => {
     render(<ActivityFormPanel model={{ ...model, customers: [{ id: "imada", name: "IMADA — Control Horario", isActive: true }] }} onOpenChange={() => undefined} open />);
     expect(screen.getByRole("combobox", { name: "Cliente" })).toHaveTextContent("IMADA");
     expect(screen.queryByText("IMADA — Control Horario")).not.toBeInTheDocument();
+  });
+
+  it("reveals and focuses an optional description rejected by the action", async () => {
+    vi.mocked(createActivity).mockResolvedValueOnce({ success: false, errorCode: "VALIDATION", fieldErrors: { description: ["Revisa la descripción."] } });
+    const user = userEvent.setup();
+    render(<ActivityFormPanel model={model} onOpenChange={() => undefined} open />);
+    await user.type(screen.getByRole("textbox", { name: "Título" }), "Revisión");
+    await user.click(screen.getByRole("button", { name: "Guardar actividad" }));
+    expect(await screen.findByText("Revisa la descripción.")).toBeVisible();
+    await waitFor(() => expect(screen.getByLabelText("Descripción")).toHaveFocus());
   });
 
   it("keeps edit values and blocks a second save while the update is pending", async () => {
@@ -88,7 +114,12 @@ describe("ActivityFormPanel", () => {
       assignedTo: null, createdBy: model.technicians[0], series: null, comments: [], audit: [], createdAt: "2026-07-20T09:00:00.000Z", updatedAt: "2026-07-20T09:00:00.000Z",
       capabilities: { canComment: true, canUpdate: true },
     };
-    render(<ActivityFormPanel activity={activity} model={model} onOpenChange={onOpenChange} open />);
+    const first = { ...activity, id: "first", title: "Trabajo anterior" };
+    const { rerender } = render(<ActivityFormPanel activity={first} model={model} onOpenChange={onOpenChange} open />);
+    await user.type(screen.getByRole("textbox", { name: "Título" }), " borrador");
+    rerender(<ActivityFormPanel activity={activity} model={model} onOpenChange={onOpenChange} open />);
+    expect(screen.getByRole("textbox", { name: "Título" })).toHaveValue(activity.title);
+    expect(screen.getByLabelText("Descripción")).toHaveValue(activity.description);
 
     await user.click(screen.getByRole("button", { name: "Guardar actividad" }));
     expect(updateActivity).toHaveBeenCalledWith(expect.objectContaining({ activityId: "activity-1", title: "Visita existente" }));

@@ -16,14 +16,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime } from "@/lib/presentation/formatters";
@@ -90,7 +83,7 @@ function NotificationItems({
 }) {
   if (!data.items.length) {
     return (
-      <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+      <p className="px-6 py-12 text-center text-sm leading-6 text-muted-foreground">
         No tienes notificaciones recientes.
       </p>
     );
@@ -145,7 +138,7 @@ function NotificationItems({
             </>
           );
           const className = cn(
-            "block min-h-11 w-full px-3 py-3 text-left whitespace-normal transition-colors hover:bg-muted/70 focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            "block min-h-11 w-full px-4 py-3 text-left whitespace-normal transition-colors hover:bg-muted/70 focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
             !notification.readAt && "bg-primary/[0.04]",
           );
           return href ? (
@@ -177,6 +170,7 @@ function InboxBody({
   data,
   error,
   loading,
+  markingAll,
   now,
   onMarkAllRead,
   onOpen,
@@ -186,6 +180,7 @@ function InboxBody({
   data: NotificationInboxData;
   error: boolean;
   loading: boolean;
+  markingAll: boolean;
   now: number | null;
   onMarkAllRead: () => void;
   onOpen: (id: string) => void;
@@ -194,13 +189,13 @@ function InboxBody({
 }) {
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-1 border-b border-border px-3 py-2">
-        <p className="text-xs text-muted-foreground">
-          {data.unreadCount ? `${data.unreadCount} sin leer` : "Todo al día"}
+      {data.unreadCount > 0 && <div className="flex flex-wrap items-center justify-between gap-1 border-b border-border px-4 py-2">
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          {data.unreadCount} sin leer
         </p>
         <Button
           className="min-h-11 whitespace-normal"
-          disabled={!data.unreadCount || loading}
+          disabled={loading || markingAll}
           onClick={onMarkAllRead}
           size="sm"
           type="button"
@@ -208,7 +203,7 @@ function InboxBody({
         >
           <CheckCheckIcon aria-hidden="true" /> Marcar todas como leídas
         </Button>
-      </div>
+      </div>}
       {error ? (
         <div className="space-y-2 px-4 py-4" role="alert">
           <p className="text-sm text-destructive">
@@ -258,6 +253,7 @@ export function NotificationInbox({
   const [desktopOpen, setDesktopOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [markingAll, setMarkingAll] = useState(false);
   const [error, setError] = useState(Boolean(initialData.unavailable));
   const [now, setNow] = useState<number | null>(null);
 
@@ -300,7 +296,17 @@ export function NotificationInbox({
     };
   }, [refresh]);
 
-  const openItem = useCallback((id: string) => {
+  const openItem = useCallback(async (id: string) => {
+    try {
+      const result = await markNotificationRead({ notificationId: id });
+      if (!result.success) {
+        setError(true);
+        return;
+      }
+    } catch {
+      setError(true);
+      return;
+    }
     setData((current) => ({
       ...current,
       unreadCount: current.items.some((item) => item.id === id && !item.readAt)
@@ -312,19 +318,30 @@ export function NotificationInbox({
           : item,
       ),
     }));
-    void markNotificationRead({ notificationId: id });
   }, []);
 
-  const markAllRead = useCallback(() => {
-    setData((current) => ({
-      ...current,
-      unreadCount: 0,
-      items: current.items.map((item) => ({
-        ...item,
-        readAt: item.readAt ?? new Date().toISOString(),
-      })),
-    }));
-    void markAllNotificationsRead();
+  const markAllRead = useCallback(async () => {
+    setMarkingAll(true);
+    setError(false);
+    try {
+      const result = await markAllNotificationsRead();
+      if (!result.success) {
+        setError(true);
+        return;
+      }
+      setData((current) => ({
+        ...current,
+        unreadCount: 0,
+        items: current.items.map((item) => ({
+          ...item,
+          readAt: item.readAt ?? new Date().toISOString(),
+        })),
+      }));
+    } catch {
+      setError(true);
+    } finally {
+      setMarkingAll(false);
+    }
   }, []);
 
   const trigger = (
@@ -335,6 +352,7 @@ export function NotificationInbox({
           : "Notificaciones"
       }
       className="relative size-11"
+      title="Notificaciones"
       size="icon"
       type="button"
       variant="ghost"
@@ -351,28 +369,27 @@ export function NotificationInbox({
   return (
     <>
       <div className="hidden md:block">
-        <DropdownMenu
+        <Popover
           onOpenChange={(open) => {
             setDesktopOpen(open);
             if (open) void refresh();
           }}
           open={desktopOpen}
         >
-          <DropdownMenuTrigger render={trigger} />
-          <DropdownMenuContent
+          <PopoverTrigger render={trigger} />
+          <PopoverContent
             align="end"
-            className="w-[min(26rem,calc(100vw-2rem))] p-0"
+            className="w-[min(26rem,calc(100vw-2rem))] gap-0 overflow-hidden p-0"
           >
-            <DropdownMenuGroup>
-              <DropdownMenuLabel className="px-3 py-3 text-sm text-foreground">
+              <PopoverTitle className="border-b border-border px-4 py-4 font-display text-base font-semibold text-foreground">
                 Notificaciones
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
+              </PopoverTitle>
               <ScrollArea className="max-h-[min(32rem,calc(100dvh-7rem))]">
                 <InboxBody
                   data={data}
                   error={error}
                   loading={loading}
+                  markingAll={markingAll}
                   now={now}
                   onMarkAllRead={markAllRead}
                   onOpen={openItem}
@@ -380,9 +397,8 @@ export function NotificationInbox({
                   timezone={timezone}
                 />
               </ScrollArea>
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          </PopoverContent>
+        </Popover>
       </div>
       <div className="md:hidden">
         <Button
@@ -392,6 +408,7 @@ export function NotificationInbox({
               : "Notificaciones"
           }
           className="relative size-11"
+          title="Notificaciones"
           onClick={() => {
             setMobileOpen(true);
             void refresh();
@@ -423,6 +440,7 @@ export function NotificationInbox({
                 data={data}
                 error={error}
                 loading={loading}
+                  markingAll={markingAll}
                 now={now}
                 onMarkAllRead={markAllRead}
                 onOpen={(id) => {

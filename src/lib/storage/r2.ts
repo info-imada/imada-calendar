@@ -102,15 +102,33 @@ export async function headR2Object(objectKey: string) {
   return getR2Client(config).send(new HeadObjectCommand({ Bucket: config.bucket, Key: objectKey }));
 }
 
-export async function getR2ObjectBytes(objectKey: string, maximumBytes = 3 * 1024 * 1024) {
+export async function getR2ObjectBytes(objectKey: string, maximumBytes: number, signal?: AbortSignal) {
   const config = getR2Config();
-  const response = await getR2Client(config).send(new GetObjectCommand({ Bucket: config.bucket, Key: objectKey }));
-  if (!response.Body || (response.ContentLength ?? 0) > maximumBytes) throw new Error("R2_OBJECT_TOO_LARGE_OR_UNAVAILABLE");
-  const body = response.Body as { transformToByteArray?: () => Promise<Uint8Array> };
-  if (!body.transformToByteArray) throw new Error("R2_OBJECT_BODY_UNSUPPORTED");
-  const bytes = await body.transformToByteArray();
-  if (bytes.byteLength > maximumBytes) throw new Error("R2_OBJECT_TOO_LARGE_OR_UNAVAILABLE");
-  return bytes;
+  const timeout = AbortSignal.timeout(3500);
+  const abortSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const response = await getR2Client(config).send(
+    new GetObjectCommand({ Bucket: config.bucket, Key: objectKey }),
+    { abortSignal },
+  );
+  if (!response.Body) throw new Error("R2_OBJECT_UNAVAILABLE");
+  const body = response.Body as import("node:stream").Readable;
+  const abort = () => body.destroy(new Error("R2_OBJECT_TIMEOUT"));
+  abortSignal.addEventListener("abort", abort, { once: true });
+  const chunks: Buffer[] = [];
+  let size = 0;
+  try {
+    abortSignal.throwIfAborted();
+    if ((response.ContentLength ?? 0) > maximumBytes) throw new Error("R2_OBJECT_TOO_LARGE");
+    for await (const chunk of body as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > maximumBytes) throw new Error("R2_OBJECT_TOO_LARGE");
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks, size);
+  } finally {
+    abortSignal.removeEventListener("abort", abort);
+    body.destroy();
+  }
 }
 
 export async function deleteR2Objects(objectKeys: string[]) {

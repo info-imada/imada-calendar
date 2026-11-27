@@ -25,9 +25,12 @@ export default defineConfig({
     baseURL,
     trace: process.env.IMADA_ISOLATED_EMAIL_QA === "1" ? "off" : "retain-on-failure",
     screenshot: "only-on-failure",
-    video: "retain-on-failure",
+    video: process.env.IMADA_ISOLATED_EMAIL_QA === "1" ? "off" : "retain-on-failure",
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    ...(process.env.IMADA_E2E_WEBKIT === "1"
+      ? [{ name: "webkit", use: { ...devices["Desktop Safari"] } }]
+      : []),
   ],
 });

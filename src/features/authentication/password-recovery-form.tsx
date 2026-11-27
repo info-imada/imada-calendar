@@ -54,21 +54,22 @@ export function PasswordRecoveryForm() {
 
   return (
     <>
-      {!done && <form className="space-y-3" aria-busy={pending} onSubmit={submit}>
+      {!done && <form className="space-y-4" aria-busy={pending} onSubmit={submit}>
         {hasToken ? <>
           <Label htmlFor="recovery-password">Nueva contraseña</Label>
-          <Input id="recovery-password" name="password" autoComplete="new-password" type="password" minLength={12} maxLength={72} required />
+          <Input className="h-11" placeholder="Mínimo 12 caracteres" aria-describedby="recovery-password-help" id="recovery-password" name="password" autoComplete="new-password" type="password" minLength={12} maxLength={72} required />
           <Label htmlFor="recovery-confirmation">Confirma la contraseña</Label>
-          <Input id="recovery-confirmation" name="confirmation" autoComplete="new-password" type="password" minLength={12} maxLength={72} required />
+          <Input className="h-11" placeholder="Repite la nueva contraseña" aria-describedby="recovery-password-help" id="recovery-confirmation" name="confirmation" autoComplete="new-password" type="password" minLength={12} maxLength={72} required />
         </> : <>
           <Label htmlFor="recovery-email">Correo electrónico</Label>
-          <Input id="recovery-email" name="email" autoComplete="email" type="email" maxLength={320} required />
+          <Input className="h-11" placeholder="nombre@empresa.com" id="recovery-email" name="email" autoComplete="email" type="email" maxLength={320} required />
         </>}
-        <Button type="submit" className="w-full" disabled={pending}>
+        {hasToken ? <p id="recovery-password-help" className="text-xs leading-5 text-muted-foreground">Usa entre 12 y 72 caracteres. Evita contraseñas que ya uses en otros servicios.</p> : null}
+        <Button type="submit" className="h-11 w-full" disabled={pending}>
           {pending ? "Procesando…" : hasToken ? "Cambiar contraseña" : "Solicitar enlace"}
         </Button>
       </form>}
-      {message && <p className="text-sm" role={message.error ? "alert" : "status"}>{message.text}</p>}
+      {message && <p className="mt-4 rounded-lg border border-border bg-muted p-3 text-sm leading-6" role={message.error ? "alert" : "status"}>{message.text}</p>}
     </>
   );
 }

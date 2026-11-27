@@ -7,6 +7,10 @@ import {
   clearCalendarFilters,
   countCalendarFilters,
   matchesCalendarSearch,
+  calendarEventsOnDay,
+  isOutsideOperatingHours,
+  parseCalendarNavigation,
+  storeCalendarNavigation,
   UNASSIGNED_RESOURCE_ID,
 } from "@/features/calendar/calendar-model";
 
@@ -71,6 +75,36 @@ const model: ActivityWorkspaceModel = {
 };
 
 describe("calendar model", () => {
+  it("rejects impossible query dates and unsupported views without losing safe defaults", () => {
+    const fallback = new Date(2026, 6, 15);
+    const state = parseCalendarNavigation("date=2026-02-31&view=invalid", fallback, "week");
+    expect(state.date).toEqual(fallback);
+    expect(state.mode).toBe("week");
+    expect(parseCalendarNavigation("date=not-a-date", fallback, "month").date).toEqual(fallback);
+  });
+
+  it("roundtrips date and filters while preserving unrelated deep-link keys", () => {
+    const state = { date: new Date(2026, 6, 20, 12), mode: "week" as const, filters: { countryId: "country-pa", technicianId: "tech-pa", search: "cliente & equipo" } };
+    const params = storeCalendarNavigation("activityId=activity-pa&legacySource=control_horario", state);
+    expect(params.get("activityId")).toBe("activity-pa");
+    expect(params.get("legacySource")).toBe("control_horario");
+    expect(parseCalendarNavigation(params.toString(), new Date(), "agenda")).toEqual(state);
+  });
+  it("includes overnight work on each occupied day but excludes its midnight end", () => {
+    const event = buildCalendarEvents(model, { countryId: "ALL", technicianId: "ALL" })[0];
+    const overnight = { ...event, start: new Date(2026, 6, 15, 23), end: new Date(2026, 6, 17, 0) };
+    expect(calendarEventsOnDay([overnight], new Date(2026, 6, 16))).toHaveLength(1);
+    expect(calendarEventsOnDay([overnight], new Date(2026, 6, 17))).toHaveLength(0);
+  });
+
+  it("identifies timed work beyond 07:00–20:00 without flagging all-day activities", () => {
+    const event = buildCalendarEvents(model, { countryId: "ALL", technicianId: "ALL" })[0];
+    const early = { ...event, start: new Date(2026, 6, 15, 6), end: new Date(2026, 6, 15, 8) };
+    expect(isOutsideOperatingHours(early)).toBe(true);
+    expect(isOutsideOperatingHours({ ...early, allDay: true })).toBe(false);
+    expect(isOutsideOperatingHours({ ...event, start: new Date(2026, 6, 15, 7), end: new Date(2026, 6, 15, 20) })).toBe(false);
+    expect(isOutsideOperatingHours({ ...early, start: new Date(2026, 6, 15, 19), end: new Date(2026, 6, 16, 8) })).toBe(true);
+  });
   it("converts persisted activities into real Date events", () => {
     const events = buildCalendarEvents(model, { countryId: "ALL", technicianId: "ALL" });
 

@@ -8,7 +8,7 @@ describe("WorkLogFilters", () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
   beforeEach(() => {
     vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: !query.includes("max-width: 1023px"),
+      matches: !query.includes("max-width: 1279px"),
       media: query,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
@@ -38,17 +38,21 @@ describe("WorkLogFilters", () => {
     expect(screen.getByRole("button", { name: /hasta/i })).toBeInTheDocument();
   });
 
-  it("keeps search and quick status visible on mobile while dates stay in filters", () => {
+  it.each([767, 768, 1279])("keeps secondary filters in a drawer at %i px", async (width) => {
     vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("max-width: 1023px"), media: query,
+      matches: query.includes("max-width: 1279px") && width < 1280, media: query,
       addEventListener: vi.fn(), removeEventListener: vi.fn(),
       addListener: vi.fn(), removeListener: vi.fn(),
     }));
+    const user = userEvent.setup();
     render(<WorkLogFilters onChange={vi.fn()} value={{ dateFrom: "", dateTo: "", reference: "", status: "" }} />);
 
     expect(screen.getByRole("textbox", { name: /Modelo o serie/ })).toBeVisible();
     expect(screen.getByRole("button", { name: /abrir filtros/i })).toBeVisible();
     expect(screen.queryByRole("combobox", { name: "Estado" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Desde" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /abrir filtros/i }));
+    expect(screen.getByRole("combobox", { name: "Estado" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Desde" })).toBeVisible();
   });
 });

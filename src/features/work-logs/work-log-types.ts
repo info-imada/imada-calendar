@@ -110,6 +110,9 @@ export type WorkLogWorkspaceModel = {
   activeWorkLog: WorkLogPresentation | null;
   customers: WorkLogCustomer[];
   activities: WorkLogActivityOption[];
+  sharedReadOnly?: boolean;
+  startsInControlHorario?: boolean;
+  manualTerritories?: { countryId: string; teamId?: string; label: string }[];
   capabilities: {
     canRead: boolean;
     canCreate: boolean;

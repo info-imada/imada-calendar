@@ -56,6 +56,25 @@ describe("ManagedUserSheet", () => {
     expect(await screen.findByText("Temporal9!")).toBeVisible();
   });
 
+  it.each([
+    { label: "País", scope: { scopeType: "COUNTRY", countryId: "country-pa" } },
+    { label: "Equipo", scope: { scopeType: "TEAM", teamId: "team-pa" } },
+  ])("keeps the $label scope payload when creating from the grouped access form", async ({ label, scope }) => {
+    const user = userEvent.setup();
+    mocks.createManagedUser.mockResolvedValue({ success: true, entityId: "user-1" });
+    render(<ManagedUserSheet model={model} onOpenChange={vi.fn()} onSaved={vi.fn()} open />);
+    await user.type(screen.getByLabelText("Nombre completo"), "Ana Torres");
+    await user.type(screen.getByLabelText("Correo electrónico"), "ana@example.com");
+    await user.click(screen.getByRole("combobox", { name: "Alcance inicial" }));
+    await user.click(await screen.findByRole("option", { name: label }));
+    expect(screen.getByRole("combobox", { name: "País inicial" })).toHaveTextContent("Panamá");
+    if (label === "Equipo") expect(screen.getByRole("combobox", { name: "Equipo inicial" })).toHaveTextContent("Soporte Panamá");
+    await user.click(screen.getByRole("button", { name: "Crear usuario" }));
+    await waitFor(() => expect(mocks.createManagedUser).toHaveBeenCalledWith({
+      accessStatus: "ACTIVE", email: "ana@example.com", name: "Ana Torres", roleId: "role-tech", ...scope,
+    }));
+  });
+
   it("allows an administrator to edit identity, role and scope together", async () => {
     const user = userEvent.setup();
     mocks.updateManagedUser.mockResolvedValue({ success: true, entityId: "user-1" });

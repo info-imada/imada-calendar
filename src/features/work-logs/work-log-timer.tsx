@@ -1,7 +1,7 @@
 "use client";
 
 import { Clock3Icon, RotateCcwIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,8 +31,8 @@ export function WorkLogTimer({
 }) {
   const [clientReference] = useState(() => Date.now());
   const [tick, setTick] = useState(() => Date.now());
-  const serverReference = useMemo(() => new Date(serverNow).getTime(), [serverNow]);
-  const startedAtTime = useMemo(() => new Date(startedAt).getTime(), [startedAt]);
+  const [serverReference] = useState(() => new Date(serverNow).getTime());
+  const startedAtTime = new Date(startedAt).getTime();
   const correctedNow = serverReference + (tick - clientReference);
   const elapsed = Math.max(0, correctedNow - startedAtTime);
   const resetRemaining = Math.max(0, RESET_WINDOW_MS - elapsed);
@@ -48,7 +48,18 @@ export function WorkLogTimer({
     };
   }, []);
 
-  return <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Clock3Icon className="size-3.5" /> Jornada en curso</p><output aria-label="Tiempo transcurrido" className="mt-1 block font-mono text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">{formatDuration(elapsed)}</output></div><div className="flex flex-wrap items-center gap-2"><Badge variant="outline">{startResetUsedAt ? "Reinicio ya utilizado" : canReset ? `Reinicio disponible · ${formatDuration(resetRemaining)}` : "El plazo para reiniciar venció"}</Badge>{canReset ? <Button disabled={disabled} onClick={onReset} size="sm" type="button" variant="outline"><RotateCcwIcon /> Reiniciar inicio</Button> : null}</div></div>;
+  return (
+    <div className="space-y-3 py-2">
+      <div>
+        <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><Clock3Icon aria-hidden="true" className="size-4" /> Tiempo transcurrido</p>
+        <output aria-label="Tiempo transcurrido" aria-live="off" className="mt-1 block font-mono text-3xl font-semibold tabular-nums tracking-tight sm:text-4xl">{formatDuration(elapsed)}</output>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="outline">{startResetUsedAt ? "Reinicio ya utilizado" : canReset ? `Reinicio disponible · ${formatDuration(resetRemaining)}` : "El plazo para reiniciar venció"}</Badge>
+        {canReset && <Button disabled={disabled} onClick={onReset} size="sm" type="button" variant="ghost"><RotateCcwIcon /> Reiniciar inicio</Button>}
+      </div>
+    </div>
+  );
 }
 
 export { formatDuration };

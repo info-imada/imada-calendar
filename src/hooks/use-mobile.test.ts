@@ -15,7 +15,7 @@ describe("useIsMobile", () => {
   });
 
   it("treats tablet widths as compact so calendars and secondary forms use touch-first patterns", () => {
-    expect(mobileHook).toContain("COMPACT_BREAKPOINT = 1024");
+    expect(mobileHook).toContain("COMPACT_BREAKPOINT = 1280");
   });
 
   it.each([
@@ -24,7 +24,9 @@ describe("useIsMobile", () => {
     [1023, "tablet"],
     [1024, "tablet"],
     [1151, "tablet"],
-    [1152, "desktop"],
+    [1152, "tablet"],
+    [1279, "tablet"],
+    [1280, "desktop"],
   ] as const)("maps %s px to the structural %s viewport mode", (width, expected) => {
     expect(getViewportMode(width)).toBe(expected);
   });

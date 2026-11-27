@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClockIcon, LoaderCircleIcon, Repeat2Icon } from "lucide-react";
+import { CalendarClockIcon, ChevronDownIcon, LoaderCircleIcon, Repeat2Icon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -113,10 +113,10 @@ function ActivitySelectField({
           aria-describedby={error?.length ? `${id}-error` : undefined}
           aria-invalid={Boolean(error?.length)}
           aria-label={label}
-          className="control-surface w-full"
+          className="control-surface w-full min-w-0 whitespace-normal data-[size=default]:h-auto data-[size=default]:min-h-11 *:data-[slot=select-value]:line-clamp-none"
           id={id}
         >
-          <SelectValue placeholder={label}>
+          <SelectValue className="min-w-0 wrap-anywhere leading-snug" placeholder={label}>
             {options.find((option) => option.value === value)?.label}
           </SelectValue>
         </SelectTrigger>
@@ -149,8 +149,7 @@ function ActivityForm({
   model,
   onCompleted,
   onDirtyChange,
-  onOpenChange,
-}: Omit<ActivityFormPanelProps, "open"> & {
+}: Omit<ActivityFormPanelProps, "open" | "onOpenChange"> & {
   onCompleted: () => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
@@ -211,6 +210,7 @@ function ActivityForm({
     Record<string, string[] | undefined>
   >({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(Boolean(activity?.description));
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const teams =
@@ -346,6 +346,7 @@ function ActivityForm({
         const nextErrors = result.fieldErrors ?? {};
         setFieldErrors(nextErrors);
         setFormError(actionErrorMessage(result));
+        if (nextErrors.description) setDetailsOpen(true);
         const firstField = Object.keys(nextErrors)[0];
         if (firstField) {
           if (
@@ -413,8 +414,8 @@ function ActivityForm({
 
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="min-w-0 space-y-3 px-4 pb-6">
+      <ScrollArea className="min-h-0 flex-1 bg-card">
+        <div className="min-w-0 space-y-5 px-4 pt-5 pb-6 md:px-6">
           {formError ? (
             <Alert aria-live="polite" role="alert" variant="destructive">
               <CalendarClockIcon className="size-4" />
@@ -422,15 +423,10 @@ function ActivityForm({
               <AlertDescription>{formError}</AlertDescription>
             </Alert>
           ) : null}
-          <FormSection
-            density="compact"
-            description="¿Qué trabajo se realizará?"
-            surface="plain"
-            title="Actividad"
-          >
+          <FormSection density="compact" surface="plain" className="py-0" title="Trabajo">
             <div className="space-y-2">
               <Label htmlFor="activity-title">
-                {activityMessages.form.title}
+                {activityMessages.form.title}<span aria-hidden="true" className="text-muted-foreground">*</span>
               </Label>
               <Input
                 aria-describedby={
@@ -458,6 +454,42 @@ function ActivityForm({
                 </p>
               ) : null}
             </div>
+            <div className="grid items-start gap-2.5 min-[520px]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+              <ActivitySelectField
+                error={fieldErrors.typeId}
+                id="activity-type"
+                label={activityMessages.form.type}
+                onChange={(value) => {
+                  markDirty();
+                  setTypeId(value);
+                }}
+                options={model.types.map((item) => ({
+                  label: item.name,
+                  value: item.id,
+                }))}
+                value={typeId}
+              />
+              <ActivitySelectField
+                error={fieldErrors.priorityId}
+                id="activity-priority"
+                label={activityMessages.form.priority}
+                onChange={(value) => {
+                  markDirty();
+                  setPriorityId(value);
+                }}
+                options={model.priorities.map((item) => ({
+                  label: item.name,
+                  value: item.id,
+                }))}
+                value={priorityId}
+              />
+            </div>
+            <details open={detailsOpen} onToggle={(event) => setDetailsOpen(event.currentTarget.open)} className="group/details">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm [&::-webkit-details-marker]:hidden">
+                <span className="font-medium text-muted-foreground">{description ? "Descripción del trabajo" : "Añadir descripción"}</span>
+                <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 group-open/details:rotate-180" />
+              </summary>
+
             <div className="space-y-2">
               <Label htmlFor="activity-description">
                 {activityMessages.form.details}
@@ -475,8 +507,8 @@ function ActivityForm({
                   markDirty();
                   setDescription(event.target.value);
                 }}
-                placeholder="Ej: Cambiar aceite y filtros de la flota."
-                rows={3}
+                placeholder="Ej. Cambiar aceite y filtros de la flota."
+                rows={2}
                 value={description}
               />
               {fieldErrors.description?.[0] ? (
@@ -490,66 +522,10 @@ function ActivityForm({
                 </p>
               ) : null}
             </div>
+            </details>
           </FormSection>
-          <FormSection
-            density="compact"
-            description="Indica cuándo se realizará."
-            surface="plain"
-            title="Fecha y hora"
-          >
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label>{activityMessages.form.startsAt}</Label>
-                <ResponsiveDatePicker
-                  className="control-surface"
-                  id="activity-start-date"
-                  label={activityMessages.form.startsAt}
-                  onChange={(value) => {
-                    markDirty();
-                    setStartsOn(value);
-                  }}
-                  value={startsOn}
-                />
-                <TimePicker
-                  className="control-surface"
-                  disabled={allDay}
-                  id="activity-start-time"
-                  label="Hora de inicio"
-                  onChange={(value) => {
-                    markDirty();
-                    setStartsTime(value);
-                  }}
-                  value={startsTime}
-                />
-                <FieldError errors={fieldErrors.startsAt} />
-              </div>
-              <div className="space-y-2">
-                <Label>{activityMessages.form.endsAt}</Label>
-                <ResponsiveDatePicker
-                  className="control-surface"
-                  id="activity-end-date"
-                  label={activityMessages.form.endsAt}
-                  onChange={(value) => {
-                    markDirty();
-                    setEndsOn(value);
-                  }}
-                  value={endsOn}
-                />
-                <TimePicker
-                  className="control-surface"
-                  disabled={allDay}
-                  id="activity-end-time"
-                  label="Hora de fin"
-                  onChange={(value) => {
-                    markDirty();
-                    setEndsTime(value);
-                  }}
-                  value={endsTime}
-                />
-                <FieldError errors={fieldErrors.endsAt} />
-              </div>
-            </div>
-            <div className="flex min-h-9 items-center gap-2 rounded-lg border border-border bg-muted/20 px-3">
+          <FormSection density="compact" surface="plain" className="border-t pt-2" title="Programación" action={
+            <div className="flex min-h-11 items-center gap-2">
               <Checkbox
                 aria-label={activityMessages.form.allDay}
                 checked={allDay}
@@ -563,11 +539,146 @@ function ActivityForm({
                 {activityMessages.form.allDay}
               </Label>
             </div>
+          }>
+            <div className="space-y-2">
+              <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
+                <Label className="col-span-2" htmlFor="activity-start-date">{activityMessages.form.startsAt}</Label>
+                <ResponsiveDatePicker
+                  className="control-surface min-w-0 px-2 [&_svg]:hidden min-[365px]:[&_svg]:inline"
+                  id="activity-start-date"
+                  label={activityMessages.form.startsAt}
+                  onChange={(value) => {
+                    markDirty();
+                    setStartsOn(value);
+                  }}
+                  value={startsOn}
+                />
+                <TimePicker
+                  className="control-surface min-w-0 px-2 [&>span:last-child]:hidden"
+                  disabled={allDay}
+                  id="activity-start-time"
+                  label="Hora de inicio"
+                  onChange={(value) => {
+                    markDirty();
+                    setStartsTime(value);
+                  }}
+                  value={startsTime}
+                />
+                <FieldError errors={fieldErrors.startsAt} />
+              </div>
+              <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
+                <Label className="col-span-2" htmlFor="activity-end-date">{activityMessages.form.endsAt}</Label>
+                <ResponsiveDatePicker
+                  className="control-surface min-w-0 px-2 [&_svg]:hidden min-[365px]:[&_svg]:inline"
+                  id="activity-end-date"
+                  label={activityMessages.form.endsAt}
+                  onChange={(value) => {
+                    markDirty();
+                    setEndsOn(value);
+                  }}
+                  value={endsOn}
+                />
+                <TimePicker
+                  className="control-surface min-w-0 px-2 [&>span:last-child]:hidden"
+                  disabled={allDay}
+                  id="activity-end-time"
+                  label="Hora de fin"
+                  onChange={(value) => {
+                    markDirty();
+                    setEndsTime(value);
+                  }}
+                  value={endsTime}
+                />
+                <FieldError errors={fieldErrors.endsAt} />
+              </div>
+            </div>
+              {!activity ? (
+                <div className="space-y-3 pt-1">
+                  <div className="flex min-h-11 items-center gap-2">
+                    <Checkbox
+                      aria-label={activityMessages.form.recurrence}
+                      checked={recurring}
+                      id="activity-recurring"
+                      onCheckedChange={(value) => {
+                        markDirty();
+                        setRecurring(value);
+                      }}
+                    />
+                    <Repeat2Icon className="size-4 text-primary" />
+                    <Label htmlFor="activity-recurring">
+                      {activityMessages.form.recurrence}
+                    </Label>
+                  </div>
+                  {recurring ? (
+                    <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                      <ActivitySelectField
+                        id="recurrence-frequency"
+                        label={activityMessages.form.frequency}
+                        onChange={(value) => {
+                          markDirty();
+                          setRecurrenceFrequency(
+                            value as "DAILY" | "WEEKLY" | "MONTHLY",
+                          );
+                        }}
+                        options={[
+                          { label: "Diaria", value: "DAILY" },
+                          { label: "Semanal", value: "WEEKLY" },
+                          { label: "Mensual", value: "MONTHLY" },
+                        ]}
+                        value={recurrenceFrequency}
+                      />
+                      <div className="space-y-2">
+                        <Label htmlFor="recurrence-interval">
+                          {activityMessages.form.interval}
+                        </Label>
+                        <Input
+                          aria-label="Intervalo de recurrencia"
+                          className="control-surface"
+                          id="recurrence-interval"
+                          inputMode="numeric"
+                          max={12}
+                          min={1}
+                          onChange={(event) => {
+                            markDirty();
+                            setRecurrenceInterval(event.target.value);
+                          }}
+                          placeholder="Ej. 1"
+                          type="number"
+                          value={recurrenceInterval}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>
+                          {activityMessages.form.recurrenceEndsAt}
+                        </Label>
+                        <ResponsiveDatePicker
+                          className="control-surface"
+                          label={activityMessages.form.recurrenceEndsAt}
+                          onChange={(value) => {
+                            markDirty();
+                            setRecurrenceEndsOn(value);
+                          }}
+                          value={recurrenceEndsOn}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <Alert>
+                  <Repeat2Icon className="size-4" />
+                  <AlertTitle>Edición individual</AlertTitle>
+                  <AlertDescription>
+                    Si pertenece a una serie, este cambio solo afecta esta
+                    ocurrencia.
+                  </AlertDescription>
+                </Alert>
+              )}
           </FormSection>
           <FormSection
             density="compact"
-            description="Elige destino y responsable."
             surface="plain"
+            className="border-t pt-4"
             title="Asignación"
           >
             <ActivitySelectField
@@ -594,7 +705,7 @@ function ActivityForm({
               ]}
               value={customerId}
             />
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <ActivitySelectField
                 error={fieldErrors.countryId}
                 id="activity-country"
@@ -630,36 +741,6 @@ function ActivityForm({
                 value={teamId}
               />
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <ActivitySelectField
-                error={fieldErrors.typeId}
-                id="activity-type"
-                label={activityMessages.form.type}
-                onChange={(value) => {
-                  markDirty();
-                  setTypeId(value);
-                }}
-                options={model.types.map((item) => ({
-                  label: item.name,
-                  value: item.id,
-                }))}
-                value={typeId}
-              />
-              <ActivitySelectField
-                error={fieldErrors.priorityId}
-                id="activity-priority"
-                label={activityMessages.form.priority}
-                onChange={(value) => {
-                  markDirty();
-                  setPriorityId(value);
-                }}
-                options={model.priorities.map((item) => ({
-                  label: item.name,
-                  value: item.id,
-                }))}
-                value={priorityId}
-              />
-            </div>
             <ActivitySelectField
               error={fieldErrors.assignedToId}
               id="activity-technician"
@@ -680,200 +761,111 @@ function ActivityForm({
             <p className="text-xs text-muted-foreground">
               Si cambias país o equipo, vuelve a elegir el técnico.
             </p>
-            <details
-              className="rounded-lg border border-border p-3"
-              onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
-              open={advancedOpen}
-            >
-              <summary className="min-h-11 cursor-pointer py-2 font-medium">
-                Opciones
-              </summary>
-              <div className="mt-3 space-y-3 border-t border-border pt-3">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="activity-part-number">
-                      Número de parte (opcional)
-                    </Label>
-                    <Input
-                      className="control-surface"
-                      id="activity-part-number"
-                      onChange={(event) => {
-                        markDirty();
-                        setPartNumber(event.target.value);
-                      }}
-                      placeholder="Ej. 1234"
-                      value={partNumber}
-                    />
-                    <FieldError errors={fieldErrors.partNumber} />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="activity-part-url">
-                      URL del parte (opcional)
-                    </Label>
-                    <Input
-                      className="control-surface"
-                      id="activity-part-url"
-                      onChange={(event) => {
-                        markDirty();
-                        setPartUrl(event.target.value);
-                      }}
-                      placeholder="https://…"
-                      type="url"
-                      value={partUrl}
-                    />
-                    <FieldError errors={fieldErrors.partUrl} />
-                  </div>
-                </div>
-                <ActivitySelectField
-                  error={fieldErrors.statusId}
-                  id="activity-status"
-                  label={activityMessages.form.status}
-                  onChange={(value) => {
-                    markDirty();
-                    setStatusId(value);
-                  }}
-                  options={model.statuses
-                    .filter((item) => item.code !== "CANCELLED")
-                    .map((item) => ({ label: item.name, value: item.id }))}
-                  value={statusId}
-                />
-                {!activity ? (
-                  <div className="space-y-3 border-t pt-4">
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        aria-label={activityMessages.form.recurrence}
-                        checked={recurring}
-                        id="activity-recurring"
-                        onCheckedChange={(value) => {
-                          markDirty();
-                          setRecurring(value);
-                        }}
-                      />
-                      <Repeat2Icon className="size-4 text-primary" />
-                      <Label htmlFor="activity-recurring">
-                        {activityMessages.form.recurrence}
-                      </Label>
-                    </div>
-                    {recurring ? (
-                      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                        <ActivitySelectField
-                          id="recurrence-frequency"
-                          label={activityMessages.form.frequency}
-                          onChange={(value) => {
-                            markDirty();
-                            setRecurrenceFrequency(
-                              value as "DAILY" | "WEEKLY" | "MONTHLY",
-                            );
-                          }}
-                          options={[
-                            { label: "Diaria", value: "DAILY" },
-                            { label: "Semanal", value: "WEEKLY" },
-                            { label: "Mensual", value: "MONTHLY" },
-                          ]}
-                          value={recurrenceFrequency}
-                        />
-                        <div className="space-y-2">
-                          <Label htmlFor="recurrence-interval">
-                            {activityMessages.form.interval}
-                          </Label>
-                          <Input
-                            aria-label="Intervalo de recurrencia"
-                            className="control-surface"
-                            id="recurrence-interval"
-                            inputMode="numeric"
-                            max={12}
-                            min={1}
-                            onChange={(event) => {
-                              markDirty();
-                              setRecurrenceInterval(event.target.value);
-                            }}
-                            placeholder="Ej. 1"
-                            type="number"
-                            value={recurrenceInterval}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>
-                            {activityMessages.form.recurrenceEndsAt}
-                          </Label>
-                          <ResponsiveDatePicker
-                            className="control-surface"
-                            label={activityMessages.form.recurrenceEndsAt}
-                            onChange={(value) => {
-                              markDirty();
-                              setRecurrenceEndsOn(value);
-                            }}
-                            value={recurrenceEndsOn}
-                          />
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : (
-                  <Alert>
-                    <Repeat2Icon className="size-4" />
-                    <AlertTitle>Edición individual</AlertTitle>
-                    <AlertDescription>
-                      Si pertenece a una serie, este cambio solo afecta esta
-                      ocurrencia.
-                    </AlertDescription>
-                  </Alert>
-                )}
-              </div>
-            </details>
           </FormSection>
+          <details
+            className="min-w-0 border-t border-border py-2"
+            onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+            open={advancedOpen}
+          >
+            <summary className="min-h-11 cursor-pointer py-2 font-medium">
+              Opciones
+            </summary>
+            <div className="mt-3 space-y-3 border-t border-border pt-3">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-2">
+                  <Label htmlFor="activity-part-number">
+                    Número de parte (opcional)
+                  </Label>
+                  <Input
+                    className="control-surface"
+                    id="activity-part-number"
+                    onChange={(event) => {
+                      markDirty();
+                      setPartNumber(event.target.value);
+                    }}
+                    placeholder="Ej. 1234"
+                    value={partNumber}
+                  />
+                  <FieldError errors={fieldErrors.partNumber} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="activity-part-url">
+                    URL del parte (opcional)
+                  </Label>
+                  <Input
+                    className="control-surface"
+                    id="activity-part-url"
+                    onChange={(event) => {
+                      markDirty();
+                      setPartUrl(event.target.value);
+                    }}
+                    placeholder="https://…"
+                    type="url"
+                    value={partUrl}
+                  />
+                  <FieldError errors={fieldErrors.partUrl} />
+                </div>
+              </div>
+              <ActivitySelectField
+                error={fieldErrors.statusId}
+                id="activity-status"
+                label={activityMessages.form.status}
+                onChange={(value) => {
+                  markDirty();
+                  setStatusId(value);
+                }}
+                options={model.statuses
+                  .filter((item) => item.code !== "CANCELLED")
+                  .map((item) => ({ label: item.name, value: item.id }))}
+                value={statusId}
+              />
+            </div>
+          </details>
         </div>
       </ScrollArea>
-      <FormActions className="mx-0 mt-0 px-4">
+      <FormActions className="mx-0 mt-0 shrink-0 flex-col! bg-card px-4 md:flex-row! md:items-center md:px-6">
+        {!canSave && <p className="min-h-0! w-auto! text-xs text-muted-foreground md:mr-auto" id="activity-save-requirements">
+          {title.trim().length < 3 ? "Escribe un título de al menos 3 caracteres." : customerRequiredMissing ? "Selecciona un cliente." : "Completa los campos obligatorios."}
+        </p>}
         <Button
-          disabled={pending}
-          onClick={() => onOpenChange(false)}
-          type="button"
-          variant="outline"
+          className="w-full sm:min-w-44 sm:w-auto"
+          aria-describedby={!canSave ? "activity-save-requirements" : undefined}
+          data-form-submit="activity-save"
+          disabled={pending || !canSave}
+          type="submit"
         >
-          Cerrar
+          {pending ? <LoaderCircleIcon className="animate-spin" /> : null}
+          {activityMessages.actions.save}
         </Button>
-        <div className="flex min-w-0 flex-1 flex-col items-stretch gap-1 sm:items-end">
-          <Button
-            className="w-full sm:min-w-40 sm:w-auto"
-            data-form-submit="activity-save"
-            disabled={pending || !canSave}
-            type="submit"
-          >
-            {pending ? <LoaderCircleIcon className="animate-spin" /> : null}
-            {activityMessages.actions.save}
-          </Button>
-        </div>
       </FormActions>
     </form>
   );
 }
 
 export function ActivityFormPanel(props: ActivityFormPanelProps) {
+  const key =
+    props.activity?.id ??
+    `${props.initialStartsAt?.toISOString() ?? "new"}-${props.initialEndsAt?.toISOString() ?? "default"}`;
+  return <ActivityEditor key={key} {...props} />;
+}
+
+function ActivityEditor(props: ActivityFormPanelProps) {
   const [dirty, setDirty] = useState(false);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const title = props.activity
     ? activityMessages.form.editTitle
     : activityMessages.form.createTitle;
-  const key =
-    props.activity?.id ??
-    `${props.initialStartsAt?.toISOString() ?? "new"}-${props.initialEndsAt?.toISOString() ?? "default"}`;
   const form = (
     <ActivityForm
       activity={props.activity}
       initialEndsAt={props.initialEndsAt}
       initialStartsAt={props.initialStartsAt}
-      key={key}
       model={props.model}
       onCompleted={() => {
         setDirty(false);
         props.onOpenChange(false);
       }}
       onDirtyChange={setDirty}
-      onOpenChange={(open) => {
-        if (!open && dirty) setConfirmDiscardOpen(true);
-        else props.onOpenChange(open);
-      }}
     />
   );
 
@@ -888,7 +880,7 @@ export function ActivityFormPanel(props: ActivityFormPanelProps) {
   return (
     <>
       <ResponsiveSheet
-        mobileMode="fullscreen"
+        presentation="editor"
         onOpenChange={handleOpenChange}
         open={props.open}
         title={title}

@@ -3,12 +3,20 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { WorkLogPresentation } from "@/features/work-logs/work-log-types";
-import { formatDate, formatDateTime, formatDuration, formatWorkLogStatus, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
+import { formatDate, formatDateTime, formatDuration, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 import type { WorkLogDocumentView } from "@/lib/work-logs/shared-view-model";
+import type { PreviewIssue } from "./document";
 
-type PdfAttachment = { originalName: string; mimeType: string; bytes?: Uint8Array; url?: string; sizeBytes?: number | null };
-const PAGE = { width: 612, height: 792, margin: 42, footer: 34, bottom: 58 };
-const COLORS = { ink: rgb(0.1, 0.16, 0.28), muted: rgb(0.35, 0.4, 0.5), brand: rgb(0.09, 0.48, 0.35), border: rgb(0.86, 0.88, 0.9) };
+type PdfAttachment = { originalName: string; mimeType: string; bytes?: Uint8Array; url?: string; sizeBytes?: number | null; previewIssue?: PreviewIssue };
+const previewLabels: Record<PreviewIssue, string> = {
+  MISSING: "ORIGINAL NO ENCONTRADO",
+  TOO_LARGE: "ORIGINAL SUPERA EL LÍMITE DE VISTA",
+  UNAVAILABLE: "VISTA PREVIA TEMPORALMENTE NO DISPONIBLE",
+  UNSUPPORTED: "FORMATO SIN VISTA PREVIA",
+  INVALID_IMAGE: "IMAGEN NO LEGIBLE",
+};
+const PAGE = { width: 595.28, height: 841.89, margin: 42, footer: 34, bottom: 58 };
+const COLORS = { ink: rgb(0.1, 0.16, 0.28), muted: rgb(0.35, 0.4, 0.5), brand: rgb(0.24, 0.38, 0.12), accent: rgb(124 / 255, 187 / 255, 59 / 255), surface: rgb(0.97, 0.98, 0.96), border: rgb(0.86, 0.88, 0.9) };
 
 function isPresentation(workLog: WorkLogPresentation | WorkLogDocumentView): workLog is WorkLogPresentation {
   return "historyId" in workLog;
@@ -20,16 +28,33 @@ function addUriLink(document: PDFDocument, page: PDFPage, url: string, x: number
 }
 
 async function embedImadaLogo(document: PDFDocument) {
-  try { return await document.embedJpg(await readFile(path.join(process.cwd(), "public", "imada-logo.jpg"))); } catch { return null; }
+  try { return await document.embedJpg(await readFile(path.join(process.cwd(), "public", "imada-logo-document.jpg"))); } catch { return null; }
 }
 
 function splitLines(text: string, font: PDFFont, size: number, width: number) {
+  const supported = new Set(font.getCharacterSet());
+  const printable = [...text.normalize("NFC")].map((char) =>
+    /[\n\r\t]/.test(char) || supported.has(char.codePointAt(0)!) ? char : "�"
+  ).join("").replaceAll("�", "?");
+  text = printable;
   const lines: string[] = [];
   for (const paragraph of text.replace(/\r/g, "").split("\n")) {
     let line = "";
     for (const word of paragraph.split(/\s+/).filter(Boolean)) {
       const candidate = line ? `${line} ${word}` : word;
-      if (font.widthOfTextAtSize(candidate, size) > width && line) { lines.push(line); line = word; } else line = candidate;
+      if (font.widthOfTextAtSize(candidate, size) <= width) {
+        line = candidate;
+        continue;
+      }
+      if (line) lines.push(line);
+      line = "";
+      for (const character of word) {
+        if (line && font.widthOfTextAtSize(line + character, size) > width) {
+          lines.push(line);
+          line = "";
+        }
+        line += character;
+      }
     }
     if (line) lines.push(line);
     if (!paragraph.trim()) lines.push("");
@@ -42,9 +67,19 @@ function formatFileSize(value?: number | null) {
   return value < 1024 * 1024 ? `${Math.ceil(value / 1024)} KB` : `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function canEmbedPng(bytes: Uint8Array) {
+  if (bytes.byteLength < 24) return false;
+  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const width = header.getUint32(16);
+  const height = header.getUint32(20);
+  return width > 0 && height > 0 && width * height <= 12_000_000;
+}
+
 export async function buildWorkLogPdf(workLog: WorkLogPresentation | WorkLogDocumentView, attachments: PdfAttachment[] = []): Promise<Uint8Array> {
   if (workLog.status !== "COMPLETED") throw new Error("PDF_REQUIRES_COMPLETED_WORK_LOG");
   const document = await PDFDocument.create();
+  document.setTitle("Informe de trabajo · IMADA");
+  document.setSubject("Registro de tarea IMADA · plantilla 3");
   const regular = await document.embedFont(StandardFonts.Helvetica);
   const bold = await document.embedFont(StandardFonts.HelveticaBold);
   const logo = await embedImadaLogo(document);
@@ -55,18 +90,18 @@ export async function buildWorkLogPdf(workLog: WorkLogPresentation | WorkLogDocu
     pageNumber += 1;
     page = document.addPage([PAGE.width, PAGE.height]);
     y = PAGE.height - PAGE.margin;
-    if (logo) {
-      const scale = Math.min(92 / logo.width, 30 / logo.height);
-      page.drawImage(logo, { x: PAGE.margin, y: y - logo.height * scale, width: logo.width * scale, height: logo.height * scale });
-    }
-    page.drawText(continuation ? "Registro de Tarea completado (continuación)" : "Registro de Tarea completado", { x: logo ? 148 : PAGE.margin, y: y - 14, size: 16, font: bold, color: COLORS.ink });
-    page.drawText("Resumen de jornada laboral completada · IMADA", { x: logo ? 148 : PAGE.margin, y: y - 29, size: 8.5, font: regular, color: COLORS.muted });
-    page.drawLine({ start: { x: PAGE.margin, y: y - 38 }, end: { x: PAGE.width - PAGE.margin, y: y - 38 }, thickness: 0.8, color: COLORS.border });
-    y -= 56;
+    const titleX = logo ? PAGE.margin + 124 : PAGE.margin;
+    if (logo) page.drawImage(logo, { x: PAGE.margin, y: y - 66, width: 110, height: 68.6 });
+    page.drawText(continuation ? "Informe de trabajo · continuación" : "Informe de trabajo", { x: titleX, y: y - 18, size: 20, font: bold, color: COLORS.ink });
+    page.drawText(`${formatDate(workLog.workDate, workLog.timezone)}  ·  Completado`, { x: titleX, y: y - 37, size: 9.5, font: regular, color: COLORS.brand });
+    page.drawText(`Documento ${workLog.id.slice(0, 18)}`, { x: titleX, y: y - 53, size: 8, font: regular, color: COLORS.muted });
+    page.drawLine({ start: { x: PAGE.margin, y: y - 75 }, end: { x: PAGE.width - PAGE.margin, y: y - 75 }, thickness: 1.5, color: COLORS.accent });
+    y -= 98;
+    page.drawText("IMADA  ·  Informe de trabajo", { x: PAGE.margin, y: PAGE.footer, size: 8, font: regular, color: COLORS.muted });
     page.drawText(`Página ${pageNumber}`, { x: PAGE.width - PAGE.margin - 38, y: PAGE.footer, size: 8, font: regular, color: COLORS.muted });
   };
   const ensure = (height: number) => { if (y - height < PAGE.bottom) newPage(true); };
-  const drawSection = (title: string) => { ensure(24); page.drawText(title, { x: PAGE.margin, y, size: 11, font: bold, color: COLORS.brand }); y -= 19; };
+  const drawSection = (title: string) => { ensure(54); page.drawText(title, { x: PAGE.margin, y, size: 11, font: bold, color: COLORS.brand }); y -= 19; };
   const drawDetail = (label: string, value: string | null | undefined) => {
     if (!value) return;
     const lines = splitLines(value, regular, 9.5, 340);
@@ -82,26 +117,32 @@ export async function buildWorkLogPdf(workLog: WorkLogPresentation | WorkLogDocu
       y -= 14;
     }
   };
+  const drawPair = (first: [string, string | null | undefined], second: [string, string | null | undefined]) => {
+    const columnWidth = (PAGE.width - PAGE.margin * 2 - 20) / 2;
+    const items = [first, second];
+    const lines = items.map(([, value]) => splitLines(value || "—", regular, 9.5, columnWidth - 4));
+    const height = Math.max(...lines.map((item) => item.length)) * 13 + 23;
+    ensure(height);
+    items.forEach(([label], index) => {
+      const x = PAGE.margin + index * (columnWidth + 20);
+      page.drawText(label, { x, y, size: 8, font: bold, color: COLORS.muted });
+      lines[index].forEach((line, lineIndex) => page.drawText(line, { x, y: y - 15 - lineIndex * 13, size: 9.5, font: regular, color: COLORS.ink }));
+    });
+    y -= height;
+  };
 
   newPage();
   const presentation = isPresentation(workLog);
   const technicianName = workLog.technician.name ?? workLog.technician.email ?? "";
-  const technicianEmail = workLog.technician.email;
   const customer = normalizeCustomerDisplayName(presentation ? workLog.customer?.name : workLog.customer);
   const location = presentation ? workLog.customerLocation?.name ?? workLog.location : workLog.location;
   const reference = presentation ? workLog.machineReference : workLog.reference;
   drawSection("RESUMEN DE LA JORNADA");
-  drawDetail("Técnico", technicianName);
-  drawDetail("Email", technicianEmail);
-  drawDetail("Estado", formatWorkLogStatus(workLog.status));
-  drawDetail("Fecha de inicio", formatDate(workLog.workDate, workLog.timezone));
-  drawDetail("Hora de inicio", formatDateTime(workLog.startedAt, workLog.timezone));
-  drawDetail("Hora de finalización", workLog.endedAt ? formatDateTime(workLog.endedAt, workLog.timezone) : null);
-  drawDetail("Fecha de completado", workLog.completedAt ? formatDateTime(workLog.completedAt, workLog.timezone) : null);
-  drawDetail("Duración", formatDuration(workLog.durationMinutes));
-  y -= 5;
+  drawPair(["Técnico", technicianName], ["Cliente", customer]);
+  drawPair(["Inicio", formatDateTime(workLog.startedAt, workLog.timezone)], ["Finalización", workLog.endedAt ? formatDateTime(workLog.endedAt, workLog.timezone) : null]);
+  drawPair(["Duración", formatDuration(workLog.durationMinutes)], ["Territorio", [presentation ? workLog.country.name : workLog.country, presentation ? workLog.team?.name : workLog.team].filter(Boolean).join(" · ")]);
+  y -= 3;
   drawSection("TRABAJO REALIZADO");
-  drawDetail("Cliente", customer);
   drawDetail("Ubicación", location);
   drawDetail("Modelo / serie", reference);
   ensure(32);
@@ -109,33 +150,55 @@ export async function buildWorkLogPdf(workLog: WorkLogPresentation | WorkLogDocu
   y -= 16;
   drawParagraph(workLog.description ?? "Sin descripción.");
   if (attachments.length) {
-    y -= 4;
-    drawSection("GALERÍA DE ARCHIVOS");
-    for (const attachment of attachments) {
-      let image: Awaited<ReturnType<PDFDocument["embedJpg"]>> | null = null;
-      try {
-        if (attachment.bytes && attachment.mimeType === "image/jpeg") image = await document.embedJpg(attachment.bytes);
-        if (attachment.bytes && attachment.mimeType === "image/png") image = await document.embedPng(attachment.bytes);
-      } catch { image = null; }
-      if (image) {
-        const scale = Math.min(250 / image.width, 150 / image.height, 1);
-        const imageHeight = image.height * scale;
-        ensure(imageHeight + 36);
-        page.drawImage(image, { x: PAGE.margin, y: y - imageHeight, width: image.width * scale, height: imageHeight });
-        y -= imageHeight + 12;
-        const name = `${attachment.originalName}${formatFileSize(attachment.sizeBytes) ? ` · ${formatFileSize(attachment.sizeBytes)}` : ""}`;
-        page.drawText(name.slice(0, 100), { x: PAGE.margin, y, size: 8.5, font: regular, color: COLORS.muted });
-        if (attachment.url) addUriLink(document, page, attachment.url, PAGE.margin, y, regular.widthOfTextAtSize(name.slice(0, 100), 8.5));
-        y -= 16;
-        continue;
+    y -= 8;
+    const gap = 12;
+    const width = (PAGE.width - PAGE.margin * 2 - gap) / 2;
+    for (let index = 0; index < attachments.length; index += 2) {
+      const row = await Promise.all(attachments.slice(index, index + 2).map(async (attachment) => {
+        try {
+          const bytes = attachment.bytes;
+          let image = null;
+          if (bytes && attachment.mimeType === "image/jpeg") image = await document.embedJpg(bytes);
+          if (bytes && attachment.mimeType === "image/png" && canEmbedPng(bytes)) image = await document.embedPng(bytes);
+          return { attachment, image };
+        } catch {
+          return { attachment, image: null };
+        }
+      }));
+      const previewHeight = row.some(({ image }) => image) ? 168 : 30;
+      const captions = row.map(({ attachment }) => splitLines(attachment.originalName, bold, 9, width - 20));
+      const height = previewHeight + Math.max(...captions.map((lines) => lines.length)) * 12 + 35;
+      if (index === 0) {
+        ensure(height + gap + 19);
+        drawSection("GALERÍA DE EVIDENCIAS");
+      } else if (y - height - gap < PAGE.bottom) {
+        newPage(true);
+        drawSection("EVIDENCIAS · CONTINUACIÓN");
       }
-      ensure(28);
-      const label = attachment.mimeType.startsWith("video/") ? `Vídeo: ${attachment.originalName}` : `Archivo: ${attachment.originalName}`;
-      page.drawText(label.slice(0, 100), { x: PAGE.margin, y, size: 9.5, font: regular, color: COLORS.ink });
-      const action = attachment.url ? (attachment.mimeType.startsWith("video/") ? "Ver vídeo" : "Abrir archivo") : "Archivo no disponible";
-      page.drawText(action, { x: PAGE.margin, y: y - 13, size: 9, font: attachment.url ? bold : regular, color: attachment.url ? COLORS.brand : COLORS.muted });
-      if (attachment.url) addUriLink(document, page, attachment.url, PAGE.margin, y - 13, bold.widthOfTextAtSize(action, 9));
-      y -= 28;
+      row.forEach(({ attachment, image }, column) => {
+        const x = PAGE.margin + column * (width + gap);
+        const itemPreviewHeight = image ? previewHeight : 30;
+        const itemHeight = itemPreviewHeight + captions[column].length * 12 + 35;
+        page.drawRectangle({ x, y: y - itemHeight, width, height: itemHeight, color: COLORS.surface });
+        const isVideo = attachment.mimeType.startsWith("video/");
+        if (image) {
+          const scale = Math.min((width - 20) / image.width, (previewHeight - 12) / image.height, 1);
+          page.drawImage(image, { x: x + (width - image.width * scale) / 2, y: y - (previewHeight + image.height * scale) / 2, width: image.width * scale, height: image.height * scale });
+        } else {
+          const label = isVideo ? "VÍDEO" : attachment.previewIssue
+            ? previewLabels[attachment.previewIssue]
+            : attachment.mimeType.startsWith("image/") ? "VISTA PREVIA NO DISPONIBLE" : "ARCHIVO";
+          page.drawText(label, { x: x + 10, y: y - 19, size: 7.5, font: bold, color: COLORS.brand });
+          if (isVideo) page.drawSvgPath("M 0 0 L 0 10 L 7 5 Z", { x: x + width - 19, y: y - 11, color: COLORS.brand });
+        }
+        const caption = y - itemPreviewHeight - 10;
+        captions[column].forEach((line, lineIndex) => page.drawText(line, { x: x + 10, y: caption - lineIndex * 12, size: 9, font: bold, color: COLORS.ink }));
+        const action = [attachment.url ? "Abrir en IMADA" : "Sin enlace", formatFileSize(attachment.sizeBytes)].filter(Boolean).join(" · ");
+        const actionY = y - itemHeight + 12;
+        page.drawText(action, { x: x + 10, y: actionY, size: 8, font: regular, color: COLORS.brand });
+        if (attachment.url) addUriLink(document, page, attachment.url, x + 10, actionY, regular.widthOfTextAtSize(action, 8));
+      });
+      y -= height + gap;
     }
   }
   return document.save();

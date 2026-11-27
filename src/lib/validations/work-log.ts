@@ -10,7 +10,12 @@ const workLogSource = z.enum(["CALENDAR", "CONTROL_HORARIO"]).optional();
 const optionalText = (max: number) => z.string().trim().max(max).optional();
 const requiredText = (max: number) => z.string().trim().min(1).max(max);
 
-export const startWorkLogInputSchema = z.object({ activityId: cuid });
+const territoryId = z.string().trim().min(1).max(191).regex(/^[a-zA-Z0-9_-]+$/);
+
+export const startWorkLogInputSchema = z.union([
+  z.strictObject({ activityId: cuid }),
+  z.strictObject({ countryId: territoryId, teamId: territoryId.optional() }),
+]);
 
 const workLogFields = {
   customerId: cuid.optional(),

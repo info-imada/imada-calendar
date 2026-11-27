@@ -15,6 +15,50 @@ export type CalendarFilterState = CalendarFilters & {
   search: string;
 };
 
+export type CalendarMode = "agenda" | "month" | "technician" | "week";
+export type CalendarNavigationState = {
+  date: Date;
+  filters: CalendarFilterState;
+  mode: CalendarMode;
+};
+
+export function parseCalendarNavigation(search: string, fallbackDate: Date, fallbackMode: CalendarMode): CalendarNavigationState {
+  const params = new URLSearchParams(search);
+  const rawDate = params.get("date") ?? "";
+  let date = fallbackDate;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+    const candidate = new Date(`${rawDate}T12:00:00`);
+    if (!Number.isNaN(candidate.getTime()) && calendarDateKey(candidate) === rawDate) date = candidate;
+  }
+  const rawMode = params.get("view");
+  const mode = rawMode === "agenda" || rawMode === "month" || rawMode === "week" || rawMode === "technician" ? rawMode : fallbackMode;
+  return {
+    date,
+    mode,
+    filters: {
+      countryId: params.get("countryId") || ALL_CALENDAR_FILTER,
+      technicianId: params.get("technicianId") || ALL_CALENDAR_FILTER,
+      search: params.get("search") ?? "",
+    },
+  };
+}
+
+function calendarDateKey(date: Date): string {
+  return `${String(date.getFullYear()).padStart(4, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/** Updates only client presentation keys; deep-link and provenance parameters remain intact. */
+export function storeCalendarNavigation(search: string, state: CalendarNavigationState): URLSearchParams {
+  const params = new URLSearchParams(search);
+  params.set("view", state.mode);
+  params.set("date", calendarDateKey(state.date));
+  params.set("countryId", state.filters.countryId);
+  params.set("technicianId", state.filters.technicianId);
+  if (state.filters.search) params.set("search", state.filters.search);
+  else params.delete("search");
+  return params;
+}
+
 export function clearCalendarFilters(): CalendarFilterState {
   return {
     countryId: ALL_CALENDAR_FILTER,
@@ -57,6 +101,26 @@ export type TechnicianResource = {
   id: string;
   title: string;
 };
+
+/** Calendar intervals are half-open: an event ending at midnight does not occupy the next day. */
+export function calendarEventsOnDay(events: CalendarEvent[], date: Date): CalendarEvent[] {
+  const start = new Date(date);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  return events
+    .filter((event) => event.start < end && event.end > start)
+    .sort((left, right) => left.start.getTime() - right.start.getTime());
+}
+
+export function isOutsideOperatingHours(event: CalendarEvent): boolean {
+  if (event.allDay) return false;
+  const start = new Date(event.start);
+  start.setHours(7, 0, 0, 0);
+  const end = new Date(event.start);
+  end.setHours(20, 0, 0, 0);
+  return event.start < start || event.end > end;
+}
 
 export function buildCalendarEvents(
   model: ActivityWorkspaceModel,

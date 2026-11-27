@@ -1,14 +1,14 @@
 import * as React from "react"
 
-// Product interaction breakpoint: below 1024px use touch-first drawers and
+// Product interaction breakpoint: below 1280px use touch-first drawers and
 // list-based schedules, even when the navigation still uses a tablet sidebar.
-const COMPACT_BREAKPOINT = 1024
+const COMPACT_BREAKPOINT = 1280
 const mediaQuery = `(max-width: ${COMPACT_BREAKPOINT - 1}px)`
 
 export type ViewportMode = "mobile" | "tablet" | "desktop"
 
 const MOBILE_BREAKPOINT = 768
-const DESKTOP_BREAKPOINT = 1152
+const DESKTOP_BREAKPOINT = 1280
 
 export function getViewportMode(width: number): ViewportMode {
   if (width < MOBILE_BREAKPOINT) return "mobile"

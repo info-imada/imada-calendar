@@ -151,8 +151,8 @@ describe("product presentation components", () => {
       />,
     );
 
-    expect(screen.getByTestId("desktop-data-view")).toHaveClass("hidden", "md:block");
-    expect(screen.getByTestId("mobile-data-view")).toHaveClass("md:hidden");
+    expect(screen.getByTestId("desktop-data-view")).toHaveClass("hidden", "min-[1280px]:block");
+    expect(screen.getByTestId("mobile-data-view")).toHaveClass("min-[1280px]:hidden");
   });
 
   it("renders source-neutral metadata and a mobile action bar", () => {

@@ -1,18 +1,23 @@
 "use client";
 
+import { BrandMark } from "@/components/layout/brand-mark";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   CalendarDaysIcon,
   ClipboardCheckIcon,
   LogOutIcon,
   MenuIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   SettingsIcon,
   UsersIcon,
+  XIcon,
 } from "lucide-react";
 
+import { QuickWorkLogButton, QuickWorkLogProvider } from "@/features/work-logs/quick-work-log-action";
 import { ThemeToggle } from "@/components/providers/theme-toggle";
 import { NotificationInbox, type NotificationInboxData } from "@/features/notifications/notification-inbox";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -23,8 +28,11 @@ import {
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
+  DrawerTrigger,
+  DrawerClose,
 } from "@/components/ui/drawer";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useViewportMode } from "@/hooks/use-mobile";
 
@@ -38,15 +46,17 @@ type AppShellProps = {
   canAccessAdministration: boolean;
   canAccessTeam: boolean;
   canAccessWorkLogs?: boolean;
+  canQuickWorkLog?: boolean;
   children: ReactNode;
   user: AppShellUser;
   notificationInbox?: NotificationInboxData;
 };
 
 const primaryItems = [
-  { href: "/calendar", icon: CalendarDaysIcon, label: "Calendario" },
   { href: "/work-logs", icon: ClipboardCheckIcon, label: "Registro de tarea", mobileLabel: "Registro" },
+  { href: "/calendar", icon: CalendarDaysIcon, label: "Calendario" },
   { href: "/team", icon: UsersIcon, label: "Equipo" },
+  { href: "/settings", icon: SettingsIcon, label: "Administración", mobileLabel: "Admin." },
 ] as const;
 
 function initials(user: AppShellUser) {
@@ -58,18 +68,10 @@ function isCurrentRoute(pathname: string, href: string) {
   return pathname === href || (href === "/calendar" && (pathname === "/" || pathname === "/dashboard"));
 }
 
-function currentModuleTitle(pathname: string) {
-  if (pathname.startsWith("/work-logs")) return "Registro de tarea";
-  if (pathname.startsWith("/calendar")) return "Calendario";
-  if (pathname.startsWith("/dashboard")) return "Calendario";
-  if (pathname.startsWith("/activities")) return "Actividades";
-  if (pathname.startsWith("/team")) return "Equipo";
-  if (pathname.startsWith("/settings")) return "Administración";
-  return "Agenda";
-}
-
-function NavigationLink({ compact = false, href, icon: Icon, label, mobileLabel, pathname }: {
+function NavigationLink({ compact = false, iconOnly = false, onNavigate, href, icon: Icon, label, mobileLabel, pathname }: {
   compact?: boolean;
+  iconOnly?: boolean;
+  onNavigate?: () => void;
   href: string;
   icon: typeof CalendarDaysIcon;
   label: string;
@@ -77,22 +79,25 @@ function NavigationLink({ compact = false, href, icon: Icon, label, mobileLabel,
   pathname: string;
 }) {
   const active = isCurrentRoute(pathname, href);
-  return (
+  const link = (
     <Link
-      aria-label={compact ? label : undefined}
+      aria-label={label}
+      onClick={onNavigate}
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-        active && "bg-primary/10 text-primary",
-        compact && "min-h-14 flex-col justify-center gap-1 rounded-none px-1 py-1 text-[0.6875rem] leading-tight",
+        active && "bg-primary/10 text-foreground font-semibold",
+        iconOnly && "justify-center px-2",
+        compact && "mx-1 my-1 min-h-12 flex-col justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.6875rem] leading-tight",
       )}
       href={href}
       title={label}
     >
       <Icon aria-hidden="true" className="size-5 shrink-0" />
-      <span className={compact ? "max-w-full truncate" : "hidden min-[1152px]:inline"}>{compact ? mobileLabel ?? label : label}</span>
+      <span className={compact ? "max-w-full truncate" : iconOnly ? "sr-only" : "min-w-0"}>{compact ? mobileLabel ?? label : label}</span>
     </Link>
   );
+  return iconOnly ? <Tooltip><TooltipTrigger render={link} /><TooltipContent side="right">{label}</TooltipContent></Tooltip> : link;
 }
 
 function UserIdentity({ user }: { user: AppShellUser }) {
@@ -109,29 +114,73 @@ function UserIdentity({ user }: { user: AppShellUser }) {
   );
 }
 
-export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWorkLogs = false, children, notificationInbox = { unreadCount: 0, items: [] }, user }: AppShellProps) {
+const preferenceKey = "imada:sidebar-collapsed";
+function subscribePreference(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener("imada-sidebar", callback);
+  return () => { window.removeEventListener("storage", callback); window.removeEventListener("imada-sidebar", callback); };
+}
+function readPreference() { try { return localStorage.getItem(preferenceKey) === "true"; } catch { return false; } }
+function serverPreference() { return false; }
+
+export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWorkLogs = false, canQuickWorkLog = false, children, notificationInbox = { unreadCount: 0, items: [] }, user }: AppShellProps) {
   const pathname = usePathname();
   const viewportMode = useViewportMode();
   const [moreOpen, setMoreOpen] = useState(false);
-  const navigationItems = primaryItems.filter((item) => item.href !== "/team" || canAccessTeam).filter((item) => item.href !== "/work-logs" || canAccessWorkLogs);
-  const desktopItems = canAccessAdministration
-    ? [...navigationItems, { href: "/settings", icon: SettingsIcon, label: "Administración" } as const]
-    : navigationItems;
+  const [expandedPath, setExpandedPath] = useState<string | null>(null);
+  const collapsed = useSyncExternalStore(subscribePreference, readPreference, serverPreference);
+  const tabletOpen = viewportMode === "tablet" && expandedPath === pathname;
+  const iconOnly = viewportMode !== "desktop" || collapsed;
+  const sidebarTools = viewportMode !== "mobile";
+  function toggleDesktop() {
+    try { localStorage.setItem(preferenceKey, String(!collapsed)); } catch { /* Storage may be disabled by browser policy. */ }
+    window.dispatchEvent(new Event("imada-sidebar"));
+  }
+  const navigationItems = primaryItems.filter(({ href }) =>
+    href === "/team" ? canAccessTeam
+      : href === "/work-logs" ? canAccessWorkLogs
+      : href === "/settings" ? canAccessAdministration
+      : true,
+  );
+
+  const toggleLabel = collapsed ? "Expandir navegación" : "Contraer navegación";
+  const ToggleIcon = collapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon;
+  const navigationToggle = viewportMode === "tablet" ? (
+    <SheetTrigger render={<Button aria-label="Expandir navegación" size="icon" variant="ghost" />}>
+      <PanelLeftOpenIcon aria-hidden="true" />
+    </SheetTrigger>
+  ) : (
+    <Tooltip>
+      <TooltipTrigger render={<Button aria-label={toggleLabel} onClick={toggleDesktop} size="icon" variant="ghost" />}>
+        <ToggleIcon aria-hidden="true" />
+      </TooltipTrigger>
+      <TooltipContent>{toggleLabel}</TooltipContent>
+    </Tooltip>
+  );
+  const inbox = <NotificationInbox initialData={notificationInbox} timezone={user.timezone} />;
 
   return (
+    <QuickWorkLogProvider enabled={canQuickWorkLog}>
     <TooltipProvider>
+      <Sheet open={tabletOpen} onOpenChange={(open) => setExpandedPath(open ? pathname : null)}>
       <div className="flex min-h-svh min-w-0 bg-background" data-testid="app-shell" data-viewport-mode={viewportMode}>
-        <aside className="sticky top-0 hidden h-svh w-20 shrink-0 flex-col border-r border-border bg-card px-2 py-3 min-[768px]:flex min-[1152px]:w-60 min-[1152px]:px-3">
-          <Link aria-label="Ir al Calendario" className="mb-5 flex h-11 items-center justify-center gap-3 rounded-lg min-[1152px]:justify-start min-[1152px]:px-2" href="/calendar">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary font-display text-xs font-bold text-primary-foreground">C</span>
-            <span className="hidden font-display text-sm font-semibold min-[1152px]:block">IMADA</span>
+        <a className="sr-only fixed top-2 left-2 z-[100] rounded-lg bg-popover p-3 text-sm focus:not-sr-only" href="#main-content">Saltar al contenido</a>
+        <aside aria-label="Barra lateral" data-collapsed={iconOnly} className={cn("sticky top-0 hidden h-svh w-16 shrink-0 flex-col border-r border-border bg-card px-2 py-3 min-[768px]:flex", !iconOnly && "min-[1280px]:w-60 min-[1280px]:px-3")}>
+          <div className={cn("mb-5 flex items-center justify-between", iconOnly && "flex-col gap-1")}>
+          <Link aria-label={canAccessWorkLogs ? "Ir al Registro de tarea" : "Ir al Calendario"} className="flex h-11 items-center justify-center gap-3 rounded-lg min-[1280px]:justify-start min-[1280px]:px-2" href={canAccessWorkLogs ? "/work-logs" : "/calendar"}>
+            <BrandMark className={iconOnly ? "w-11" : "w-[4.5rem]"} />
+            <span className={cn("border-l pl-3 text-xs font-semibold leading-tight text-muted-foreground", iconOnly && "sr-only")}>Registro de tarea</span>
           </Link>
+          {sidebarTools ? navigationToggle : null}
+          </div>
           <nav aria-label="Navegación principal" className="space-y-1">
-            {desktopItems.map((item) => <NavigationLink compact={viewportMode === "tablet"} key={item.href} {...item} pathname={pathname} />)}
+            {navigationItems.map((item) => <NavigationLink iconOnly={iconOnly} key={item.href} {...item} pathname={pathname} />)}
           </nav>
           <div className="mt-auto space-y-3 border-t border-border pt-3">
-            <div className="hidden min-[1152px]:block"><UserIdentity user={user} /></div>
-            <div className="flex items-center justify-center gap-1 min-[1152px]:justify-start">
+            {!iconOnly ? <UserIdentity user={user} /> : null}
+            <div className={cn("flex items-center justify-center gap-1", iconOnly ? "flex-col" : "justify-start")}>
+              {sidebarTools ? inbox : null}
+              {sidebarTools ? <QuickWorkLogButton /> : null}
               <ThemeToggle />
               <Button aria-label="Cerrar sesión" onClick={() => void signOut({ callbackUrl: "/login" })} size="icon" type="button" variant="ghost">
                 <LogOutIcon aria-hidden="true" />
@@ -140,38 +189,34 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
-          <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-background/95 px-4 backdrop-blur md:px-6">
-            <div className="min-w-0">
-              <p className="hidden truncate font-display text-sm font-semibold min-[768px]:block" data-testid="app-module-title">{currentModuleTitle(pathname)}</p>
-              <p className="font-display text-sm font-semibold tracking-wide min-[768px]:hidden" data-testid="mobile-brand">IMADA</p>
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0 has-[.workspace-page]:bg-card">
+          {!sidebarTools && <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card px-4 md:px-6">
+            <div className="flex items-center gap-2.5" data-testid="mobile-brand">
+              <BrandMark className="w-14" />
+              <span className="border-l pl-2.5 text-xs font-semibold text-muted-foreground">Registro de tarea</span>
             </div>
-            <div className="flex items-center gap-2"><NotificationInbox initialData={notificationInbox} timezone={user.timezone} /><div className="hidden min-[768px]:block min-[1152px]:hidden"><UserIdentity user={user} /></div></div>
-          </header>
-          <div className="content-container w-full min-w-0 px-4 py-5 sm:px-6 sm:py-6 min-[1152px]:px-8">{children}</div>
+            <div className="flex items-center gap-1"><QuickWorkLogButton labeled />{inbox}</div>
+          </header>}
+          <div className="content-container w-full min-w-0 px-3.5 py-4 md:px-4 xl:px-6 xl:py-5 has-[.workspace-page]:px-4 md:has-[.workspace-page]:px-6 md:has-[.workspace-page]:py-6 xl:has-[.workspace-page]:px-8 xl:has-[.workspace-page]:py-7">{children}</div>
         </main>
 
-        <nav aria-label="Navegación móvil" className="fixed inset-x-0 bottom-0 z-40 grid border-t border-border bg-background/98 pb-[env(safe-area-inset-bottom)] backdrop-blur min-[768px]:hidden" style={{ gridTemplateColumns: `repeat(${navigationItems.length + 1}, minmax(0, 1fr))` }}>
+        <Drawer onOpenChange={setMoreOpen} open={moreOpen && viewportMode === "mobile"}>
+        <nav aria-label="Navegación móvil" className="fixed inset-x-0 bottom-0 z-40 grid border-t border-border bg-card pb-[env(safe-area-inset-bottom)] min-[768px]:hidden" style={{ gridTemplateColumns: `repeat(${navigationItems.length + 1}, minmax(0, 1fr))` }}>
           {navigationItems.map((item) => <NavigationLink compact key={item.href} {...item} pathname={pathname} />)}
-          <Button aria-label="Más" className="min-h-14 flex h-auto flex-col items-center justify-center gap-1 rounded-none px-1 py-1 text-[0.6875rem] font-medium text-muted-foreground" onClick={() => setMoreOpen(true)} type="button" variant="ghost">
+          <DrawerTrigger render={<Button aria-label="Más" className={cn("mx-1 my-1 flex h-auto min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.6875rem] font-medium text-muted-foreground")} type="button" variant="ghost" />}>
             <MenuIcon aria-hidden="true" className="size-5" />
             Más
-          </Button>
+          </DrawerTrigger>
         </nav>
 
-        <Drawer onOpenChange={setMoreOpen} open={moreOpen}>
           <DrawerContent>
             <DrawerHeader className="text-left">
               <DrawerTitle>Cuenta y opciones</DrawerTitle>
-              <DrawerDescription>Tu perfil y preferencias de la aplicación.</DrawerDescription>
+              <DrawerDescription className="sr-only">Destinos adicionales y preferencias de cuenta.</DrawerDescription>
+              <DrawerClose render={<Button className="absolute top-2 right-3" aria-label="Cerrar opciones" size="icon-sm" variant="ghost" />}><XIcon aria-hidden="true" /></DrawerClose>
             </DrawerHeader>
             <div className="space-y-4 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
               <UserIdentity user={user} />
-              {canAccessAdministration ? (
-                <Link className="flex min-h-11 items-center gap-3 rounded-lg border border-border px-3 text-sm font-medium" href="/settings" onClick={() => setMoreOpen(false)}>
-                  <SettingsIcon aria-hidden="true" className="size-5" /> Administración
-                </Link>
-              ) : null}
               <div className="flex items-center gap-2 border-t border-border pt-3">
                 <ThemeToggle />
                 <Button className="flex-1" onClick={() => void signOut({ callbackUrl: "/login" })} type="button" variant="outline">
@@ -180,8 +225,15 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
               </div>
             </div>
           </DrawerContent>
-        </Drawer>
+      </Drawer>
+        {viewportMode === "tablet" ? <SheetContent aria-label="Navegación" className="w-60! max-w-60! gap-4 p-3" side="left">
+          <SheetHeader className="px-2 pt-2"><BrandMark className="mb-2 w-20" /><SheetTitle>Navegación</SheetTitle><SheetDescription>Planifica, registra y coordina.</SheetDescription></SheetHeader>
+          <nav aria-label="Navegación ampliada" className="space-y-1">{navigationItems.map((item) => <NavigationLink key={item.href} {...item} onNavigate={() => setExpandedPath(null)} pathname={pathname} />)}</nav>
+          <div className="mt-auto border-t border-border pt-4"><UserIdentity user={user} /></div>
+        </SheetContent> : null}
       </div>
+      </Sheet>
     </TooltipProvider>
+    </QuickWorkLogProvider>
   );
 }
