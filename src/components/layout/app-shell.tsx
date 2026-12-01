@@ -177,7 +177,7 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
         <a className="sr-only fixed top-2 left-2 z-[100] rounded-lg bg-popover p-3 text-sm focus:not-sr-only" href="#main-content">Saltar al contenido</a>
         <aside aria-label="Barra lateral" data-collapsed={iconOnly} className={cn("sticky top-0 hidden h-svh w-16 shrink-0 flex-col overflow-y-auto border-r border-border-subtle bg-sidebar px-2 py-3 text-sidebar-foreground min-[768px]:flex", !iconOnly && "min-[1280px]:w-52 min-[1280px]:px-3")}>
           <div className={cn("mb-5 flex items-center justify-between", iconOnly && "flex-col gap-1")}>
-          <Link aria-label={canAccessWorkLogs ? "Ir al Registro de tarea" : "Ir al Calendario"} className={cn("flex min-h-11 items-center justify-center rounded-lg", !iconOnly && "min-[1280px]:justify-start min-[1280px]:px-2")} href={canAccessWorkLogs ? "/work-logs" : "/calendar"}>
+          <Link aria-label={canAccessWorkLogs ? "Ir al Registro de tarea" : "Ir al Calendario"} className={cn("flex min-h-11 items-center justify-center rounded-lg", !iconOnly && "min-w-0 flex-1")} href={canAccessWorkLogs ? "/work-logs" : "/calendar"}>
             <ImadaLogo decorative size={iconOnly ? "compact" : "sidebar"} />
           </Link>
           {sidebarTools ? navigationToggle : null}

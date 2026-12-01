@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -97,6 +97,27 @@ describe("ActivityDetailPanel", () => {
 
     expect(await screen.findByText(comment.body)).toBeVisible();
     expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("keeps More actions unavailable during a comment save and restores it after a failure", async () => {
+    let failSave!: (result: { success: false }) => void;
+    mocks.addActivityComment.mockImplementationOnce(() => new Promise((resolve) => {
+      failSave = resolve;
+    }));
+    render(<ActivityDetailPanel activity={{ ...activity, capabilities: { ...activity.capabilities, canComment: true } }} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Comentarios" }));
+    fireEvent.change(screen.getByLabelText("Comentario"), { target: { value: "Nota por guardar" } });
+    fireEvent.click(screen.getByRole("button", { name: "Agregar comentario" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Resumen" }));
+    const actions = screen.getByRole("button", { name: "Más acciones" });
+    expect(actions).toBeDisabled();
+
+    failSave({ success: false });
+    expect(await screen.findByText("Acción no completada")).toBeVisible();
+    await waitFor(() => expect(actions).toBeEnabled());
+    fireEvent.click(screen.getByRole("tab", { name: "Comentarios" }));
+    expect(screen.getByLabelText("Comentario")).toHaveValue("Nota por guardar");
   });
 
   it("keeps edit beside the overview instead of beneath secondary lifecycle details", () => {

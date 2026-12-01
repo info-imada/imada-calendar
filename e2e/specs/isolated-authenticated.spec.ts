@@ -401,11 +401,17 @@ test("global administrator creates an activity in the UI and sees its detail", a
   await detail.getByRole("button", { name: "Agregar comentario" }).click();
   await expect(detail.getByText(comment, { exact: true })).toBeVisible();
   await detail.getByRole("tab", { name: "Resumen" }).click();
-  await page.getByRole("button", { name: "Más acciones" }).click();
-  await page.getByRole("menuitem", { name: "Cancelar actividad" }).click();
+  const actions = detail.getByRole("button", { name: "Más acciones" });
+  await expect(actions).toBeEnabled();
+  await actions.press("Enter");
+  const cancelItem = page.getByRole("menuitem", { name: "Cancelar actividad" });
+  await expect(cancelItem).toBeFocused();
+  await cancelItem.press("Enter");
   await page.getByRole("button", { name: "Confirmar cancelación" }).click();
   await expect.poll(async () => prisma.activity.findUnique({ where: { id: created.id }, select: { status: { select: { code: true } } } }))
     .toEqual({ status: { code: "CANCELLED" } });
+  await page.goto(`/activities/${created.id}`);
+  await expect(detail.getByText("Actividad cerrada", { exact: true })).toBeVisible();
 });
 
 test("global administrator creates a recurring activity from the UI", async ({ page }) => {
@@ -546,6 +552,28 @@ test("a historical identity enrolls, changes and recovers an independent IMADA p
       await expect(oldPage).toHaveURL(/\/calendar/);
       await oldPage.goto("/change-password");
       await expect(oldPage.getByRole("heading",{ name: "Establece tu contraseña de IMADA" })).toBeVisible();
+      const viewport = oldPage.viewportSize();
+      for (const theme of ["light", "dark"] as const) {
+        await oldPage.emulateMedia({ colorScheme: theme });
+        for (const width of [390, 1440]) {
+          await oldPage.setViewportSize({ width, height: 900 });
+          const frame = oldPage.locator("section[aria-labelledby='auth-title']");
+          const logo = frame.locator("[data-imada-logo] img:visible");
+          await expect(logo).toHaveAttribute("data-logo-theme", theme);
+          const offset = await logo.evaluate((image) => {
+            const box = image.getBoundingClientRect();
+            const section = image.closest("section")!.getBoundingClientRect();
+            return Math.abs(box.x + box.width / 2 - section.x - section.width / 2);
+          });
+          expect(offset).toBeLessThanOrEqual(2);
+          const captures = process.env.IMADA_UI_CAPTURES;
+          if (captures) {
+            await mkdir(captures, { recursive: true });
+            await oldPage.screenshot({ path: path.join(captures, `${test.info().project.name}-establecer-clave-${theme}-${width}.png`) });
+          }
+        }
+      }
+      if (viewport) await oldPage.setViewportSize(viewport);
       await oldPage.getByRole("link",{ name: "Solicitar enlace" }).click();
       await expect(oldPage).toHaveURL(/\/recover-password/);
     });

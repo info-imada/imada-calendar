@@ -75,6 +75,15 @@ async function expectImadaLogo(page: Page, theme: "light" | "dark") {
   return rect;
 }
 
+async function expectCenteredLogo(page: Page, container: string) {
+  const parent = page.locator(container).filter({ visible: true });
+  const logo = parent.locator("[data-imada-logo] img:visible");
+  const [image, surface] = await Promise.all([logo.boundingBox(), parent.boundingBox()]);
+  expect(image).not.toBeNull();
+  expect(surface).not.toBeNull();
+  expect(Math.abs((image!.x + image!.width / 2) - (surface!.x + surface!.width / 2))).toBeLessThanOrEqual(2);
+}
+
 test("official IMADA logo follows system and manual themes across the product", async ({ page, browser }) => {
   test.setTimeout(120_000);
   const widths = [320, 390, 768, 1024, 1440];
@@ -98,6 +107,7 @@ test("official IMADA logo follows system and manual themes across the product", 
         for (const width of widths) {
           await auth.setViewportSize({ width, height: 900 });
           await expectImadaLogo(auth, theme);
+          await expectCenteredLogo(auth, "section[aria-labelledby='auth-title']");
           await capture(auth, `brand-${route}-${theme}-${width}`);
         }
       }
@@ -130,6 +140,17 @@ test("official IMADA logo follows system and manual themes across the product", 
       for (const width of [...widths].reverse()) {
         await page.setViewportSize({ width, height: 900 });
         await expectImadaLogo(page, theme);
+        if (route === "change-password") {
+          await expectCenteredLogo(page, "section[aria-labelledby='auth-title']");
+        } else if (width >= 768) {
+          const sidebar = page.getByRole("complementary", { name: "Barra lateral" });
+          const logo = await sidebar.locator("[data-imada-logo] img:visible").boundingBox();
+          const toggle = await sidebar.getByRole("button", { name: /^(Contraer|Expandir) navegación$/ }).boundingBox();
+          await expectCenteredLogo(page, "aside a:has([data-imada-logo])");
+          expect(logo?.width).toBe(width >= 1280 ? 112 : 48);
+          expect(width >= 1280 ? logo!.x + logo!.width : logo!.y + logo!.height)
+            .toBeLessThanOrEqual(width >= 1280 ? toggle!.x : toggle!.y);
+        }
         await capture(page, `brand-${route}-${theme}-${width}`);
       }
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -139,7 +160,8 @@ test("official IMADA logo follows system and manual themes across the product", 
   await page.goto("/calendar");
   await page.getByRole("button", { name: "Contraer navegación" }).click();
   const compact = await expectImadaLogo(page, "light");
-  expect(compact.width).toBe(44);
+  expect(compact.width).toBe(48);
+  await expectCenteredLogo(page, "aside[aria-label='Barra lateral']");
   await capture(page, "brand-sidebar-compact-light");
   await page.getByRole("button", { name: "Cambiar tema", exact: true }).click();
   expect(await expectImadaLogo(page, "dark")).toEqual(compact);

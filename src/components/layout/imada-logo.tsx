@@ -4,9 +4,9 @@ import { IMADA_BRAND, IMADA_LOGOS, IMADA_LOGO_SIZE } from "@/lib/brand/imada";
 import { cn } from "@/lib/utils";
 
 const sizes = {
-  compact: { className: "w-11", imageSizes: "44px" },
+  compact: { className: "w-12", imageSizes: "48px" },
   mobile: { className: "w-16", imageSizes: "64px" },
-  sidebar: { className: "w-[4.5rem]", imageSizes: "72px" },
+  sidebar: { className: "w-full max-w-28", imageSizes: "112px" },
   drawer: { className: "w-22", imageSizes: "88px" },
   auth: { className: "w-28 sm:w-36", imageSizes: "(min-width: 640px) 144px, 112px" },
 } as const;

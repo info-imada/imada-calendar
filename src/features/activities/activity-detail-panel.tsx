@@ -526,6 +526,7 @@ export function ActivityDetailPanel({
                             render={
                               <Button
                                 className="min-h-11 w-full md:w-auto"
+                                disabled={pending}
                                 variant="outline"
                               />
                             }
