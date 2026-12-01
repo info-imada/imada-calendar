@@ -2,6 +2,7 @@ import { PDFDocument, PDFPage, PDFString, StandardFonts, rgb, type PDFFont } fro
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { IMADA_LOGOS } from "@/lib/brand/imada";
 import type { WorkLogPresentation } from "@/features/work-logs/work-log-types";
 import { formatDate, formatDateTime, formatDuration, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 import { toDocumentActivity } from "./journey-activities";
@@ -29,7 +30,7 @@ function addUriLink(document: PDFDocument, page: PDFPage, url: string, x: number
 }
 
 async function embedImadaLogo(document: PDFDocument) {
-  try { return await document.embedJpg(await readFile(path.join(process.cwd(), "public", "imada-logo-document.jpg"))); } catch { return null; }
+  try { return await document.embedPng(await readFile(path.join(process.cwd(), "public", IMADA_LOGOS.light.path))); } catch { return null; }
 }
 
 function splitLines(text: string, font: PDFFont, size: number, width: number) {
@@ -92,7 +93,10 @@ export async function buildWorkLogPdf(workLog: WorkLogPresentation | WorkLogDocu
     page = document.addPage([PAGE.width, PAGE.height]);
     y = PAGE.height - PAGE.margin;
     const titleX = logo ? PAGE.margin + 124 : PAGE.margin;
-    if (logo) page.drawImage(logo, { x: PAGE.margin, y: y - 66, width: 110, height: 68.6 });
+    if (logo) {
+      const size = logo.scaleToFit(110, 70);
+      page.drawImage(logo, { x: PAGE.margin, y: y - (70 + size.height) / 2, ...size });
+    }
     page.drawText(continuation ? "Informe de trabajo · continuación" : "Informe de trabajo", { x: titleX, y: y - 18, size: 20, font: bold, color: COLORS.ink });
     page.drawText(`${formatDate(workLog.workDate, workLog.timezone)}  ·  Completado`, { x: titleX, y: y - 37, size: 9.5, font: regular, color: COLORS.brand });
     page.drawText(`Documento ${workLog.id.slice(0, 18)}`, { x: titleX, y: y - 53, size: 8, font: regular, color: COLORS.muted });

@@ -91,8 +91,10 @@ describe("AppShell", () => {
 
   it("uses IMADA branding rather than repeating the page heading in the mobile masthead", () => {
     render(<AppShell canAccessAdministration={false} canAccessTeam user={user}><p>Contenido</p></AppShell>);
-    expect(screen.getByTestId("mobile-brand").querySelector("img")).toHaveAttribute("alt", "IMADA");
-    expect(screen.getByRole("link", { name: "Ir al Calendario" }).querySelector("img")).toHaveAttribute("alt", "IMADA");
+    expect(screen.getByTestId("mobile-brand").querySelector('[role="img"]')).toHaveAccessibleName("IMADA");
+    const sidebarLink = screen.getByRole("link", { name: "Ir al Calendario" });
+    expect(sidebarLink.querySelectorAll('img[alt=""]')).toHaveLength(2);
+    expect(sidebarLink.querySelector('[role="img"]')).toBeNull();
   });
 
   it("shares the authorized destinations in the required order", () => {

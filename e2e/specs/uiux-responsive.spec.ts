@@ -43,8 +43,8 @@ test.afterAll(async () => {
   await writeFile(`${output}/measurements.json`, JSON.stringify({ measurements, errors }, null, 2));
   await prisma?.$disconnect();
 });
-async function login(page: Page, role: string) {
-  await page.addInitScript(() => localStorage.setItem("theme", "light"));
+async function login(page: Page, role: string, forceLightTheme = true) {
+  if (forceLightTheme) await page.addInitScript(() => localStorage.setItem("theme", "light"));
   await page.goto("/login");
   const submit = page.getByRole("button", { name: "Iniciar sesión", exact: true });
   await expect(submit).toBeEnabled();
@@ -64,6 +64,87 @@ async function capture(page: Page, name: string) {
   expect(metric.documentWidth, name).toBeLessThanOrEqual(metric.width);
   await page.screenshot({ path: `${output}/${test.info().project.name}-${name}.png`, animations: "disabled" });
 }
+
+async function expectImadaLogo(page: Page, theme: "light" | "dark") {
+  const logo = page.locator("[data-imada-logo] img").filter({ visible: true });
+  await expect(logo).toHaveCount(1);
+  await expect(logo).toHaveAttribute("data-logo-theme", theme);
+  await expect.poll(() => logo.evaluate((element: HTMLImageElement) => element.naturalWidth > 0)).toBe(true);
+  const rect = (await logo.boundingBox())!;
+  expect(rect.width / rect.height).toBeCloseTo(480 / 300, 2);
+  return rect;
+}
+
+test("official IMADA logo follows system and manual themes across the product", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const widths = [320, 390, 768, 1024, 1440];
+  const beforeHydration = await browser.newContext({ colorScheme: "dark" });
+  try {
+    const cold = await beforeHydration.newPage();
+    await cold.route("**/_next/static/chunks/*.js", (route) => route.abort());
+    await cold.goto("/login");
+    await expectImadaLogo(cold, "dark");
+  } finally {
+    await beforeHydration.close();
+  }
+
+  const anonymous = await browser.newContext({ colorScheme: "dark" });
+  try {
+    const auth = await anonymous.newPage();
+    for (const theme of ["light", "dark"] as const) {
+      await auth.emulateMedia({ colorScheme: theme });
+      for (const route of ["login", "recover-password"]) {
+        await auth.goto(`/${route}`);
+        for (const width of widths) {
+          await auth.setViewportSize({ width, height: 900 });
+          await expectImadaLogo(auth, theme);
+          await capture(auth, `brand-${route}-${theme}-${width}`);
+        }
+      }
+    }
+    await expect(auth.getByRole("button", { name: "Enviar enlace", exact: true })).toBeEnabled();
+    const before = await expectImadaLogo(auth, "dark");
+    await auth.emulateMedia({ colorScheme: "light" });
+    expect(await expectImadaLogo(auth, "light")).toEqual(before);
+  } finally {
+    await anonymous.close();
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await login(page, "admin", false);
+  for (const route of ["calendar", "work-logs", "team", "settings", "change-password"]) {
+    await page.evaluate(() => localStorage.setItem("theme", "light"));
+    await page.goto(`/${route}`);
+    for (const theme of ["light", "dark"] as const) {
+      if (theme === "dark" && route === "change-password") {
+        await page.evaluate(() => localStorage.setItem("theme", "dark"));
+        await page.reload();
+      } else if (theme === "dark") {
+        const before = await expectImadaLogo(page, "light");
+        const navigation = await page.evaluate(() => performance.timeOrigin);
+        await page.getByRole("button", { name: "Cambiar tema", exact: true }).click();
+        expect(await expectImadaLogo(page, "dark")).toEqual(before);
+        expect(await page.evaluate(() => performance.timeOrigin)).toBe(navigation);
+      }
+      for (const width of [...widths].reverse()) {
+        await page.setViewportSize({ width, height: 900 });
+        await expectImadaLogo(page, theme);
+        await capture(page, `brand-${route}-${theme}-${width}`);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+  }
+  await page.evaluate(() => localStorage.setItem("theme", "light"));
+  await page.goto("/calendar");
+  await page.getByRole("button", { name: "Contraer navegación" }).click();
+  const compact = await expectImadaLogo(page, "light");
+  expect(compact.width).toBe(44);
+  await capture(page, "brand-sidebar-compact-light");
+  await page.getByRole("button", { name: "Cambiar tema", exact: true }).click();
+  expect(await expectImadaLogo(page, "dark")).toEqual(compact);
+  await capture(page, "brand-sidebar-compact-dark");
+});
 
 test("administrator routes reflow across every approved breakpoint", async ({ page }) => {
   test.setTimeout(300_000);

@@ -716,10 +716,12 @@ test("an administrator invites a native user and the activation link works once"
   await expect.poll(invitation).toBeTruthy();
   const message = invitation()!;
   expect(message.from).toMatch(/^Registro de Tarea IMADA </);
-  expect(message.html).toContain('src="cid:imada-corporate-logo"');
-  const logo = message.attachments?.find(item => item.content_id === "imada-corporate-logo");
-  expect(logo).toMatchObject({ filename: "imada-logo-document.jpg", content_type: "image/jpeg" });
-  expect(logo?.content).toEqual(await readFile("public/imada-logo-document.jpg", "base64"));
+  for (const [variant, cid] of [["light", "imada-corporate-logo"], ["dark", "imada-corporate-logo-dark"]]) {
+    expect(message.html).toContain(`src="cid:${cid}"`);
+    const logo = message.attachments?.find(item => item.content_id === cid);
+    expect(logo).toMatchObject({ filename: `imada-${variant}.png`, content_type: "image/png" });
+    expect(logo?.content).toEqual(await readFile(`public/brand/imada-${variant}.png`, "base64"));
+  }
   const link = message.text.match(/http:\/\/127\.0\.0\.1:39261\/recover-password#[A-Za-z0-9_-]{43}/)?.[0];
   expect(link).toBeTruthy();
   const fallback = form.locator("code");

@@ -738,19 +738,6 @@
 
 .text-primary { color: var(--brand-ink); }
 
-/* Official square source, optically cropped to its original mark and wordmark. */
-.imada-brandplate {
-  position: relative;
-  display: block;
-  overflow: hidden;
-  aspect-ratio: 1.65;
-  background: #fff;
-}
-.imada-brandplate img {
-  position: absolute;
-  inset: 50% auto auto 50%;
-  width: 100%;
-  max-width: none;
-  height: auto;
-  transform: translate(-50%, -50%);
-}
+[data-imada-logo] [data-logo-theme="dark"],
+.dark [data-imada-logo] [data-logo-theme="light"] { display: none; }
+.dark [data-imada-logo] [data-logo-theme="dark"] { display: block; }

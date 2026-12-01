@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Resend } from "resend";
 
-import { IMADA_BRAND } from "@/lib/brand/imada";
+import { IMADA_LOGOS } from "@/lib/brand/imada";
 import { getEmailConfig } from "@/lib/email/config";
 import { isolatedResendBaseUrl } from "@/lib/email/isolated-provider";
 import { sanitizeHeader } from "@/lib/email/escape-html";
@@ -61,18 +61,19 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
       ? sanitizeHeader(input.replyTo)
       : config.replyTo;
     let html = input.html;
-    let inlineLogo: { filename: string; content: string; contentType: string; contentId: string } | undefined;
-    const logoSource = `src="cid:${IMADA_BRAND.emailLogoContentId}"`;
-    if (html?.includes(logoSource)) {
+    const inlineLogos: { filename: string; content: string; contentType: string; contentId: string }[] = [];
+    for (const logo of Object.values(IMADA_LOGOS)) {
+      const logoSource = `src="cid:${logo.contentId}"`;
+      if (!html?.includes(logoSource)) continue;
       try {
-        inlineLogo = {
-          filename: path.basename(IMADA_BRAND.emailLogoPath),
-          content: await readFile(path.join(process.cwd(), "public", IMADA_BRAND.emailLogoPath), "base64"),
-          contentType: "image/jpeg",
-          contentId: IMADA_BRAND.emailLogoContentId,
-        };
+        inlineLogos.push({
+          filename: path.basename(logo.path),
+          content: await readFile(path.join(process.cwd(), "public", logo.path), "base64"),
+          contentType: "image/png",
+          contentId: logo.contentId,
+        });
       } catch {
-        html = html.replace(new RegExp(`<img ${logoSource}[^>]*>`), "");
+        html = html.replace(new RegExp(`<img\\b[^>]*\\b${logoSource}[^>]*>`, "g"), "");
       }
     }
     const attachments = input.attachments?.map((attachment) => ({
@@ -88,7 +89,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
       html,
       text: input.text,
       replyTo,
-      attachments: inlineLogo ? [...attachments, inlineLogo] : attachments,
+      attachments: [...attachments, ...inlineLogos],
     });
     if (error) return { success: false, error: error.message };
     return { success: true, id: data?.id ?? "" };

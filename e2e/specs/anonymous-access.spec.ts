@@ -23,6 +23,9 @@ test("retries the initial security check without reloading or clearing input", a
   const email = page.getByLabel("Correo electrónico");
   const password = page.getByLabel("Contraseña", { exact: true });
   try {
+    // A streamed fallback can keep the form hidden until the client runtime loads.
+    await email.waitFor({ state: "attached" });
+    if (!await email.isVisible()) allowHydration();
     await email.fill("synthetic@example.invalid");
     await password.fill("e2e-only-credentials");
   } finally {

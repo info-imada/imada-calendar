@@ -1,5 +1,5 @@
 import { escapeHtml } from "@/lib/email/escape-html";
-import { IMADA_BRAND } from "@/lib/brand/imada";
+import { IMADA_BRAND, IMADA_LOGOS, IMADA_LOGO_SIZE } from "@/lib/brand/imada";
 
 export type EmailContent = { subject: string; html: string; text: string; attachments?: { filename: string; content: Buffer | string; contentType?: string }[] };
 
@@ -47,6 +47,10 @@ export function buildBaseEmail(input: {
   const documentTitle = escapeHtml(input.title);
   const brandName = escapeHtml(IMADA_BRAND.productName);
   const detailsTable = detailRows ? `<table width="100%" cellspacing="0" cellpadding="0" style="border:1px solid ${DESIGN.colors.gray300};border-collapse:separate">${detailRows}</table>` : "";
+  const logoWidth = 120;
+  const logoHeight = logoWidth * IMADA_LOGO_SIZE.height / IMADA_LOGO_SIZE.width;
+  const logoAttributes = `alt="${escapeHtml(IMADA_BRAND.logoAlt)}" width="${logoWidth}" height="${logoHeight}"`;
+  const logoStyle = `width:${logoWidth}px;height:auto;margin:0 auto`;
 
   return {
     html: `<!doctype html>
@@ -54,16 +58,29 @@ export function buildBaseEmail(input: {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light only">
   <title>${documentTitle}</title>
+  <style>
+    :root { color-scheme: light dark; }
+    @media (prefers-color-scheme: dark) {
+      .imada-mail-brand { background-color:#171717 !important; border-color:#393939 !important; }
+      .imada-mail-name { color:#eeeeee !important; }
+      .imada-mail-logo-light { display:none !important; }
+      .imada-mail-logo-dark { display:block !important; max-height:none !important; overflow:visible !important; }
+    }
+  </style>
 </head>
 <body style="margin:0;padding:0;background-color:${DESIGN.colors.gray100};font-family:${DESIGN.fontFamily};color:${DESIGN.colors.gray800}">
   <div aria-hidden="true" style="display:none;max-height:0;overflow:hidden;mso-hide:all">${escapeHtml(input.intro)}</div>
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
     <tr><td align="center" style="padding:20px 12px">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;table-layout:fixed;background-color:${DESIGN.colors.white};border:1px solid ${DESIGN.colors.gray300};border-top:4px solid ${DESIGN.colors.primary}">
-        <tr><td align="center" style="padding:18px 20px;border-bottom:1px solid ${DESIGN.colors.gray200}">
-          <img src="cid:${IMADA_BRAND.emailLogoContentId}" alt="${escapeHtml(IMADA_BRAND.logoAlt)}" width="120" height="75" style="display:block;width:120px;height:auto;margin:0 auto">
-          <p style="margin:8px 0 0;font-size:13px;font-weight:700;color:${DESIGN.colors.gray700}">${brandName}</p>
+        <tr><td align="center" bgcolor="${DESIGN.colors.white}" class="imada-mail-brand" style="padding:18px 20px;background-color:${DESIGN.colors.white};border-bottom:1px solid ${DESIGN.colors.gray200}">
+          <img src="cid:${IMADA_LOGOS.light.contentId}" ${logoAttributes} class="imada-mail-logo-light" style="display:block;${logoStyle}">
+          <!--[if !mso]><!-->
+          <img src="cid:${IMADA_LOGOS.dark.contentId}" ${logoAttributes} class="imada-mail-logo-dark" style="display:none;max-height:0;overflow:hidden;mso-hide:all;${logoStyle}">
+          <!--<![endif]-->
+          <p class="imada-mail-name" style="margin:8px 0 0;font-size:13px;font-weight:700;color:${DESIGN.colors.gray700}">${brandName}</p>
         </td></tr>
         <tr><td style="padding:20px">
           <h1 style="margin:0 0 12px;font-size:22px;line-height:1.25;color:${DESIGN.colors.gray900}">${documentTitle}</h1>

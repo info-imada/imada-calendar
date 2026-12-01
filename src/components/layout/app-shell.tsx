@@ -1,6 +1,6 @@
 "use client";
 
-import { BrandMark } from "@/components/layout/brand-mark";
+import { ImadaLogo } from "@/components/layout/imada-logo";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SignOutButton } from "@/features/authentication/sign-out-button";
@@ -177,8 +177,8 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
         <a className="sr-only fixed top-2 left-2 z-[100] rounded-lg bg-popover p-3 text-sm focus:not-sr-only" href="#main-content">Saltar al contenido</a>
         <aside aria-label="Barra lateral" data-collapsed={iconOnly} className={cn("sticky top-0 hidden h-svh w-16 shrink-0 flex-col overflow-y-auto border-r border-border-subtle bg-sidebar px-2 py-3 text-sidebar-foreground min-[768px]:flex", !iconOnly && "min-[1280px]:w-52 min-[1280px]:px-3")}>
           <div className={cn("mb-5 flex items-center justify-between", iconOnly && "flex-col gap-1")}>
-          <Link aria-label={canAccessWorkLogs ? "Ir al Registro de tarea" : "Ir al Calendario"} className="flex h-11 items-center justify-center gap-3 rounded-lg min-[1280px]:justify-start min-[1280px]:px-2" href={canAccessWorkLogs ? "/work-logs" : "/calendar"}>
-            <BrandMark className={iconOnly ? "w-11" : "w-[4.5rem]"} />
+          <Link aria-label={canAccessWorkLogs ? "Ir al Registro de tarea" : "Ir al Calendario"} className={cn("flex min-h-11 items-center justify-center rounded-lg", !iconOnly && "min-[1280px]:justify-start min-[1280px]:px-2")} href={canAccessWorkLogs ? "/work-logs" : "/calendar"}>
+            <ImadaLogo decorative size={iconOnly ? "compact" : "sidebar"} />
           </Link>
           {sidebarTools ? navigationToggle : null}
           </div>
@@ -205,7 +205,7 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
         <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0 has-[.workspace-page]:bg-card">
           {!sidebarTools && <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between border-b border-border-subtle bg-card px-4 pt-[env(safe-area-inset-top)] md:px-6">
             <div className="flex items-center gap-2.5" data-testid="mobile-brand">
-              <BrandMark className="w-14" />
+              <ImadaLogo size="mobile" />
             </div>
             <div className="flex items-center gap-1">{!currentIsWorkLog && <QuickWorkLogButton labeled />}{inbox}</div>
           </header>}
@@ -237,7 +237,7 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
           </DrawerContent>
       </Drawer>
         {viewportMode === "tablet" ? <SheetContent aria-label="Navegación" className="w-60! max-w-60! gap-4 p-3" side="left">
-          <SheetHeader className="px-2 pt-2"><BrandMark className="mb-2 w-20" /><SheetTitle>Navegación</SheetTitle><SheetDescription>Planifica, registra y coordina.</SheetDescription></SheetHeader>
+          <SheetHeader className="px-2 pt-2"><ImadaLogo className="mb-2" size="drawer" /><SheetTitle>Navegación</SheetTitle><SheetDescription>Planifica, registra y coordina.</SheetDescription></SheetHeader>
           <nav aria-label="Navegación ampliada" className="space-y-1">{navigationItems.map((item) => <NavigationLink key={item.href} {...item} onNavigate={() => setExpandedPath(null)} pathname={pathname} />)}</nav>
           <div className="mt-auto border-t border-border pt-4"><UserIdentity user={user} /></div>
         </SheetContent> : null}

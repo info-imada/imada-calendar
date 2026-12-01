@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ send: vi.fn(), constructor: vi.fn() }));
@@ -10,6 +11,7 @@ vi.mock("resend", () => ({
 }));
 
 import { resetResendClientForTests, sendEmail } from "@/lib/email/resend";
+import { buildPasswordRecoveryEmail } from "@/lib/email/templates/account-email";
 
 describe("sendEmail", () => {
   beforeEach(() => {
@@ -43,16 +45,22 @@ describe("sendEmail", () => {
     );
   });
 
-  it("sends the exact CID referenced by the template alongside a PDF attachment", async () => {
+  it("attaches the PNG bytes for each logo CID in the template alongside the PDF", async () => {
     mocks.send.mockResolvedValue({ data: { id: "logo-mail" }, error: null });
-    const html = '<img src="cid:imada-corporate-logo" alt="IMADA">';
+    const { html } = buildPasswordRecoveryEmail("https://example.invalid/recover-password#fixture");
     const pdf = { filename: "registro-de-tarea.pdf", content: Buffer.from("fixture"), contentType: "application/pdf" };
     await sendEmail({ to: ["native@example.invalid"], subject: "Marca IMADA", text: "Registro de Tarea IMADA", html, attachments: [pdf] });
+    expect([...html.matchAll(/src="cid:([^"]+)"/g)].map((match) => match[1])).toEqual(["imada-corporate-logo", "imada-corporate-logo-dark"]);
+    expect(html).toContain("prefers-color-scheme: dark");
+    expect(html).toContain("<!--[if !mso]><!-->");
+    expect(html).not.toMatch(/<img\b[^>]*\bsrc="(https?:|\/)/i);
+    const [light, dark] = await Promise.all([readFile("public/brand/imada-light.png", "base64"), readFile("public/brand/imada-dark.png", "base64")]);
     expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({
       html,
-      attachments: [pdf, expect.objectContaining({
-        filename: "imada-logo-document.jpg", contentId: "imada-corporate-logo", contentType: "image/jpeg", content: expect.stringMatching(/^\/9j\//),
-      })],
+      attachments: [pdf,
+        { filename: "imada-light.png", contentId: "imada-corporate-logo", contentType: "image/png", content: light },
+        { filename: "imada-dark.png", contentId: "imada-corporate-logo-dark", contentType: "image/png", content: dark },
+      ],
     }));
   });
 
