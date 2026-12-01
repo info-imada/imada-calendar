@@ -18,7 +18,7 @@ describe("work log email", () => {
     expect(content.text).not.toContain("COMPLETED");
     expect(content.html).toContain("/work-logs?record=calendar%3Alog-1");
     expect(content.html).toContain("Revisión &lt;segura&gt;");
-    expect(content.html).toContain('src="https://calendar.example.com/imada-logo.jpg"');
+    expect(content.html).toContain('src="cid:imada-corporate-logo"');
     expect(content.html).toContain('alt="IMADA"');
     expect(content.html).toContain("© 2026 IMADA. Todos los derechos reservados.");
   });

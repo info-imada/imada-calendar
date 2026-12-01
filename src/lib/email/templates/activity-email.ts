@@ -1,6 +1,5 @@
 import type { ActivityNotificationPayload } from "@/lib/notifications/types";
 import { buildBaseEmail, type EmailContent } from "@/lib/email/templates/base-email";
-import { IMADA_BRAND } from "@/lib/brand/imada";
 import { formatActivityStatus, formatDateTime, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 
 const copy = {
@@ -40,7 +39,6 @@ export function buildActivityEmail(
     ],
     actionLabel: "Ver actividad",
     actionUrl: url.toString(),
-    logoUrl: IMADA_BRAND.absoluteLogoUrl(appUrl),
   });
   return { subject: `${title}: ${payload.activity.title}`, ...base };
 }

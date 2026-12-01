@@ -22,7 +22,7 @@ describe("email templates", () => {
     expect(content.html).toContain("min-height:44px");
     expect(content.html).toContain("Revisión &lt;urgente&gt;");
     expect(content.text).toContain("https://calendar.example.com/activities/act-1");
-    expect(content.html).toContain('src="https://calendar.example.com/imada-logo.jpg"');
+    expect(content.html).toContain('src="cid:imada-corporate-logo"');
     expect(content.html).toContain('alt="IMADA"');
     expect(content.html).toContain("© 2026 IMADA. Todos los derechos reservados.");
     expect(content.html).not.toContain("© 2026 Combilift. Todos los derechos reservados.");
@@ -36,7 +36,7 @@ describe("email templates", () => {
     expect(content.text).toContain("20 minutos");
     expect(content.html).toContain("/recover-password#");
     expect(content.text).toContain("Cuenta local");
-    expect(content.html).toContain('src="https://calendar.example.com/imada-logo.jpg"');
+    expect(content.html).toContain('src="cid:imada-corporate-logo"');
     expect(content.html).toContain('alt="IMADA"');
   });
 });

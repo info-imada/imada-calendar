@@ -28,7 +28,6 @@ export function buildBaseEmail(input: {
   actionLabel?: string;
   actionUrl?: string;
   note?: string;
-  logoUrl: string;
   contentHtml?: string;
 }): { html: string; text: string } {
   const details = input.details.filter((item) => item.value);
@@ -37,15 +36,49 @@ export function buildBaseEmail(input: {
       ({ label, value }) => `<tr><td style="padding:12px 20px;border-bottom:1px solid ${DESIGN.colors.gray200};font-family:${DESIGN.fontFamily};font-size:12px;font-weight:400;color:${DESIGN.colors.gray600};width:38%;vertical-align:top;background-color:${DESIGN.colors.gray50}">${escapeHtml(label)}</td><td style="padding:12px 20px;border-bottom:1px solid ${DESIGN.colors.gray200};font-family:${DESIGN.fontFamily};font-size:14px;color:${DESIGN.colors.gray900};font-weight:400;line-height:1.5;word-break:break-word;background-color:${DESIGN.colors.white}">${escapeHtml(value ?? "")}</td></tr>`,
     )
     .join("");
+  const actionLabel = input.actionLabel ?? `Abrir ${IMADA_BRAND.productName}`;
   const action = input.actionUrl
-    ? `<table role="presentation" width="100%"><tr><td align="center" style="padding-top:22px"><a href="${escapeHtml(input.actionUrl)}" style="display:inline-block;min-height:44px;box-sizing:border-box;padding:13px 24px;border-radius:8px;background-color:${DESIGN.colors.primary};font-family:${DESIGN.fontFamily};color:${DESIGN.colors.gray900};text-decoration:none;font-size:14px;font-weight:700">${escapeHtml(input.actionLabel ?? "Abrir Registro de Tarea IMADA")}</a></td></tr></table>`
+    ? `<table role="presentation" width="100%"><tr><td align="center" style="padding-top:22px"><a href="${escapeHtml(input.actionUrl)}" style="display:inline-block;min-height:44px;box-sizing:border-box;padding:13px 24px;border-radius:8px;background-color:${DESIGN.colors.primary};font-family:${DESIGN.fontFamily};color:${DESIGN.colors.gray900};text-decoration:none;font-size:14px;font-weight:700">${escapeHtml(actionLabel)}</a></td></tr></table>`
     : "";
   const note = input.note
     ? `<p style="margin:20px 0 0;font-family:${DESIGN.fontFamily};color:${DESIGN.colors.gray600};font-size:13px;line-height:1.6">${escapeHtml(input.note)}</p>`
     : "";
 
+  const documentTitle = escapeHtml(input.title);
+  const brandName = escapeHtml(IMADA_BRAND.productName);
+  const detailsTable = detailRows ? `<table width="100%" cellspacing="0" cellpadding="0" style="border:1px solid ${DESIGN.colors.gray300};border-collapse:separate">${detailRows}</table>` : "";
+
   return {
-    html: `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background-color:${DESIGN.colors.gray100};font-family:${DESIGN.fontFamily};color:${DESIGN.colors.gray800};-webkit-font-smoothing:antialiased"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;background-color:${DESIGN.colors.gray100}"><tr><td align="center" style="padding:20px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;max-width:640px;table-layout:fixed;margin:0 auto;background-color:${DESIGN.colors.white};border:1px solid ${DESIGN.colors.gray300};border-radius:12px;overflow:hidden"><tr><td align="center" style="background-color:${DESIGN.colors.primary};padding:18px 24px"><img src="${escapeHtml(input.logoUrl)}" alt="${escapeHtml(IMADA_BRAND.logoAlt)}" width="118" style="max-width:118px;height:auto;display:block;margin-bottom:8px"><h1 style="margin:0;font-family:${DESIGN.fontFamily};font-size:18px;font-weight:700;line-height:1.3;color:${DESIGN.colors.gray900}">${escapeHtml(input.title)}</h1></td></tr><tr><td style="padding:20px"><p style="margin:0 0 16px;font-family:${DESIGN.fontFamily};font-size:14px;line-height:1.6;color:${DESIGN.colors.gray700}">${escapeHtml(input.intro)}</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;border:1px solid ${DESIGN.colors.gray300};border-radius:8px;overflow:hidden;border-collapse:separate">${detailRows}</table>${input.contentHtml ?? ""}${action}${note}</td></tr><tr><td align="center" style="padding:16px 24px;background-color:${DESIGN.colors.gray100};border-top:1px solid ${DESIGN.colors.gray200}"><p style="margin:0 0 4px;font-family:${DESIGN.fontFamily};font-size:11px;line-height:1.5;color:${DESIGN.colors.gray600}">Mensaje automático de <strong style="color:${DESIGN.colors.gray700}">Registro de Tarea IMADA</strong></p><p style="margin:0;font-family:${DESIGN.fontFamily};font-size:10px;color:${DESIGN.colors.gray600}">© ${new Date().getFullYear()} ${IMADA_BRAND.name}. ${IMADA_BRAND.footerText}</p></td></tr></table></td></tr></table></body></html>`,
+    html: `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>${documentTitle}</title>
+</head>
+<body style="margin:0;padding:0;background-color:${DESIGN.colors.gray100};font-family:${DESIGN.fontFamily};color:${DESIGN.colors.gray800}">
+  <div aria-hidden="true" style="display:none;max-height:0;overflow:hidden;mso-hide:all">${escapeHtml(input.intro)}</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+    <tr><td align="center" style="padding:20px 12px">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;table-layout:fixed;background-color:${DESIGN.colors.white};border:1px solid ${DESIGN.colors.gray300};border-top:4px solid ${DESIGN.colors.primary}">
+        <tr><td align="center" style="padding:18px 20px;border-bottom:1px solid ${DESIGN.colors.gray200}">
+          <img src="cid:${IMADA_BRAND.emailLogoContentId}" alt="${escapeHtml(IMADA_BRAND.logoAlt)}" width="120" height="75" style="display:block;width:120px;height:auto;margin:0 auto">
+          <p style="margin:8px 0 0;font-size:13px;font-weight:700;color:${DESIGN.colors.gray700}">${brandName}</p>
+        </td></tr>
+        <tr><td style="padding:20px">
+          <h1 style="margin:0 0 12px;font-size:22px;line-height:1.25;color:${DESIGN.colors.gray900}">${documentTitle}</h1>
+          <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:${DESIGN.colors.gray700}">${escapeHtml(input.intro)}</p>
+          ${detailsTable}${input.contentHtml ?? ""}${action}${note}
+        </td></tr>
+        <tr><td align="center" style="padding:16px 20px;background-color:${DESIGN.colors.gray100};border-top:1px solid ${DESIGN.colors.gray200}">
+          <p style="margin:0;font-size:12px;line-height:1.5;color:${DESIGN.colors.gray700}">Mensaje automático de ${brandName}</p>
+          <p style="margin:4px 0 0;font-size:11px;line-height:1.5;color:${DESIGN.colors.gray700}">© ${new Date().getFullYear()} ${IMADA_BRAND.name}. ${IMADA_BRAND.footerText}</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`,
     text: [
       input.title,
       "=".repeat(input.title.length),
@@ -54,9 +87,11 @@ export function buildBaseEmail(input: {
       "",
       ...details.map(({ label, value }) => `${label}: ${value}`),
       ...(input.actionUrl
-        ? ["", `${input.actionLabel ?? "Abrir Registro de Tarea IMADA"}: ${input.actionUrl}`]
+        ? ["", `${actionLabel}: ${input.actionUrl}`]
         : []),
       ...(input.note ? ["", input.note] : []),
+      "",
+      `Mensaje automático de ${IMADA_BRAND.productName}`,
     ].join("\n"),
   };
 }

@@ -37,18 +37,22 @@ describe("sendEmail", () => {
     expect(mocks.send).toHaveBeenCalledWith(
       expect.objectContaining({
         cc: ["admin@example.com"],
-        from: "Calendar <calendar@example.com>",
+        from: "Registro de Tarea IMADA <calendar@example.com>",
         to: ["tech@example.com"],
       }),
     );
   });
 
-  it("embeds the official logo instead of requiring a mail client to authenticate to the app", async () => {
+  it("sends the exact CID referenced by the template alongside a PDF attachment", async () => {
     mocks.send.mockResolvedValue({ data: { id: "logo-mail" }, error: null });
-    await sendEmail({ to: ["native@example.invalid"], subject: "Marca IMADA", text: "Registro de Tarea IMADA", html: '<img src="https://calendar.example.com/imada-logo.jpg" alt="IMADA">' });
+    const html = '<img src="cid:imada-corporate-logo" alt="IMADA">';
+    const pdf = { filename: "registro-de-tarea.pdf", content: Buffer.from("fixture"), contentType: "application/pdf" };
+    await sendEmail({ to: ["native@example.invalid"], subject: "Marca IMADA", text: "Registro de Tarea IMADA", html, attachments: [pdf] });
     expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({
-      html: '<img src="cid:imada-corporate-logo" alt="IMADA">',
-      attachments: [expect.objectContaining({ contentId: "imada-corporate-logo", contentType: "image/jpeg", content: expect.any(Buffer) })],
+      html,
+      attachments: [pdf, expect.objectContaining({
+        filename: "imada-logo-document.jpg", contentId: "imada-corporate-logo", contentType: "image/jpeg", content: expect.stringMatching(/^\/9j\//),
+      })],
     }));
   });
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { PrismaMariaDb } from "@prisma/adapter-mariadb";
@@ -18,10 +18,9 @@ const email = (role: string) => `${role.toLowerCase()}-${run}@example.invalid`;
 let activityId: string;
 let outOfScopeActivityId: string;
 let calendarWorkLogId: string;
-let historicalUserId: string;
 let prisma: PrismaClient;
 let fakeResend: Server | undefined;
-type SyntheticMessage = { to: string[]; subject: string; text: string; attachments?: { filename: string; content: string }[] };
+type SyntheticMessage = { from: string; to: string[]; subject: string; text: string; html?: string; attachments?: { filename: string; content: string; content_id?: string; content_type?: string }[] };
 const mailbox: SyntheticMessage[] = [];
 
 function documentText(document: PDFDocument) {
@@ -61,7 +60,6 @@ test.beforeAll(async () => {
       credential: kind === "historical" || kind === "recoverable" ? undefined : { create: { passwordHash: hash, mustChangePassword: false } },
     },
   })));
-  historicalUserId = historical.id;
   await prisma.$executeRaw`INSERT INTO users (name,email,password) VALUES ('Browser Synthetic', ${email("historical")}, ${hash.replace(/^\$2b\$/, "$2y$")})`;
   const [owner] = await prisma.$queryRaw<{ id: bigint }[]>`SELECT id FROM users WHERE email = ${email("historical")}`;
   await prisma.legacyIdentity.create({
@@ -679,7 +677,11 @@ test("an administrator invites a native user and the activation link works once"
   const invitation = () => mailbox.find(message => message.to.includes(recipient) && message.subject.includes("Bienvenido"));
   await expect.poll(invitation).toBeTruthy();
   const message = invitation()!;
-  expect(message.attachments?.some(item => item.filename === "imada-logo.jpg")).toBe(true);
+  expect(message.from).toMatch(/^Registro de Tarea IMADA </);
+  expect(message.html).toContain('src="cid:imada-corporate-logo"');
+  const logo = message.attachments?.find(item => item.content_id === "imada-corporate-logo");
+  expect(logo).toMatchObject({ filename: "imada-logo-document.jpg", content_type: "image/jpeg" });
+  expect(logo?.content).toEqual(await readFile("public/imada-logo-document.jpg", "base64"));
   const link = message.text.match(/http:\/\/127\.0\.0\.1:39261\/recover-password#[A-Za-z0-9_-]{43}/)?.[0];
   expect(link).toBeTruthy();
   const fallback = form.locator("code");

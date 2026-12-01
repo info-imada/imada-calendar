@@ -35,13 +35,12 @@ export function buildAccountEmail(
     note: options?.recoveryUrl
       ? "Este enlace es de un solo uso y vence en 20 minutos. Si no lo solicitaste, puedes ignorar este correo. La activación de tu cuenta depende de su estado de acceso."
       : undefined,
-    logoUrl: IMADA_BRAND.absoluteLogoUrl(appUrl),
   });
   return { subject: title, ...base };
 }
 
-export function buildPasswordRecoveryEmail(appUrl: string, recoveryUrl: string): EmailContent {
-  const title = "Recupera tu acceso a Registro de Tarea IMADA";
+export function buildPasswordRecoveryEmail(recoveryUrl: string): EmailContent {
+  const title = `Recupera tu acceso a ${IMADA_BRAND.productName}`;
   return { subject: title, ...buildBaseEmail({
     title,
     intro: "Abre este enlace para elegir una nueva contraseña.",
@@ -49,6 +48,5 @@ export function buildPasswordRecoveryEmail(appUrl: string, recoveryUrl: string):
     actionLabel: "Elige tu contraseña",
     actionUrl: recoveryUrl,
     note: "Este enlace es de un solo uso y vence en 20 minutos. Si no lo solicitaste, ignora este correo.",
-    logoUrl: IMADA_BRAND.absoluteLogoUrl(appUrl),
   }) };
 }

@@ -2,7 +2,6 @@ import { buildBaseEmail, type EmailContent } from "@/lib/email/templates/base-em
 import type { WorkLogNotificationPayload } from "@/lib/notifications/types";
 import { escapeHtml } from "@/lib/email/escape-html";
 import { buildEmailAttachmentUrl } from "@/lib/storage/email-attachment-capability";
-import { IMADA_BRAND } from "@/lib/brand/imada";
 import { formatDate, formatDateTime, formatDuration, formatWorkLogStatus, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 
 const copy = {
@@ -44,7 +43,6 @@ export function buildWorkLogEmail(payload: WorkLogNotificationPayload, appUrl: s
     actionLabel: "Ver registro",
     actionUrl: workLogUrl,
     note: `Zona horaria: ${workLog.timezone}`,
-    logoUrl: IMADA_BRAND.absoluteLogoUrl(appUrl),
     contentHtml: gallery ? `<h2 style="margin:24px 0 0;font-size:15px;color:#212121">Archivos</h2><div>${gallery}</div>` : undefined,
   });
   return { subject: `${title}: ${workLog.customer ?? "Trabajo"}`, ...base };

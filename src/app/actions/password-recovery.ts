@@ -23,7 +23,7 @@ export async function requestHistoricalPasswordRecovery(input: unknown) {
           to: [recovery.email],
           cc: [],
           sensitive: true,
-          ...buildPasswordRecoveryEmail(appUrl, buildRecoveryLink(appUrl, recovery.token)),
+          ...buildPasswordRecoveryEmail(buildRecoveryLink(appUrl, recovery.token)),
         });
       } catch {
         // A public response must not distinguish delivery, account or storage errors.

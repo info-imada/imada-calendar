@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Resend } from "resend";
 
+import { IMADA_BRAND } from "@/lib/brand/imada";
 import { getEmailConfig } from "@/lib/email/config";
 import { isolatedResendBaseUrl } from "@/lib/email/isolated-provider";
 import { sanitizeHeader } from "@/lib/email/escape-html";
@@ -59,21 +60,26 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
     const replyTo = input.replyTo
       ? sanitizeHeader(input.replyTo)
       : config.replyTo;
-    // Embed the corporate logo: mail clients need not fetch a protected app URL.
-    // Only this application-owned asset is eligible; never fetch arbitrary URLs.
     let html = input.html;
-    const attachments = input.attachments?.map(attachment => ({ ...attachment })) ?? [];
-    const publicLogo = new URL("/imada-logo.jpg", config.appUrl).href;
-    let inlineLogo: { filename: string; content: Buffer; contentType: string; contentId: string } | undefined;
-    if (html?.includes(publicLogo)) {
+    let inlineLogo: { filename: string; content: string; contentType: string; contentId: string } | undefined;
+    const logoSource = `src="cid:${IMADA_BRAND.emailLogoContentId}"`;
+    if (html?.includes(logoSource)) {
       try {
-        const content = await readFile(path.join(process.cwd(), "public", "imada-logo.jpg"));
-        inlineLogo = { filename: "imada-logo.jpg", content, contentType: "image/jpeg", contentId: "imada-corporate-logo" };
-        html = html.replaceAll(publicLogo, "cid:imada-corporate-logo");
+        inlineLogo = {
+          filename: path.basename(IMADA_BRAND.emailLogoPath),
+          content: await readFile(path.join(process.cwd(), "public", IMADA_BRAND.emailLogoPath), "base64"),
+          contentType: "image/jpeg",
+          contentId: IMADA_BRAND.emailLogoContentId,
+        };
       } catch {
-        // The public HTTPS URL remains a compatible fallback if packaging fails.
+        html = html.replace(new RegExp(`<img ${logoSource}[^>]*>`), "");
       }
     }
+    const attachments = input.attachments?.map((attachment) => ({
+      filename: sanitizeHeader(attachment.filename),
+      content: attachment.content,
+      contentType: attachment.contentType,
+    })) ?? [];
     const { data, error } = await getResendClient(config.apiKey).emails.send({
       from: config.from,
       to: recipients.to,
@@ -82,11 +88,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
       html,
       text: input.text,
       replyTo,
-      attachments: [...attachments.map((attachment) => ({
-        filename: sanitizeHeader(attachment.filename),
-        content: attachment.content,
-        contentType: attachment.contentType,
-      })), ...(inlineLogo ? [inlineLogo] : [])],
+      attachments: inlineLogo ? [...attachments, inlineLogo] : attachments,
     });
     if (error) return { success: false, error: error.message };
     return { success: true, id: data?.id ?? "" };
