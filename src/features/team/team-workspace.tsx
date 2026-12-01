@@ -1,10 +1,13 @@
 "use client";
 
+import { useClientReady } from "@/hooks/use-client-ready";
+
+import { collectionHref, useCollectionSearch } from "@/hooks/use-collection-search";
+import { CollectionPagination } from "@/components/product/collection-pagination";
 import { useMemo, useState, useTransition } from "react";
 import {
   CopyIcon,
   ChevronRightIcon,
-  ChevronLeftIcon,
   ArrowDownUpIcon,
   KeyRoundIcon,
   LockKeyholeIcon,
@@ -99,7 +102,18 @@ export type TeamMember = {
   }[];
 };
 
+export type TeamDirectory = {
+  query: string;
+  status: "ALL" | AccessStatus;
+  order: "original" | "asc" | "desc";
+  page: number;
+  pageSize: number;
+  total: number;
+  overallTotal?: number;
+};
+
 export type TeamWorkspaceModel = {
+  directory?: TeamDirectory;
   currentUserId: string;
   canManageUsers: boolean;
   isGlobalAdmin: boolean;
@@ -849,8 +863,7 @@ function MemberDetail({
                       </code>
                       <Button
                         onClick={() => {
-                          void navigator.clipboard.writeText(temporaryPassword);
-                          toast.success("Contraseña copiada");
+                          void navigator.clipboard.writeText(temporaryPassword).then(() => toast.success("Contraseña copiada")).catch(() => toast.error("No pudimos copiar la contraseña. Selecciónala y cópiala manualmente."));
                         }}
                         size="sm"
                         variant="outline"
@@ -887,10 +900,12 @@ export function TeamWorkspace({
     countries: [],
   };
   const router = useRouter();
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<"ALL" | AccessStatus>("ALL");
+  // A controlled search must wait until React can keep its first input event.
+  const searchReady = useClientReady();
+  const directory = workspace.directory;
+  const [localStatus, setStatus] = useState<TeamDirectory["status"]>("ALL");
   const [page, setPage] = useState(1);
-  const [order, setOrder] = useState("original");
+  const [localOrder, setOrder] = useState<TeamDirectory["order"]>("original");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [managedEditor, setManagedEditor] = useState<{
     member?: TeamMember;
@@ -902,7 +917,21 @@ export function TeamWorkspace({
   const selectedMember =
     workspace.members.find((member) => member.id === selectedId) ?? null;
 
+  const status = directory?.status ?? localStatus;
+  const order = directory?.order ?? localOrder;
+
+  const href = (next: { query: string; status: TeamDirectory["status"]; order: TeamDirectory["order"]; page: number }) =>
+    collectionHref("/team", { q: next.query.trim(), status: next.status === "ALL" ? undefined : next.status,
+      order: next.order === "original" ? undefined : next.order, page: next.page > 1 ? next.page : undefined });
+  const search = useCollectionSearch(directory?.query, (query) => href({ query, status, order, page: 1 }));
+  const { query, setQuery, pending: navigating } = search;
+
+  function navigate(next: Parameters<typeof href>[0]) {
+    search.navigate(href(next));
+  }
+
   const filteredMembers = useMemo(() => {
+    if (directory) return workspace.members;
     const normalizedQuery = query.trim().toLocaleLowerCase();
     const matches = workspace.members.filter((member) => {
       const scopes = member.assignments?.map(
@@ -923,11 +952,23 @@ export function TeamWorkspace({
       matches.sort((a, b) => direction * a.name.localeCompare(b.name, "es", { sensitivity: "base", numeric: true }));
     }
     return matches;
-  }, [query, status, order, workspace.members]);
-  const pageSize = 12;
-  const pageCount = Math.max(1, Math.ceil(filteredMembers.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
+  }, [directory, query, status, order, workspace.members]);
+  const pageSize = directory?.pageSize ?? 20;
+  const total = directory?.total ?? filteredMembers.length;
+  const overallTotal = directory?.overallTotal ?? workspace.members.length;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const currentPage = directory?.page ?? Math.min(page, pageCount);
   const start = (currentPage - 1) * pageSize;
+  const visibleMembers = directory ? filteredMembers : filteredMembers.slice(start, start + pageSize);
+
+  function goToPage(next: number) {
+    if (directory) navigate({ query, status, order, page: next });
+    else setPage(next);
+  }
+
+  const pagination = pageCount > 1 ? <CollectionPagination label="Páginas del equipo" page={currentPage} pageCount={pageCount} pageSize={pageSize} total={total} noun="personas" pending={navigating}
+    canNext={currentPage < pageCount} onPrevious={() => goToPage(currentPage - 1)} onNext={() => goToPage(currentPage + 1)} onPage={goToPage} /> : null;
+
   const statusOptions = [["ALL", "Todos"], ["ACTIVE", "Activos"], ["PENDING", "Pendientes"], ["SUSPENDED", "Suspendidos"]] as const;
   const activeFilterCount = (query.trim() ? 1 : 0) + (status !== "ALL" ? 1 : 0);
 
@@ -958,8 +999,8 @@ export function TeamWorkspace({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="page-heading-compact">Equipo y accesos</h1>
-            <span className="border-l pl-2.5 text-sm tabular-nums text-muted-foreground">
-              {workspace.members.length} {workspace.members.length === 1 ? "persona" : "personas"}
+            <span className="rounded-md bg-muted px-2 py-1 text-xs tabular-nums text-muted-foreground">
+              {overallTotal} {overallTotal === 1 ? "persona" : "personas"}
             </span>
           </div>
         </div>
@@ -976,16 +1017,16 @@ export function TeamWorkspace({
               {statusOptions.map(([value, label]) => (
                 <button type="button" key={value} aria-pressed={status === value}
                   className="min-h-11 border-b-2 border-transparent px-0.5 text-sm text-muted-foreground aria-pressed:border-brand aria-pressed:font-semibold aria-pressed:text-foreground"
-                  onClick={() => { setStatus(value); setPage(1); }}>{label}</button>
+                  onClick={() => { if (directory) navigate({ query, status: value, order, page: 1 }); else { setStatus(value); setPage(1); } }}>{label}</button>
               ))}
             </div>
             <div className="flex w-full min-w-0 items-center gap-2 lg:w-auto">
               <div className="relative min-w-0 flex-1 lg:w-72">
                 <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input aria-label="Buscar personas" className="min-h-11 pl-9 xl:min-h-9" placeholder="Nombre, correo o alcance" value={query}
+                <Input aria-label="Buscar personas" className="min-h-11 pl-9 xl:min-h-9" disabled={!searchReady} placeholder="Nombre, correo o alcance" value={query} maxLength={160}
                   onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
               </div>
-              <Select items={{ original: "Estado y nombre", asc: "Nombre A–Z", desc: "Nombre Z–A" }} value={order} onValueChange={(value) => { setOrder(value ?? "original"); setPage(1); }}>
+              <Select items={{ original: "Estado y nombre", asc: "Nombre A–Z", desc: "Nombre Z–A" }} value={order} onValueChange={(value) => { const next = value === "asc" || value === "desc" ? value : "original"; if (directory) navigate({ query, status, order: next, page: 1 }); else { setOrder(next); setPage(1); } }}>
                 <SelectTrigger aria-label="Ordenar personas" title="Ordenar personas" className="min-h-11 shrink-0 max-sm:size-11 max-sm:justify-center max-sm:p-0 max-sm:[&>svg:last-child]:hidden xl:min-h-9"><ArrowDownUpIcon aria-hidden="true" /><SelectValue className="max-sm:sr-only" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="original">Estado y nombre</SelectItem>
@@ -999,12 +1040,13 @@ export function TeamWorkspace({
 
       {activeFilterCount ? (
         <p className="border-t px-4 py-2 text-xs text-muted-foreground" role="status">
-          {filteredMembers.length} de {workspace.members.length} personas <Button size="sm" variant="ghost" onClick={() => { setQuery(""); setStatus("ALL"); setPage(1); }}>Limpiar todo</Button>
+          {total} de {overallTotal} personas <Button size="sm" variant="ghost" onClick={() => { setQuery(""); if (directory) navigate({ query: "", status: "ALL", order, page: 1 }); else { setStatus("ALL"); setPage(1); } }}>Limpiar todo</Button>
         </p>
       ) : null}
-      <table aria-label="Personas del equipo" className="block w-full text-left md:table md:table-fixed">
+      {pagination}
+      <table aria-busy={navigating} aria-label="Personas del equipo" className="block w-full text-left md:table md:table-fixed">
         <thead className="sr-only md:not-sr-only">
-          <tr className="border-y bg-muted/55 text-xs font-semibold text-muted-foreground">
+          <tr className="border-y border-border-subtle bg-muted/55 text-sm font-semibold text-muted-foreground">
             <th className="w-[40%] px-2 py-3" scope="col">Persona</th>
             <th className="w-[15%] px-3 py-3" scope="col">Estado</th>
             <th className="w-[25%] px-3 py-3" scope="col">Roles y alcance</th>
@@ -1012,7 +1054,7 @@ export function TeamWorkspace({
           </tr>
         </thead>
         <tbody className="block divide-y border-t md:table-row-group md:border-t-0">
-          {filteredMembers.slice(start, start + pageSize).map((member) => {
+          {visibleMembers.map((member) => {
             const accessStatus = member.accessStatus ?? "ACTIVE";
             const rolesByScope = new Map<string, Set<string>>();
             for (const assignment of member.assignments ?? []) {
@@ -1032,7 +1074,7 @@ export function TeamWorkspace({
                       <AvatarFallback className="bg-muted font-semibold text-foreground">{initials(member.name)}</AvatarFallback>
                     </Avatar>
                     <span className="min-w-0">
-                      <span className="block truncate text-sm font-semibold leading-snug" title={member.name}>{member.name}</span>
+                      <span className="block wrap-anywhere text-sm font-semibold leading-snug md:truncate" title={member.name}>{member.name}</span>
                       <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={member.email}>{member.email}</span>
                     </span>
                     <ChevronRightIcon aria-hidden="true" className="ml-auto size-4 shrink-0 text-muted-foreground" />
@@ -1056,14 +1098,7 @@ export function TeamWorkspace({
           })}
         </tbody>
       </table>
-      {pageCount > 1 && <nav aria-label="Páginas del equipo" className="flex items-center justify-between gap-2 border-t py-3">
-        <span className="text-xs tabular-nums text-muted-foreground" role="status">{start + 1}–{Math.min(start + pageSize, filteredMembers.length)} de {filteredMembers.length} personas</span>
-        <div className="flex items-center gap-2">
-          <Button aria-label="Página anterior" size="icon-sm" variant="outline" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}><ChevronLeftIcon /></Button>
-          <span className="text-sm tabular-nums">{currentPage} / {pageCount}</span>
-          <Button aria-label="Página siguiente" size="icon-sm" variant="outline" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}><ChevronRightIcon /></Button>
-        </div>
-      </nav>}
+      {pagination}
       {!filteredMembers.length ? (
         <p className="px-4 py-10 text-center text-sm text-muted-foreground">No hay usuarios que coincidan con los filtros.</p>
       ) : null}

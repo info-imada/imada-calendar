@@ -16,7 +16,7 @@ export function getEmailConfig(): EmailConfig {
   if (!apiKey || !fromEmail || !appUrl) throw new Error("EMAIL_NOT_CONFIGURED");
 
   const fromName = sanitizeHeader(
-    process.env.RESEND_FROM_NAME?.trim() || "Calendar",
+    process.env.RESEND_FROM_NAME?.trim() || "Registro de Tarea IMADA",
   );
   const replyTo = process.env.RESEND_REPLY_TO?.trim();
 

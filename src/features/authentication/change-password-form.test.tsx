@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ changePassword: vi.fn(), signOut: vi.fn() }));
 vi.mock("@/app/actions/authentication", () => ({ changePassword: mocks.changePassword }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("next-auth/react", () => ({ signOut: mocks.signOut }));
 
 import { ChangePasswordForm } from "@/features/authentication/change-password-form";
@@ -40,7 +41,7 @@ describe("ChangePasswordForm", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toBeVisible());
     expect(screen.getByLabelText("Nueva contraseña")).toHaveValue("long-password-123");
     fireEvent.click(screen.getByRole("button", { name: "Guardar y continuar" }));
-    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledWith({ callbackUrl: "/login" }));
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledWith({ redirect: false }));
   });
 
   it("explains why a linked account cannot change only its Calendar password", async () => {

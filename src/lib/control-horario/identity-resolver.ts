@@ -40,6 +40,10 @@ function parseLegacyUserId(value: string) {
   return id > 0n ? id : null;
 }
 
+export function linkedControlHorarioUserId(identity: Pick<LegacyIdentityRecord, "source" | "legacyUserId"> | null) {
+  return identity?.source === CONTROL_HORARIO_SOURCE ? parseLegacyUserId(identity.legacyUserId) : null;
+}
+
 /**
  * The Calendar session only identifies a Calendar user. This resolver is the
  * sole boundary that maps it to `users.id`; browser input never participates.
@@ -53,9 +57,7 @@ export async function resolveControlHorarioIdentity(
 ): Promise<ControlHorarioUserIdentity> {
   const identity = await (dependencies.identityStore ?? prismaIdentityStore)
     .findByCalendarUserId(calendarUserId);
-  const legacyUserId = identity && identity.source === CONTROL_HORARIO_SOURCE
-    ? parseLegacyUserId(identity.legacyUserId)
-    : null;
+  const legacyUserId = linkedControlHorarioUserId(identity);
 
   if (!identity || !legacyUserId) {
     throw new ControlHorarioDomainError(

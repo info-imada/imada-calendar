@@ -91,20 +91,23 @@ export async function getNotificationInbox(
   transaction: Prisma.TransactionClient,
   userId: string,
   limit = 8,
-): Promise<{ unreadCount: number; items: NotificationInboxItem[] }> {
+  page?: number,
+): Promise<{ unreadCount: number; items: NotificationInboxItem[]; page?: number; hasNextPage?: boolean }> {
   const take = Math.min(Math.max(limit, 1), 20);
   const [unreadCount, items] = await Promise.all([
     transaction.notification.count({ where: { userId, readAt: null } }),
     transaction.notification.findMany({
       where: { userId },
-      orderBy: { createdAt: "desc" },
-      take,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      ...(page === undefined ? {} : { skip: (page - 1) * take }),
+      take: page === undefined ? take : take + 1,
       select: { id: true, title: true, body: true, href: true, readAt: true, createdAt: true },
     }),
   ]);
   return {
     unreadCount,
-    items: items.map((item) => ({
+    ...(page === undefined ? {} : { page, hasNextPage: items.length > take }),
+    items: items.slice(0, take).map((item) => ({
       ...item,
       // A notification may predate the href guard. Sanitize again at the
       // presentation boundary so persisted historical data cannot turn the

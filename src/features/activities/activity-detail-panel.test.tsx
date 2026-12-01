@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   addActivityComment: vi.fn(),
   cancelActivity: vi.fn(),
   changeActivityStatus: vi.fn(),
+  listActivityEntries: vi.fn(),
   resynchronizeActivityWithWorkLog: vi.fn(),
   onEdit: vi.fn(),
   onOpenChange: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("@/app/actions/activities", () => ({
   addActivityComment: mocks.addActivityComment,
   cancelActivity: mocks.cancelActivity,
   changeActivityStatus: mocks.changeActivityStatus,
+  listActivityEntries: mocks.listActivityEntries,
   resynchronizeActivityWithWorkLog: mocks.resynchronizeActivityWithWorkLog,
 }));
 vi.mock("@/components/product/forms", () => ({
@@ -80,6 +82,23 @@ const linkedActivity: ActivityPresentation = {
 };
 
 describe("ActivityDetailPanel", () => {
+  it("reloads paged comments locally after saving without refreshing the Calendar route", async () => {
+    const comment = { id: "note-1", author: activity.createdBy, body: "Revisión confirmada", createdAt: activity.updatedAt };
+    const emptyPage = { success: true, page: 1, pageSize: 20, total: 0, comments: [], audit: [] };
+    mocks.refresh.mockClear();
+    mocks.addActivityComment.mockResolvedValue({ success: true, activityId: activity.id, commentId: comment.id });
+    mocks.listActivityEntries.mockResolvedValueOnce(emptyPage).mockResolvedValue({ ...emptyPage, total: 1, comments: [comment] });
+    render(<ActivityDetailPanel activity={{ ...activity, serverPagedEntries: true, capabilities: { ...activity.capabilities, canComment: true } }} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Comentarios" }));
+    await screen.findByText("Aún no hay comentarios internos.");
+    fireEvent.change(screen.getByLabelText("Comentario"), { target: { value: comment.body } });
+    fireEvent.click(screen.getByRole("button", { name: "Agregar comentario" }));
+
+    expect(await screen.findByText(comment.body)).toBeVisible();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
   it("keeps edit beside the overview instead of beneath secondary lifecycle details", () => {
     render(<ActivityDetailPanel activity={activity} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
     const overview = screen.getByRole("region", { name: "Datos principales de la actividad" });

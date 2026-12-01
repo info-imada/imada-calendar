@@ -1,5 +1,8 @@
 "use client";
 
+import { useClientReady } from "@/hooks/use-client-ready";
+
+import { PagedCollection } from "@/components/product/paged-collection";
 import {
   closestCorners,
   DndContext,
@@ -18,20 +21,19 @@ import {
   ClipboardCheckIcon,
   ClipboardListIcon,
   EllipsisIcon,
-  FilterXIcon,
   GripVerticalIcon,
   ListIcon,
   MoveRightIcon,
   PlusIcon,
   SearchIcon,
-  SlidersHorizontalIcon,
   XIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useOptimistic, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
+import { useEffect, useMemo, useOptimistic, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 
-import { changeActivityStatus } from "@/app/actions/activities";
+import { changeActivityStatus, findAgendaActivities } from "@/app/actions/activities";
+import { CollectionPagination } from "@/components/product/collection-pagination";
 import {
   ResponsiveDateRangePicker,
   type DateRange,
@@ -474,11 +476,13 @@ function ActivityKanban({
 
 function ActivityList({
   activities,
+  newestFirst = false,
   onMove,
   onOpen,
   statuses,
 }: {
   activities: ActivityPresentation[];
+  newestFirst?: boolean;
   onMove: (activityId: string, status: ActivityCatalogItem) => void;
   onOpen: (activity: ActivityPresentation) => void;
   statuses: ActivityCatalogItem[];
@@ -494,7 +498,7 @@ function ActivityList({
 
   return (
     <div className="space-y-5">
-      {[...groups.entries()].map(([date, groupedActivities]) => (
+      {(newestFirst ? [...groups.entries()].reverse() : [...groups.entries()]).map(([date, groupedActivities]) => (
         <section aria-labelledby={`agenda-date-${date}`} key={date}>
           <h2 aria-label={agendaDateFormatter.format(new Date(`${date}T12:00:00Z`))} className="border-b border-border pb-2 font-display" id={`agenda-date-${date}`}>
             <time dateTime={date} className="flex items-center gap-2">
@@ -615,13 +619,8 @@ function serverAgendaFilters() { return undefined; }
 
 export function AgendaView({ embedded = false, initialActivityId, leadingContent, model }: AgendaViewProps) {
   const router = useRouter();
-  const isMobile = useIsMobile();
   const [isPersisting, startPersisting] = useTransition();
-  const [activities, applyOptimisticStatus] = useOptimistic(
-    model.activities,
-    (current, update: { activityId: string; status: ActivityCatalogItem }) =>
-      applyAgendaStatus(current, update.activityId, update.status),
-  );
+  const searchReady = useClientReady();
   const [localFilters, setLocalFilters] = useState(defaultAgendaFilters);
   const historyFilters = useSyncExternalStore(subscribeAgendaFilters, readAgendaFilters, serverAgendaFilters);
   const filters = useMemo(
@@ -632,6 +631,45 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
   const dateRange = useMemo(() => from === undefined ? undefined : {
     from: new Date(from), to: to === undefined ? undefined : new Date(to),
   }, [from, to]);
+  const globalSearch = Boolean(model.supportsServerSearch && query.trim());
+  const searchKey = JSON.stringify(filters);
+  const [position, setPosition] = useState({ key: "", page: 1 });
+  const searchPage = position.key === searchKey ? position.page : 1;
+  const [searchRevision, retrySearch] = useState(0);
+  const [search, setSearch] = useState<{
+    key: string; page: number; revision: number; overview: ActivityPresentation[];
+    result: Awaited<ReturnType<typeof findAgendaActivities>>;
+  }>();
+  const matchingSearch = search?.key === searchKey && search.page === searchPage &&
+    search.revision === searchRevision && search.overview === model.activities ? search.result : undefined;
+  const searchResults = globalSearch && matchingSearch?.success ? matchingSearch : undefined;
+  const searchPending = globalSearch && !matchingSearch;
+
+  useEffect(() => {
+    if (!globalSearch) return;
+    let cancelled = false;
+    const start = dateRange?.from ? new Date(dateRange.from) : undefined;
+    const end = dateRange?.to ? new Date(dateRange.to) : undefined;
+    start?.setHours(0, 0, 0, 0);
+    end?.setHours(23, 59, 59, 999);
+    const settle = (result: Awaited<ReturnType<typeof findAgendaActivities>>) => {
+      if (!cancelled) setSearch({ key: searchKey, page: searchPage, revision: searchRevision, overview: model.activities, result });
+    };
+    const timer = setTimeout(() => {
+      findAgendaActivities({
+        query: query.trim(), country: country === "ALL" ? undefined : country,
+        technician: technician === "ALL" ? undefined : technician, status: status === "ALL" ? undefined : status,
+        priority: priority === "ALL" ? undefined : priority, quickFilter,
+        from: start?.getTime(), to: end?.getTime(), page: searchPage,
+      }).then(settle, () => settle({ success: false }));
+    }, 250);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [country, dateRange, globalSearch, model.activities, priority, query, quickFilter, searchKey, searchPage, searchRevision, status, technician]);
+
+  const [activities, applyOptimisticStatus] = useOptimistic(
+    globalSearch ? searchResults?.activities ?? [] : model.activities,
+    (current, update: { activityId: string; status: ActivityCatalogItem }) => applyAgendaStatus(current, update.activityId, update.status),
+  );
 
   function updateFilters(patch: Partial<AgendaHistoryFilters>) {
     const next = { ...filters, ...patch };
@@ -643,7 +681,6 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
     window.history.replaceState({ ...window.history.state, imadaAgenda: JSON.stringify(next) }, "");
     window.dispatchEvent(new Event(agendaFiltersEvent));
   }
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const view = useSyncExternalStore(
     subscribeToAgendaView,
     getAgendaViewSnapshot,
@@ -660,6 +697,7 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
   );
   const operationalActivities = activities;
   const filteredActivities = useMemo(() => {
+    if (globalSearch) return operationalActivities;
     const normalized = query.trim().toLocaleLowerCase();
     const from = dateRange?.from ? new Date(dateRange.from) : null;
     const to = dateRange?.to ? new Date(dateRange.to) : null;
@@ -688,10 +726,11 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
         (!to || startsAt <= to)
       );
     });
-  }, [country, dateRange, model.currentUserId, operationalActivities, priority, query, quickFilter, status, technician]);
+  }, [country, dateRange, globalSearch, model.currentUserId, operationalActivities, priority, query, quickFilter, status, technician]);
 
   const selectedActivity =
-    activities.find((activity) => activity.id === selectedId) ?? null;
+    activities.find((activity) => activity.id === selectedId) ??
+      model.activities.find((activity) => activity.id === selectedId) ?? null;
   const now = new Date();
   const todayStart = new Date(now);
   const todayEnd = new Date(now);
@@ -727,7 +766,7 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
   }
 
   function clearFilters() {
-    updateFilters({ ...defaultAgendaFilters, from: undefined, to: undefined });
+    updateFilters({ ...defaultAgendaFilters, query, from: undefined, to: undefined });
   }
 
   function openDetail(activity: ActivityPresentation) {
@@ -764,10 +803,11 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
     });
   }
 
-  const emptyTitle = operationalActivities.length
+  const hasFilters = globalSearch || Boolean(activeFilterCount || quickFilter !== "all");
+  const emptyTitle = operationalActivities.length || hasFilters
     ? "No hay actividades para estos filtros"
     : "Aún no hay actividades";
-  const emptyDescription = operationalActivities.length
+  const emptyDescription = operationalActivities.length || hasFilters
     ? "Ajusta los filtros o limpia la búsqueda para recuperar resultados."
     : "Crea la primera actividad para comenzar a coordinar al equipo.";
 
@@ -802,12 +842,16 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
         value={priority}
       />
       <ResponsiveDateRangePicker className="w-full min-w-0" label="Seleccionar rango de fechas" onChange={(range: DateRange | undefined) => updateFilters({ from: range?.from?.getTime(), to: range?.to?.getTime() })} value={dateRange} />
-      <Button className="w-full xl:w-auto" disabled={!activeFilterCount && quickFilter === "all"} onClick={clearFilters} variant="ghost">
-        <FilterXIcon aria-hidden="true" />
-        Limpiar
-      </Button>
     </>
   );
+  const pageCount = searchResults ? Math.ceil(searchResults.total / searchResults.pageSize) : 0;
+  const searchPager = searchResults && pageCount > 1 ? (
+    <CollectionPagination label="Páginas de búsqueda de actividades" page={searchResults.page} pageCount={pageCount}
+      total={searchResults.total} pageSize={searchResults.pageSize} noun="actividades" canNext={searchResults.page < pageCount}
+      onPage={(page) => setPosition({ key: searchKey, page })}
+      onPrevious={() => setPosition({ key: searchKey, page: searchResults.page - 1 })}
+      onNext={() => setPosition({ key: searchKey, page: searchResults.page + 1 })} />
+  ) : null;
 
   const content = (
     <>
@@ -862,17 +906,10 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2" role="group" aria-label="Herramientas de agenda">
             <div className="relative min-w-0">
               <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input aria-label="Buscar agenda" className="min-h-11 rounded-xl pr-10 pl-9" onChange={(event) => updateFilters({ query: event.target.value })} placeholder="Buscar actividades" value={query} />
+              <Input disabled={!searchReady} aria-label="Buscar agenda" className="min-h-11 rounded-xl pr-10 pl-9" maxLength={160} onChange={(event) => updateFilters({ query: event.target.value })} placeholder="Buscar en toda la agenda" value={query} />
               {query ? <Button aria-label="Borrar búsqueda" className="absolute inset-y-0 right-0 z-10 my-auto size-11" onClick={() => updateFilters({ query: "" })} size="icon-sm" variant="ghost"><XIcon aria-hidden="true" /></Button> : null}
             </div>
-            <FilterBar activeCount={activeFilterCount + Number(quickFilter !== "all") + Number(view !== "list")} label="Filtros" title="Opciones de Agenda" progressive>
-              <fieldset className="min-w-0 space-y-2">
-                <legend className="mb-1 text-sm font-semibold">Vista de resultados</legend>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button aria-pressed={view === "list"} onClick={() => setPreferredView("list")} variant={view === "list" ? "default" : "outline"}>Lista</Button>
-                  <Button aria-pressed={view === "kanban"} onClick={() => setPreferredView("kanban")} variant={view === "kanban" ? "default" : "outline"}>Por estado</Button>
-                </div>
-              </fieldset>
+            <FilterBar activeCount={activeFilterCount + Number(quickFilter !== "all")} label="Filtros" title="Opciones de Agenda" onReset={clearFilters} progressive>
               <fieldset className="min-w-0 space-y-2">
                 <legend className="mb-1 text-sm font-semibold">Filtros rápidos</legend>
                 <div className="grid min-w-0 grid-cols-2 gap-2">
@@ -891,6 +928,10 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
               </fieldset>
               {filterControls}
             </FilterBar>
+            <TabsList aria-label="Vista de resultados" className="col-span-2 justify-self-start border-b px-0" variant="line">
+              <TabsTrigger className="min-h-9 min-w-max whitespace-nowrap" value="list">Lista</TabsTrigger>
+              <TabsTrigger className="min-h-9 min-w-max whitespace-nowrap" value="kanban">Por estado</TabsTrigger>
+            </TabsList>
           </div>
         ) : (
         <OperationalToolbar
@@ -916,47 +957,36 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
         >
           <div className="agenda-filter-search relative w-full min-w-0">
             <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input aria-label="Buscar agenda" className="min-h-11 pr-11 pl-9 xl:min-h-9" onChange={(event) => updateFilters({ query: event.target.value })} placeholder={agendaMessages.filters.searchPlaceholder} value={query} />
+            <Input disabled={!searchReady} aria-label="Buscar agenda" className="min-h-11 pr-11 pl-9 xl:min-h-9" maxLength={160} onChange={(event) => updateFilters({ query: event.target.value })} placeholder={agendaMessages.filters.searchPlaceholder} value={query} />
             {query ? <Button aria-label="Borrar búsqueda" className="absolute inset-y-0 right-0 z-10 my-auto size-11 xl:size-9" onClick={() => updateFilters({ query: "" })} size="icon-sm" variant="ghost"><XIcon aria-hidden="true" /></Button> : null}
           </div>
-          {isMobile ? (
-            <FilterBar activeCount={activeFilterCount} className="agenda-filter-grid" label="Filtrar agenda">
-              {filterControls}
-            </FilterBar>
-          ) : (
-            <>
-              <Button aria-controls="agenda-secondary-filters" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)} variant="outline">
-                <SlidersHorizontalIcon aria-hidden="true" />
-                Filtros{activeFilterCount ? ` (${activeFilterCount})` : ""}
-              </Button>
-              {filtersOpen ? (
-                <div className="col-span-2 w-full" id="agenda-secondary-filters">
-                  <FilterBar activeCount={activeFilterCount} className="agenda-filter-grid w-full grid grid-cols-2 xl:grid-cols-[repeat(4,minmax(8rem,1fr))_12rem_auto]" label="Filtrar agenda">
-                    {filterControls}
-                  </FilterBar>
-                </div>
-              ) : null}
-            </>
-          )}
+          <FilterBar activeCount={activeFilterCount + Number(quickFilter !== "all")} label="Filtros" title="Filtros de Agenda" onReset={clearFilters} progressive>
+            {filterControls}
+          </FilterBar>
         </OperationalToolbar>
         )}
-        {embedded && filteredActivities.length ? (
-          <p className={activeFilterCount || quickFilter !== "all" ? "text-xs text-muted-foreground" : "sr-only"} role="status">
-            {filteredActivities.length} {filteredActivities.length === 1 ? "actividad" : "actividades"}
+        {embedded && filteredActivities.length && !searchPager ? (
+          <p className={hasFilters ? "text-xs text-muted-foreground" : "sr-only"} role="status">
+            {searchResults?.total ?? filteredActivities.length} {(searchResults?.total ?? filteredActivities.length) === 1 ? "actividad" : "actividades"}
           </p>
         ) : null}
-        {!filteredActivities.length ? (
+        {searchPending ? <p className="py-4 text-sm text-muted-foreground" role="status">Buscando actividades…</p> : globalSearch && matchingSearch?.success === false ? (
+          <p className="flex flex-wrap items-center gap-2 py-4 text-sm" role="status">
+            No se pudo completar la búsqueda.
+            <Button variant="outline" onClick={() => retrySearch((revision) => revision + 1)}>Reintentar</Button>
+          </p>
+        ) : !filteredActivities.length ? (
           <EmptyState
-            action={model.canCreate || operationalActivities.length ? (
+            action={model.canCreate || operationalActivities.length || hasFilters ? (
               <Button
                 onClick={() =>
-                  operationalActivities.length
-                    ? clearFilters()
+                  operationalActivities.length || hasFilters
+                    ? updateFilters({ ...defaultAgendaFilters, from: undefined, to: undefined })
                     : setFormOpen(true)
                 }
                 variant="outline"
               >
-                {operationalActivities.length
+                {operationalActivities.length || hasFilters
                   ? "Limpiar filtros"
                   : "Nueva actividad"}
               </Button>
@@ -967,14 +997,13 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
           />
         ) : (
           <>
+            {searchPager}
             <TabsContent value="list">
-              <ActivityList
-                activities={filteredActivities}
-                onMove={moveActivity}
-                onOpen={openDetail}
-                statuses={operationalStatuses}
-              />
+              {globalSearch ? <ActivityList activities={filteredActivities} newestFirst onMove={moveActivity} onOpen={openDetail} statuses={operationalStatuses} /> : <PagedCollection key={searchKey} items={filteredActivities} label="Páginas de actividades" pageSize={20}>
+                {visible => <ActivityList activities={[...visible]} onMove={moveActivity} onOpen={openDetail} statuses={operationalStatuses} />}
+              </PagedCollection>}
             </TabsContent>
+            {searchPager}
             <TabsContent value="kanban">
               <ActivityKanban
                 activities={filteredActivities}

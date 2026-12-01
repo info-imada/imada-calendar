@@ -8,11 +8,13 @@ import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import sharp from "sharp";
+import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { transferHistoricalAccount } from "../../src/lib/credential-authority/transfer";
 
 const url = "mysql://fixture:fixture@127.0.0.1:33317/imada_qa_disposable";
 const password = "Browser-synthetic-12345";
 const run = randomUUID().slice(0, 10);
-const email = (role: string) => `${role}-${run}@example.invalid`;
+const email = (role: string) => `${role.toLowerCase()}-${run}@example.invalid`;
 let activityId: string;
 let outOfScopeActivityId: string;
 let calendarWorkLogId: string;
@@ -50,8 +52,8 @@ test.beforeAll(async () => {
   `;
   expect(marker).toHaveLength(1);
   const hash = await bcrypt.hash(password, 12);
-  const requested = ["native", "pending", "suspended", "historical", "admin", "denied", "recoverable", "scoped"] as const;
-  const [native, , , historical, admin, denied, recoverable] = await Promise.all(requested.map((kind) => prisma.user.create({
+  const requested = ["native", "pending", "suspended", "historical", "admin", "denied", "recoverable", "scoped", "nativeRecovery"] as const;
+  const [native, , , historical, admin, denied, recoverable, , nativeRecovery] = await Promise.all(requested.map((kind) => prisma.user.create({
     data: {
       email: email(kind), name: `Fixture ${kind} ${run}`,
       credentialAuthority: kind === "historical" || kind === "recoverable" ? "CONTROL_HORARIO" : "NATIVE",
@@ -77,7 +79,7 @@ test.beforeAll(async () => {
     prisma.activityType.findFirstOrThrow(), prisma.activityStatus.findUniqueOrThrow({ where: { code: "PLANNED" } }),
     prisma.priority.findFirstOrThrow(),
   ]);
-  await prisma.userRoleAssignment.createMany({ data: [native.id, historical.id, denied.id, recoverable.id].map((userId) => ({
+  await prisma.userRoleAssignment.createMany({ data: [native.id, historical.id, denied.id, recoverable.id, nativeRecovery.id].map((userId) => ({
     userId, roleId: role.id, scopeType: "GLOBAL", scopeKey: "GLOBAL", createdById: native.id,
   })) });
   await prisma.userRoleAssignment.create({ data: {
@@ -148,9 +150,92 @@ async function submitCredentials(page: Page, role: string, secret = password) {
   await submit.click();
 }
 
+test("a transferred technician recovers credentials in IMADA and starts an independent jornada", async ({ page }) => {
+  test.skip(process.env.IMADA_ISOLATED_EMAIL_QA !== "1", "Requires isolated mailbox");
+  const address = email("transferred");
+  const hash = await bcrypt.hash(password, 12);
+  await prisma.$executeRaw`INSERT INTO users (name,email,password,is_active) VALUES ('Transferred QA', ${address}, ${hash}, 0)`;
+  const [legacy] = await prisma.$queryRaw<{ id: bigint }[]>`SELECT id FROM users WHERE email = ${address}`;
+  const role = await prisma.role.findUniqueOrThrow({ where: { key: "TECNICO" } });
+  const account = await prisma.user.create({ data: {
+    name: "Técnico migrado", email: address, accessStatus: "ACTIVE", credentialAuthority: "CONTROL_HORARIO",
+    legacyIdentity: { create: { source: "control_horario", legacyUserId: legacy.id.toString(), legacyEmail: address } },
+  } });
+  await prisma.userRoleAssignment.create({ data: {
+    userId: account.id, roleId: role.id, scopeType: "GLOBAL", scopeKey: "GLOBAL", createdById: account.id,
+  } });
+  const historicalReference = `HIST-${run}`;
+  await prisma.$executeRaw`
+    INSERT INTO work_logs (user_id, work_date, timezone, started_at, ended_at, status, machine_reference, created_at, updated_at)
+    VALUES (${legacy.id}, '2026-05-10', 'America/Panama', '2026-05-10 10:00:00', '2026-05-10 11:00:00', 'completed', ${historicalReference}, NOW(), NOW())`;
+  const [historical] = await prisma.$queryRaw<{ id: bigint }[]>`SELECT id FROM work_logs WHERE user_id = ${legacy.id}`;
+  let historicalAttachment: bigint | undefined;
+  if (process.env.IMADA_ISOLATED_STORAGE_QA === "1") {
+    const s3 = new S3Client({ endpoint: "http://127.0.0.1:39317", region: "auto", forcePathStyle: true,
+      credentials: { accessKeyId: "fixture", secretAccessKey: "fixture" } });
+    const evidence = await PDFDocument.create();
+    evidence.addPage();
+    const bytes = await evidence.save();
+    const uuid = randomUUID();
+    const objectKey = `transfers/${uuid}.pdf`;
+    try {
+      await s3.send(new PutObjectCommand({ Bucket: "fixture", Key: objectKey, Body: bytes, ContentType: "application/pdf" }));
+    } finally { s3.destroy(); }
+    await prisma.$executeRaw`
+      INSERT INTO work_log_attachments (work_log_id, user_id, upload_uuid, object_key, original_name, mime_type, size_bytes, created_at, updated_at)
+      VALUES (${historical.id}, ${legacy.id}, ${uuid}, ${objectKey}, 'Evidencia histórica.pdf', 'application/pdf', ${bytes.length}, NOW(), NOW())`;
+    const [attachment] = await prisma.$queryRaw<{ id: bigint }[]>`SELECT id FROM work_log_attachments WHERE upload_uuid = ${uuid}`;
+    historicalAttachment = attachment.id;
+  }
+  await prisma.$transaction(tx => transferHistoricalAccount(tx, {
+    userId: account.id, expectedEmail: address, legacyUserId: legacy.id.toString(),
+    operator: "QA Operator", reviewer: "QA Reviewer", retirementReference: "Synthetic session retirement",
+  }));
+
+  await page.goto("/recover-password");
+  await page.getByLabel("Correo electrónico").fill(address);
+  await page.getByRole("button", { name: "Enviar enlace" }).click();
+  const delivered = () => mailbox.find(message => message.to.includes(address) && message.subject.includes("Recupera"));
+  await expect.poll(delivered).toBeTruthy();
+  const link = delivered()!.text.match(/http:\/\/127\.0\.0\.1:39261\/recover-password#[A-Za-z0-9_-]{43}/)?.[0];
+  expect(link).toBeTruthy();
+  await page.goto(link!);
+  const newPassword = "Migrated-synthetic-12345";
+  await page.getByLabel("Nueva contraseña").fill(newPassword);
+  await page.getByLabel("Confirma la contraseña").fill(newPassword);
+  await page.getByRole("button", { name: "Cambiar contraseña", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Contraseña actualizada");
+  await page.goto("/login?callbackUrl=%2Fwork-logs");
+  await submitCredentials(page, "transferred", newPassword);
+  await expect(page).toHaveURL(/\/work-logs$/);
+  await page.getByRole("tab", { name: "Historial" }).click();
+  await expect(page.getByText(historicalReference, { exact: true }).filter({ visible: true })).toHaveCount(1);
+  const document = await page.request.get(`/api/work-logs/${historical.id}/pdf?source=CONTROL_HORARIO`);
+  expect(document.ok()).toBe(true);
+  expect(documentText(await PDFDocument.load(await document.body())).join(" ")).toContain(historicalReference);
+  if (historicalAttachment) {
+    const attachment = await page.request.get(`/api/work-logs/${historical.id}/attachments/${historicalAttachment}?source=CONTROL_HORARIO`);
+    expect(attachment.ok()).toBe(true);
+    expect((await PDFDocument.load(await attachment.body())).getPageCount()).toBe(1);
+  }
+  await page.getByRole("tab", { name: "Registrar" }).click();
+  await page.locator("#work-log-territory").click();
+  await page.getByRole("option", { name: "Panamá", exact: true }).click();
+  await page.getByRole("button", { name: "Iniciar jornada", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Jornada activa" })).toBeVisible();
+  expect(await prisma.workLog.count({ where: { userId: account.id, activeKey: account.id } })).toBe(1);
+  expect(await prisma.$queryRaw`SELECT id FROM work_logs WHERE user_id = ${legacy.id}`).toHaveLength(1);
+});
+
 test("native sign-in reaches Calendar and sign-out removes access", async ({ page }) => {
-  await login(page, "native");
+  await page.goto("/login");
+  await page.evaluate(() => { (window as Window & { documentIdentity?: string }).documentIdentity = "synthetic-document"; });
+  const documents: string[] = [];
+  page.on("request", request => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(request.url()); });
+  await submitCredentials(page, "native");
   await expect(page).toHaveURL(/\/calendar/);
+  expect(await page.evaluate(() => (window as Window & { documentIdentity?: string }).documentIdentity)).toBe("synthetic-document");
+  expect(documents).toEqual([]);
   const pdf = await page.request.get(`/api/work-logs/${calendarWorkLogId}/pdf?source=CALENDAR`);
   expect(pdf.ok()).toBe(true);
   expect(pdf.headers()["content-type"]).toBe("application/pdf");
@@ -219,8 +304,17 @@ test("native technician completes an independent Calendar journey", async ({ pag
   await dialog.getByRole("button", { name: "Completar registro" }).click();
   await expect.poll(async () => (await prisma.workLog.findUniqueOrThrow({ where: { id: record.id } })).status).toBe("COMPLETED");
   expect(new URL(page.url()).pathname).toBe("/calendar");
-  await page.goto("/work-logs");
-  await page.getByRole("tab", { name: "Historial" }).click();
+  // Wait for the UI result and use its client Link rather than interrupting the
+  // pending Calendar refresh with a document navigation.
+  const completedLink = dialog.getByRole("link", { name: "Ver registro completado" });
+  await expect(completedLink).toBeVisible();
+  const navigationStart = await page.evaluate(() => performance.timeOrigin);
+  await completedLink.click();
+  await expect(page).toHaveURL(/\/work-logs\?record=/);
+  await expect(page.getByRole("button", { name: "Descargar PDF" })).toBeVisible();
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(navigationStart);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tab", { name: "Historial" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText(`DIRECT-${run}`, { exact: true }).first()).toBeVisible();
   const pdf = await page.request.get(`/api/work-logs/${record.id}/pdf?source=CALENDAR`);
   expect(pdf.ok()).toBe(true);
@@ -252,7 +346,16 @@ test("native technician completes an independent Calendar journey", async ({ pag
   if (captures) {
     await page.screenshot({ path: path.join(captures, `historial-${browserName}.png`) });
     await page.goto(`/work-logs?record=calendar:${record.id}`);
-    await expect(page.getByRole("link", { name: "Descargar PDF" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Descargar PDF" })).toBeVisible();
+    const initialUrl = page.url();
+    await page.evaluate(() => { (window as Window & { downloadIdentity?: string }).downloadIdentity = "same-document"; });
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Descargar PDF" }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe("registro-de-tarea.pdf");
+    expect(page.url()).toBe(initialUrl);
+    expect(await page.evaluate(() => (window as Window & { downloadIdentity?: string }).downloadIdentity)).toBe("same-document");
+
     await page.screenshot({ path: path.join(captures, `detalle-registro-${browserName}.png`) });
   }
 });
@@ -268,8 +371,11 @@ test("global administrator creates an activity in the UI and sees its detail", a
   const created = await prisma.activity.findFirstOrThrow({ where: { title }, select: { id: true, createdById: true } });
   const admin = await prisma.user.findUniqueOrThrow({ where: { email: email("admin") }, select: { id: true } });
   expect(created.createdById).toBe(admin.id);
-  await page.goto(`/calendar?view=agenda&activityId=${created.id}`);
-  await expect(page.getByText(title).first()).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Nueva actividad" })).toBeHidden();
+  const search = page.getByRole("textbox", { name: "Buscar agenda" });
+  await search.fill(title);
+  await page.getByRole("button").filter({ has: page.getByText(title, { exact: true }) }).click();
+  await expect(page.getByRole("dialog", { name: "Detalle de actividad" })).toContainText(title);
   await page.getByRole("link", { name: "Iniciar registro", exact: true }).click();
   const registration = page.getByRole("dialog", { name: "Registro de tarea", exact: true });
   await expect(registration.getByRole("combobox", { name: "Actividad para registrar" })).toContainText(title);
@@ -277,14 +383,26 @@ test("global administrator creates an activity in the UI and sees its detail", a
   await expect(page.getByRole("button", { name: "Editar actividad" })).toBeVisible();
   await page.getByRole("button", { name: "Editar actividad" }).click();
   const updatedTitle = `${title} editada`;
+  // The historical technician already has a fixture on today's schedule.
+  // Use an assignee with no bookings so this scenario is independent of the wall clock.
+  const assignee = await prisma.user.findUniqueOrThrow({ where: { email: email("nativeRecovery") }, select: { id: true } });
   await page.locator("#activity-title").fill(updatedTitle);
   await page.locator("#activity-technician").click();
-  await page.getByRole("option", { name: `Fixture historical ${run}` }).click();
+  await page.getByRole("option", { name: `Fixture nativeRecovery ${run}` }).click();
   await page.getByRole("button", { name: "Guardar actividad" }).click();
   await expect.poll(async () => prisma.activity.findUnique({ where: { id: created.id }, select: { title: true, assignedToId: true } }))
-    .toEqual({ title: updatedTitle, assignedToId: historicalUserId });
-  await page.goto(`/calendar?view=agenda&activityId=${created.id}`);
-  await expect(page.getByText(updatedTitle).first()).toBeVisible();
+    .toEqual({ title: updatedTitle, assignedToId: assignee.id });
+  await expect(page.getByRole("dialog", { name: "Editar actividad" })).toBeHidden();
+  await search.fill(updatedTitle);
+  await page.getByRole("button").filter({ has: page.getByText(updatedTitle, { exact: true }) }).click();
+  const detail = page.getByRole("dialog", { name: "Detalle de actividad" });
+  await expect(detail).toContainText(updatedTitle);
+  await detail.getByRole("tab", { name: "Comentarios" }).click();
+  const comment = `Comentario sintético ${run}`;
+  await detail.getByLabel("Comentario", { exact: true }).fill(comment);
+  await detail.getByRole("button", { name: "Agregar comentario" }).click();
+  await expect(detail.getByText(comment, { exact: true })).toBeVisible();
+  await detail.getByRole("tab", { name: "Resumen" }).click();
   await page.getByRole("button", { name: "Más acciones" }).click();
   await page.getByRole("menuitem", { name: "Cancelar actividad" }).click();
   await page.getByRole("button", { name: "Confirmar cancelación" }).click();
@@ -428,20 +546,21 @@ test("synthetic email recovery rotates the historical password and revokes the o
       await expect(oldPage).toHaveURL(/\/calendar/);
     });
 
-    const messages = () => mailbox.filter((message) => message.subject.includes("Recupera tu acceso"));
+    const messages = () => mailbox.filter((message) => message.subject.includes("Recupera tu acceso") && message.to.includes(email("recoverable")));
     await test.step("request and receive synthetic email", async () => {
       await page.goto("/recover-password");
       await page.getByLabel("Correo electrónico").fill(email("recoverable"));
-      await page.getByRole("button", { name: "Solicitar enlace" }).click();
+      await page.getByRole("button", { name: "Enviar enlace" }).click();
       await expect(page.getByRole("status")).toContainText("recibirás un enlace");
       await expect.poll(() => messages().length).toBe(1);
     });
     expect(messages()[0].to).toEqual([email("recoverable")]);
     await page.goto("/recover-password");
     await page.getByLabel("Correo electrónico").fill(email("unknown"));
-    await page.getByRole("button", { name: "Solicitar enlace" }).click();
+    await page.getByRole("button", { name: "Enviar enlace" }).click();
     await expect(page.getByRole("status")).toContainText("recibirás un enlace");
     expect(messages()).toHaveLength(1);
+    expect(mailbox.some((message) => message.to.includes(email("unknown")))).toBe(false);
     const link = messages()[0].text.match(/http:\/\/127\.0\.0\.1:39261\/recover-password#[A-Za-z0-9_-]{43}/)?.[0];
     expect(link).toBeTruthy();
     await page.goto(link!);
@@ -468,7 +587,7 @@ test("synthetic email recovery rotates the historical password and revokes the o
 
     await page.goto("/recover-password");
     await page.getByLabel("Correo electrónico").fill(email("recoverable"));
-    await page.getByRole("button", { name: "Solicitar enlace" }).click();
+    await page.getByRole("button", { name: "Enviar enlace" }).click();
     await expect.poll(() => messages().length).toBe(2);
     const expiredLink = messages()[1].text.match(/http:\/\/127\.0\.0\.1:39261\/recover-password#[A-Za-z0-9_-]{43}/)?.[0];
     expect(expiredLink).toBeTruthy();
@@ -482,6 +601,108 @@ test("synthetic email recovery rotates the historical password and revokes the o
     await expect(expiredPage.locator("p[role=alert]")).toContainText("No se pudo cambiar");
   } finally {
     await oldContext.close();
+  }
+});
+
+test("native recovery email changes the password once and revokes the previous session", async ({ page, browser }) => {
+  test.skip(process.env.IMADA_ISOLATED_EMAIL_QA !== "1", "Requires isolated mailbox");
+  const oldContext = await browser.newContext();
+  try {
+    const old = await oldContext.newPage();
+    await test.step("establish native session", async () => {
+    await login(old, "nativeRecovery");
+    await expect(old).toHaveURL(/\/calendar/);
+    });
+    await test.step("request native recovery", async () => {
+    await page.goto("/recover-password#invalid-link");
+    await expect(page.getByText("El enlace no es válido. Solicita uno nuevo con tu correo.")).toBeVisible();
+    await page.getByLabel("Correo electrónico").fill(email("nativeRecovery"));
+    await page.getByRole("button", { name: "Enviar enlace" }).click();
+    });
+    const delivered = () => mailbox.find(message => message.to.includes(email("nativeRecovery")) && message.subject.includes("Recupera"));
+    await test.step("receive private native recovery email", async () => { await expect.poll(delivered).toBeTruthy(); });
+    const link = delivered()!.text.match(/http:\/\/127\.0\.0\.1:39261\/recover-password#[A-Za-z0-9_-]{43}/)?.[0];
+    expect(link).toBeTruthy();
+    await test.step("redeem native recovery", async () => {
+    await page.goto(link!);
+    await page.getByLabel("Nueva contraseña").fill("Native-recovered-browser-123");
+    await page.getByLabel("Confirma la contraseña").fill("Native-recovered-browser-123");
+    await page.getByRole("button", { name: "Cambiar contraseña", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText("Contraseña actualizada");
+    });
+    await test.step("reject old session and token reuse", async () => {
+    await old.goto("/work-logs");
+    await expect(old).toHaveURL(/\/login/);
+    await page.goto(link!);
+    await page.getByLabel("Nueva contraseña").fill("Native-reuse-browser-123");
+    await page.getByLabel("Confirma la contraseña").fill("Native-reuse-browser-123");
+    await page.getByRole("button", { name: "Cambiar contraseña", exact: true }).click();
+    await expect(page.locator("p[role=alert]")).toContainText("No se pudo cambiar");
+    await page.getByRole("button", { name: "Solicitar otro enlace" }).click();
+    await expect(page.getByLabel("Correo electrónico")).toBeFocused();
+    });
+    await test.step("sign in with recovered password and change it", async () => {
+    await page.getByRole("link", { name: "Volver a iniciar sesión" }).click();
+    await submitCredentials(page, "nativeRecovery");
+    await expect(page.getByText("No pudimos iniciar sesión", { exact: true })).toBeVisible();
+    await submitCredentials(page, "nativeRecovery", "Native-recovered-browser-123");
+    await expect(page).toHaveURL(/\/calendar/);
+    await page.goto("/change-password");
+    await page.getByLabel("Contraseña actual", { exact: true }).fill("incorrect-current");
+    await page.getByLabel("Nueva contraseña", { exact: true }).fill("Native-changed-browser-123");
+    await page.getByLabel("Confirmar contraseña", { exact: true }).fill("Native-changed-browser-123");
+    await page.getByRole("button", { name: "Guardar y continuar", exact: true }).click();
+    await expect(page.locator("#password-error")).toContainText("contraseña actual no es válida");
+    await expect(page.getByLabel("Contraseña actual", { exact: true })).toBeFocused();
+    await page.getByLabel("Contraseña actual", { exact: true }).fill("Native-recovered-browser-123");
+    await page.getByRole("button", { name: "Guardar y continuar", exact: true }).click();
+    await expect(page).toHaveURL(/\/login/);
+    await submitCredentials(page, "nativeRecovery", "Native-changed-browser-123");
+    await expect(page).toHaveURL(/\/calendar/);
+    });
+  } finally { await oldContext.close(); }
+});
+
+test("an administrator invites a native user and the activation link works once", async ({ page, browser }) => {
+  test.skip(process.env.IMADA_ISOLATED_EMAIL_QA !== "1", "Requires isolated mailbox");
+  await login(page, "admin");
+  await expect(page).toHaveURL(/\/calendar/);
+  await page.goto("/team");
+  await page.getByRole("button", { name: "Nuevo usuario", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Nuevo usuario", exact: true });
+  const recipient = email("invited");
+  await form.getByLabel("Nombre completo").fill("Fixture de activación nativa");
+  await form.getByLabel("Correo electrónico").fill(recipient);
+  await form.getByRole("button", { name: "Crear usuario", exact: true }).click();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "el proveedor aceptó el correo" })).toBeVisible();
+
+  const invitation = () => mailbox.find(message => message.to.includes(recipient) && message.subject.includes("Bienvenido"));
+  await expect.poll(invitation).toBeTruthy();
+  const message = invitation()!;
+  expect(message.attachments?.some(item => item.filename === "imada-logo.jpg")).toBe(true);
+  const link = message.text.match(/http:\/\/127\.0\.0\.1:39261\/recover-password#[A-Za-z0-9_-]{43}/)?.[0];
+  expect(link).toBeTruthy();
+  const fallback = form.locator("code");
+  if (await fallback.isVisible()) expect(message.text).not.toContain(await fallback.innerText());
+
+  const context = await browser.newContext();
+  try {
+    const invited = await context.newPage();
+    const choosePassword = async () => {
+      await invited.goto(link!);
+      await invited.getByLabel("Nueva contraseña").fill("Invited-native-browser-123");
+      await invited.getByLabel("Confirma la contraseña").fill("Invited-native-browser-123");
+      await invited.getByRole("button", { name: "Cambiar contraseña", exact: true }).click();
+    };
+    await choosePassword();
+    await expect(invited.getByRole("status")).toContainText("Contraseña actualizada");
+    await choosePassword();
+    await expect(invited.locator("p[role=alert]")).toContainText("No se pudo cambiar");
+    await invited.goto("/login");
+    await submitCredentials(invited, "invited", "Invited-native-browser-123");
+    await expect(invited).toHaveURL(/\/calendar/);
+  } finally {
+    await context.close();
   }
 });
 
@@ -676,5 +897,118 @@ test("administrator maintains the synthetic catalog and revokes an effective rol
     await expect(reader.getByRole("heading", { name: "Acceso denegado" })).toBeVisible();
   } finally {
     await readerContext.close();
+  }
+});
+
+test("a technician records three independent activities and finds them in one completed journey", async ({ page, browserName, browser }) => {
+  test.setTimeout(90_000);
+  page.setDefaultTimeout(12_000);
+  await login(page, "native");
+  await expect(page).toHaveURL(/\/calendar/);
+  await page.goto("/work-logs");
+  const territory = page.locator("#work-log-territory");
+  await territory.click();
+  await page.getByRole("option", { name: "Panamá", exact: true }).click();
+  await page.getByRole("button", { name: "Iniciar jornada", exact: true }).click();
+  const activities = page.getByRole("region", { name: /Actividades de la jornada/ });
+  const titles = [1, 2, 3].map((index) => `Trabajo ${index} de QA ${run}`);
+  const capture = process.env.IMADA_UI_CAPTURES;
+  for (const [index, title] of titles.entries()) {
+    await activities.getByRole("button", { name: "Registrar actividad" }).click();
+    const editor = activities.getByRole("form", { name: "Nuevo trabajo" });
+    await editor.getByLabel("Título del trabajo").fill(title);
+    await editor.getByLabel("Cliente de la actividad").selectOption({ index: 1 });
+    await editor.getByLabel("Referencia de la actividad").fill(`PH4-${run}-${index}`);
+    await editor.getByLabel("Tipo", { exact: true }).selectOption({ index: 1 });
+    await editor.getByLabel("Prioridad", { exact: true }).selectOption({ index: 1 });
+    await editor.getByLabel("Descripción de la actividad").fill(`Descripción independiente ${index + 1}`);
+    if (capture && index === 0) await page.screenshot({ path: path.join(capture, `${browserName}-jornada-nuevo-trabajo.png`) });
+    if (index === 1) {
+      // Simulate a response lost after the server commits. Retrying the same draft must return the same activity.
+      await page.route("**/work-logs", async (route) => {
+        if (route.request().method() === "POST") {
+          await route.fetch();
+          await route.abort("failed");
+        } else await route.continue();
+      }, { times: 1 });
+      await editor.getByRole("button", { name: "Guardar trabajo" }).click();
+      await expect(activities.getByRole("alert")).toContainText("Se perdió la conexión");
+      await expect(editor.getByLabel("Título del trabajo")).toHaveValue(title);
+    }
+    await editor.getByRole("button", { name: "Guardar trabajo" }).click();
+    await expect(activities.getByText(title, { exact: true })).toBeVisible();
+  }
+  await expect(activities).toHaveAccessibleName("Actividades de la jornada (3)");
+
+  const firstEntry = activities.locator("li").filter({ hasText: titles[0] });
+  await firstEntry.getByText(titles[0], { exact: true }).click();
+  if (process.env.IMADA_ISOLATED_STORAGE_QA === "1") {
+    const buffer = await sharp({ create: { width: 320, height: 240, channels: 3, background: "#7cbb3b" } }).png().toBuffer();
+    await firstEntry.locator('input[type=file][multiple]').setInputFiles({ name: "evidencia-trabajo-1.png", mimeType: "image/png", buffer });
+    await expect(firstEntry.getByRole("button", { name: "Ampliar evidencia-trabajo-1.png" })).toBeVisible();
+    await expect(activities.locator("li").filter({ hasText: titles[1] }).getByText("evidencia-trabajo-1.png")).toHaveCount(0);
+  }
+  await firstEntry.getByRole("button", { name: "Editar trabajo" }).click();
+  const edit = activities.getByRole("form", { name: "Editar trabajo" });
+  await edit.getByLabel("Descripción de la actividad").fill("Solo se editó el primer trabajo.");
+  await edit.getByRole("button", { name: "Guardar trabajo" }).click();
+  await expect(firstEntry.getByText("Solo se editó el primer trabajo.")).toBeVisible();
+  const records = await prisma.activity.findMany({ where: { title: { in: titles } }, orderBy: { title: "asc" }, include: { journeyEvidence: true } });
+  expect(records).toHaveLength(3);
+  expect(records[0].journeyId).toBeTruthy();
+  expect(new Set(records.map(({ journeyId }) => journeyId)).size).toBe(1);
+  expect(records.map(({ description }) => description)).toEqual(["Solo se editó el primer trabajo.", "Descripción independiente 2", "Descripción independiente 3"]);
+  expect(records.slice(1).every(({ journeyEvidence }) => !journeyEvidence.length)).toBe(true);
+  if (capture) await page.screenshot({ path: path.join(capture, `${browserName}-jornada-tres-trabajos.png`) });
+
+  await page.getByRole("button", { name: "Marcar finalización", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Marcar finalización" }).click();
+  await page.getByRole("button", { name: "Completar registro" }).click();
+  const completed = page.getByRole("link", { name: "Ver registro completado" });
+  await expect(completed).toBeVisible();
+  await completed.click();
+  const detail = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Descargar PDF" }) });
+  for (const title of titles) await expect(detail.getByText(title, { exact: true })).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await detail.getByRole("button", { name: "Descargar PDF" }).click();
+  const download = await downloadPromise;
+  const { readFile } = await import("node:fs/promises");
+  const bytes = await readFile((await download.path())!);
+  const document = await PDFDocument.load(bytes);
+  for (const title of titles) expect(documentText(document).some((line) => line.includes(title))).toBe(true);
+  expect(documentText(document)).toContain("Solo se editó el primer trabajo.");
+  if (process.env.IMADA_ISOLATED_STORAGE_QA === "1") {
+    expect(documentText(document)).toContain("evidencia-trabajo-1.png");
+    const resources = document.getPages().flatMap((sheet) =>
+      sheet.node.Resources()?.lookupMaybe(PDFName.of("XObject"), PDFDict)?.keys() ?? []);
+    expect(resources.length).toBeGreaterThan(document.getPageCount());
+  }
+  if (capture) {
+    await writeFile(path.join(capture, `${browserName}-jornada-multiple.pdf`), bytes);
+    await page.screenshot({ path: path.join(capture, `${browserName}-jornada-historial-detalle.png`) });
+  }
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Cerrar sesión", exact: true }).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/login/);
+  await submitCredentials(page, "native");
+  await expect(page).toHaveURL(/\/calendar/);
+  await page.goto(`/work-logs?record=calendar:${records[0].journeyId}`);
+  for (const title of titles) await expect(detail.getByText(title, { exact: true })).toBeVisible();
+
+  const other = await browser.newContext();
+  try {
+    const denied = await other.newPage();
+    await login(denied, "denied");
+    await expect(denied).toHaveURL(/\/calendar/);
+    await denied.goto(`/work-logs?record=calendar:${records[0].journeyId}`);
+    await expect(denied.getByText(titles[0], { exact: true })).toHaveCount(0);
+    const evidenceId = records[0].journeyEvidence[0]?.id;
+    if (evidenceId) {
+      const response = await denied.request.get(`/api/work-logs/${records[0].journeyId}/attachments/${evidenceId}?source=CALENDAR`);
+      expect(response.status()).toBe(403);
+    }
+  } finally {
+    await other.close();
   }
 });

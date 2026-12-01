@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PlayCircleIcon } from "lucide-react";
 
 import { loadWorkLogWorkspace } from "@/app/actions/work-log-workspace";
@@ -22,12 +23,13 @@ export function useQuickWorkLog() {
 export function QuickWorkLogButton({ labeled = false }: { labeled?: boolean }) {
   const open = useQuickWorkLog();
   if (!open) return null;
-  return (
-    <Button variant="ghost" size={labeled ? "sm" : "icon"} className={labeled ? "min-h-11 gap-1.5 px-2" : undefined} aria-label="Registrar o continuar jornada" title="Registrar o continuar jornada" onClick={() => open()}>
+  const button = (
+    <Button variant="ghost" size={labeled ? "sm" : "icon"} className={labeled ? "min-h-11 gap-1.5 px-2" : undefined} aria-label="Registrar o continuar jornada" onClick={() => open()}>
       <PlayCircleIcon aria-hidden="true" />
       {labeled && <span>Registrar</span>}
     </Button>
   );
+  return labeled ? button : <Tooltip><TooltipTrigger render={button} /><TooltipContent>Registrar o continuar jornada</TooltipContent></Tooltip>;
 }
 
 export function QuickWorkLogProvider({ children, enabled }: { children: ReactNode; enabled: boolean }) {

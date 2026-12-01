@@ -3,12 +3,12 @@
 import { BrandMark } from "@/components/layout/brand-mark";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { signOut } from "next-auth/react";
+import { SignOutButton } from "@/features/authentication/sign-out-button";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   CalendarDaysIcon,
   ClipboardCheckIcon,
-  LogOutIcon,
+  KeyRoundIcon,
   MenuIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
@@ -86,12 +86,11 @@ function NavigationLink({ compact = false, iconOnly = false, onNavigate, href, i
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-        active && "bg-primary/10 text-foreground font-semibold",
+        active && "bg-primary/12 text-foreground font-semibold ring-1 ring-inset ring-primary/25 [&>svg]:text-[var(--brand-ink)]",
         iconOnly && "justify-center px-2",
         compact && "mx-1 my-1 min-h-12 flex-col justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.6875rem] leading-tight",
       )}
       href={href}
-      title={label}
     >
       <Icon aria-hidden="true" className="size-5 shrink-0" />
       <span className={compact ? "max-w-full truncate" : iconOnly ? "sr-only" : "min-w-0"}>{compact ? mobileLabel ?? label : label}</span>
@@ -158,6 +157,17 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
     </Tooltip>
   );
   const inbox = <NotificationInbox initialData={notificationInbox} timezone={user.timezone} />;
+  const currentIsWorkLog = isCurrentRoute(pathname, "/work-logs");
+  const navigationGroups = [
+    { label: "Operación", items: navigationItems.filter(({ href }) => href === "/work-logs" || href === "/calendar") },
+    { label: "Gestión", items: navigationItems.filter(({ href }) => href === "/team" || href === "/settings") },
+  ];
+  const passwordLink = (
+    <Link aria-label="Cambiar contraseña" className={cn("flex min-h-11 items-center gap-2 rounded-lg text-sm text-muted-foreground hover:bg-muted hover:text-foreground", iconOnly ? "size-11 justify-center" : "px-3")} href="/change-password">
+      <KeyRoundIcon aria-hidden="true" className="size-4 shrink-0" />
+      {!iconOnly && "Cambiar contraseña"}
+    </Link>
+  );
 
   return (
     <QuickWorkLogProvider enabled={canQuickWorkLog}>
@@ -165,37 +175,39 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
       <Sheet open={tabletOpen} onOpenChange={(open) => setExpandedPath(open ? pathname : null)}>
       <div className="flex min-h-svh min-w-0 bg-background" data-testid="app-shell" data-viewport-mode={viewportMode}>
         <a className="sr-only fixed top-2 left-2 z-[100] rounded-lg bg-popover p-3 text-sm focus:not-sr-only" href="#main-content">Saltar al contenido</a>
-        <aside aria-label="Barra lateral" data-collapsed={iconOnly} className={cn("sticky top-0 hidden h-svh w-16 shrink-0 flex-col border-r border-border bg-card px-2 py-3 min-[768px]:flex", !iconOnly && "min-[1280px]:w-60 min-[1280px]:px-3")}>
+        <aside aria-label="Barra lateral" data-collapsed={iconOnly} className={cn("sticky top-0 hidden h-svh w-16 shrink-0 flex-col overflow-y-auto border-r border-border-subtle bg-sidebar px-2 py-3 text-sidebar-foreground min-[768px]:flex", !iconOnly && "min-[1280px]:w-52 min-[1280px]:px-3")}>
           <div className={cn("mb-5 flex items-center justify-between", iconOnly && "flex-col gap-1")}>
           <Link aria-label={canAccessWorkLogs ? "Ir al Registro de tarea" : "Ir al Calendario"} className="flex h-11 items-center justify-center gap-3 rounded-lg min-[1280px]:justify-start min-[1280px]:px-2" href={canAccessWorkLogs ? "/work-logs" : "/calendar"}>
             <BrandMark className={iconOnly ? "w-11" : "w-[4.5rem]"} />
-            <span className={cn("border-l pl-3 text-xs font-semibold leading-tight text-muted-foreground", iconOnly && "sr-only")}>Registro de tarea</span>
           </Link>
           {sidebarTools ? navigationToggle : null}
           </div>
-          <nav aria-label="Navegación principal" className="space-y-1">
-            {navigationItems.map((item) => <NavigationLink iconOnly={iconOnly} key={item.href} {...item} pathname={pathname} />)}
+          <nav aria-label="Navegación principal" className="space-y-4">
+            {navigationGroups.filter(({ items }) => items.length).map(({ label, items }) => (
+              <div aria-label={label} className="space-y-1" key={label} role="group">
+                {!iconOnly && <p aria-hidden="true" className="px-3 pb-1 text-xs font-medium text-muted-foreground">{label}</p>}
+                {items.map((item) => <NavigationLink iconOnly={iconOnly} key={item.href} {...item} pathname={pathname} />)}
+              </div>
+            ))}
           </nav>
-          <div className="mt-auto space-y-3 border-t border-border pt-3">
-            {!iconOnly ? <UserIdentity user={user} /> : null}
+          <div className="mt-auto space-y-2 pt-4">
+            {!iconOnly ? <div className="px-2"><UserIdentity user={user} /></div> : null}
+            {iconOnly ? <Tooltip><TooltipTrigger render={passwordLink} /><TooltipContent side="right">Cambiar contraseña</TooltipContent></Tooltip> : passwordLink}
             <div className={cn("flex items-center justify-center gap-1", iconOnly ? "flex-col" : "justify-start")}>
               {sidebarTools ? inbox : null}
-              {sidebarTools ? <QuickWorkLogButton /> : null}
+              {sidebarTools && !currentIsWorkLog ? <QuickWorkLogButton /> : null}
               <ThemeToggle />
-              <Button aria-label="Cerrar sesión" onClick={() => void signOut({ callbackUrl: "/login" })} size="icon" type="button" variant="ghost">
-                <LogOutIcon aria-hidden="true" />
-              </Button>
+              <SignOutButton iconOnly />
             </div>
           </div>
         </aside>
 
         <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0 has-[.workspace-page]:bg-card">
-          {!sidebarTools && <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card px-4 md:px-6">
+          {!sidebarTools && <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between border-b border-border-subtle bg-card px-4 pt-[env(safe-area-inset-top)] md:px-6">
             <div className="flex items-center gap-2.5" data-testid="mobile-brand">
               <BrandMark className="w-14" />
-              <span className="border-l pl-2.5 text-xs font-semibold text-muted-foreground">Registro de tarea</span>
             </div>
-            <div className="flex items-center gap-1"><QuickWorkLogButton labeled />{inbox}</div>
+            <div className="flex items-center gap-1">{!currentIsWorkLog && <QuickWorkLogButton labeled />}{inbox}</div>
           </header>}
           <div className="content-container w-full min-w-0 px-3.5 py-4 md:px-4 xl:px-6 xl:py-5 has-[.workspace-page]:px-4 md:has-[.workspace-page]:px-6 md:has-[.workspace-page]:py-6 xl:has-[.workspace-page]:px-8 xl:has-[.workspace-page]:py-7">{children}</div>
         </main>
@@ -216,12 +228,10 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
               <DrawerClose render={<Button className="absolute top-2 right-3" aria-label="Cerrar opciones" size="icon-sm" variant="ghost" />}><XIcon aria-hidden="true" /></DrawerClose>
             </DrawerHeader>
             <div className="space-y-4 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              <UserIdentity user={user} />
+              <UserIdentity user={user} /><Link className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href="/change-password" onClick={() => setMoreOpen(false)}>Cambiar contraseña</Link>
               <div className="flex items-center gap-2 border-t border-border pt-3">
                 <ThemeToggle />
-                <Button className="flex-1" onClick={() => void signOut({ callbackUrl: "/login" })} type="button" variant="outline">
-                  <LogOutIcon aria-hidden="true" /> Cerrar sesión
-                </Button>
+                <SignOutButton />
               </div>
             </div>
           </DrawerContent>

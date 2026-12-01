@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import {
   TeamWorkspace,
+  type TeamDirectory,
   type TeamMember,
   type TeamWorkspaceModel,
 } from "@/features/team/team-workspace";
@@ -29,7 +30,9 @@ function scopeLabel(input: {
   return input.country?.name ?? "Alcance sin definir";
 }
 
-export default async function TeamPage() {
+export default async function TeamPage({ searchParams }: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const currentUser = await getCurrentUser();
   if (!currentUser) redirect("/login?callbackUrl=/team");
 
@@ -132,20 +135,43 @@ export default async function TeamPage() {
     ? actorPermissionSets[0]
     : null;
 
-  const [users, roles, countries, permissions, actorPermissions] =
-    await Promise.all([
+  const params = await searchParams;
+  const query = typeof params?.q === "string" ? params.q.trim().slice(0, 160) : "";
+  const status = params?.status === "ACTIVE" || params?.status === "PENDING" || params?.status === "SUSPENDED" ? params.status : "ALL";
+  const order = params?.order === "asc" || params?.order === "desc" ? params.order : "original";
+  const requestedPage = typeof params?.page === "string" && /^\d{1,9}$/.test(params.page) ? Number(params.page) : 1;
+  const pageSize = 20;
+  const searchWhere: Prisma.UserWhereInput = query ? {
+    OR: [
+      { name: { contains: query } },
+      { email: { contains: query } },
+      { roleAssignments: { some: { OR: [
+        { country: { name: { contains: query } } },
+        { team: { name: { contains: query } } },
+        { team: { country: { name: { contains: query } } } },
+        ...("global".includes(query.toLowerCase()) ? [{ scopeType: "GLOBAL" as const }] : []),
+      ] } } },
+    ],
+  } : {};
+  const directoryWhere: Prisma.UserWhereInput = {
+    AND: [usersWhere ?? {}, searchWhere, status === "ALL" ? {} : { accessStatus: status }],
+  };
+  const now = new Date();
+  const total = await prisma.user.count({ where: directoryWhere });
+  const page = Math.min(Math.max(requestedPage, 1), Math.max(1, Math.ceil(total / pageSize)));
+  const directory: TeamDirectory = { query, status, order, page, pageSize, total };
+  const [users, roles, countries, permissions, overallTotal] = await Promise.all([
       prisma.user.findMany({
-        where: usersWhere,
+        where: directoryWhere,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
         select: {
           id: true,
           name: true,
           email: true,
           accessStatus: true,
           credential: { select: { userId: true } },
-          assignedActivities: {
-            where: { startsAt: { gte: new Date() } },
-            select: { id: true },
-          },
+          _count: { select: { assignedActivities: { where: { startsAt: { gte: now } } } } },
           availability: {
             where: { endsAt: { gte: new Date() } },
             orderBy: { startsAt: "asc" },
@@ -187,7 +213,7 @@ export default async function TeamPage() {
             orderBy: { createdAt: "desc" },
           },
         },
-        orderBy: [{ accessStatus: "asc" }, { name: "asc" }],
+        orderBy: order === "original" ? [{ accessStatus: "asc" }, { name: "asc" }, { id: "asc" }] : [{ name: order }, { id: "asc" }],
       }),
       prisma.role.findMany({ orderBy: { priority: "desc" } }),
       prisma.country.findMany({
@@ -202,7 +228,7 @@ export default async function TeamPage() {
       prisma.permission.findMany({
         orderBy: [{ category: "asc" }, { label: "asc" }],
       }),
-      Promise.resolve(mergedActorPermissions),
+      query || status !== "ALL" ? prisma.user.count({ where: usersWhere }) : Promise.resolve(total),
     ]);
 
   const members: TeamMember[] = users.map((user) => {
@@ -285,7 +311,7 @@ export default async function TeamPage() {
       email: user.email ?? "Sin correo",
       accessStatus: user.accessStatus,
       hasLocalCredential: Boolean(user.credential),
-      activities: user.assignedActivities.length,
+      activities: user._count.assignedActivities,
       nextAbsence: user.availability[0]
         ? user.availability[0].startsAt.toLocaleDateString("es-PA", {
             day: "2-digit",
@@ -311,20 +337,15 @@ export default async function TeamPage() {
     };
   });
 
-  const actorAssignment = users
-    .find((user) => user.id === currentUser.id)
-    ?.roleAssignments.reduce(
-      (highest, assignment) =>
-        assignment.role.priority > highest ? assignment.role.priority : highest,
-      0,
-    );
+  const actorPriority = Math.max(0, ...actorAssignments.map(({ role }) => role.priority));
   const model: TeamWorkspaceModel = {
     currentUserId: currentUser.id,
-    canManageUsers: actorPermissions.can("team:manage"),
+    canManageUsers: mergedActorPermissions.can("team:manage"),
     isGlobalAdmin:
       Boolean(globalActorPermissions?.roles.includes("ADMIN")) &&
       Boolean(globalActorPermissions?.can("catalog:manage")),
-    actorPriority: actorAssignment ?? 0,
+    actorPriority,
+    directory: { ...directory, overallTotal },
     members,
     roles: roles.map((role) => ({
       id: role.id,

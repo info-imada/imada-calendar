@@ -1,10 +1,11 @@
 "use client";
 
 import { ChevronRightIcon, DownloadIcon, ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 
+import { CollectionPagination } from "@/components/product/collection-pagination";
 import { ResponsiveSheet } from "@/components/product/forms";
 import { ResponsiveDataView } from "@/components/product/data-view";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +34,17 @@ import {
   formatWorkLogStatus,
   normalizeCustomerDisplayName,
 } from "@/lib/presentation/formatters";
+
+function referenceLabel(item: WorkLogPresentation) {
+  return item.machineReference ?? (item.recordedActivities?.length
+    ? `${item.recordedActivities.length + Number(Boolean(item.activity))} actividades` : null);
+}
+
+function customerLabel(item: WorkLogPresentation) {
+  if (item.customer) return normalizeCustomerDisplayName(item.customer.name);
+  const names = [...new Set(item.recordedActivities?.flatMap((entry) => entry.customer ? [entry.customer.name] : []))];
+  return names.length === 1 ? names[0] : names.length > 1 ? `${names.length} clientes` : null;
+}
 
 function statusClass(status: WorkLogPresentation["status"]) {
   if (status === "COMPLETED") return "status-success";
@@ -65,15 +77,33 @@ export function WorkLogHistory({
   const pathname = usePathname();
   const router = useRouter();
   const [filters, setFilters] = useState(initialFilters);
+  const savedFilterKey = buildSearchParams(initialFilters).toString();
+  const [lastFilterKey, setLastFilterKey] = useState(savedFilterKey);
+  if (lastFilterKey !== savedFilterKey) {
+    setLastFilterKey(savedFilterKey);
+    setFilters(initialFilters);
+  }
   const [exporting, setExporting] = useState(false);
   const [isPending, startTransition] = useTransition();
   const highlightedWorkLogId =
     initialWorkLogId ?? model.highlightedWorkLogId ?? null;
-  const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(
-    initialHistoryId ??
-      model.highlightedHistoryId ??
-      (highlightedWorkLogId ? `calendar:${highlightedWorkLogId}` : null),
-  );
+  const requestedHistoryId = initialHistoryId ?? model.highlightedHistoryId ??
+    (highlightedWorkLogId ? `calendar:${highlightedWorkLogId}` : null);
+  const [lastRequestedId, setLastRequestedId] = useState(requestedHistoryId);
+  const [selectedHistoryId, setSelectedHistoryId] = useState(requestedHistoryId);
+  if (requestedHistoryId !== lastRequestedId) {
+    setLastRequestedId(requestedHistoryId);
+    setSelectedHistoryId(requestedHistoryId);
+  }
+
+  const resultsStart = useRef<HTMLDivElement>(null);
+  const lastPage = useRef(model.page);
+  useEffect(() => {
+    if (lastPage.current !== model.page) {
+      lastPage.current = model.page;
+      resultsStart.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [model.page]);
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -93,6 +123,7 @@ export function WorkLogHistory({
   function applyFilters(next: WorkLogFilterState, page = 1, direction?: "before" | "after", cursor?: string | null) {
     setFilters(next);
     const query = buildSearchParams(next, page);
+    query.set("tab", "history");
     if (direction && cursor) query.set(direction, cursor);
     startTransition(() =>
       router.replace(query.size ? `${pathname}?${query}` : pathname, {
@@ -114,6 +145,7 @@ export function WorkLogHistory({
       anchor.href = url;
       anchor.download = "registro-de-tarea.xlsx";
       anchor.click();
+      toast.success("Exportación iniciada.");
       URL.revokeObjectURL(url);
     } catch {
       toast.error("No fue posible exportar el historial.");
@@ -122,17 +154,25 @@ export function WorkLogHistory({
     }
   }
 
+  const pagination = (model.previousCursor || model.nextCursor) ? <CollectionPagination
+    label="Páginas del historial" page={model.page} pending={isPending}
+    pageSize={model.pageSize} visibleCount={model.items.length} total={model.total} noun="registros"
+    canPrevious={Boolean(model.previousCursor)} canNext={Boolean(model.nextCursor)}
+    onPrevious={() => applyFilters(filters, Math.max(1, model.page - 1), "before", model.previousCursor)}
+    onNext={() => applyFilters(filters, model.page + 1, "after", model.nextCursor)}
+  /> : null;
+
   const hasFilters = Object.values(filters).some(Boolean);
 
   const compactHistoryRows = (
     <ul
       aria-label="Registros de tarea"
-      className="divide-y divide-border border-y border-border"
+      className="divide-y divide-border-subtle border-y border-border-subtle"
     >
       {model.items.map((item) => (
         <li className="min-w-0" key={item.historyId}>
           <button
-            aria-label={`Ver detalle de ${item.machineReference ?? item.id} · ${normalizeCustomerDisplayName(item.customer?.name) ?? "Sin cliente"} · ${formatDate(item.workDate, item.timezone)} · ${formatWorkLogStatus(item.status)}`}
+            aria-label={`Ver detalle de ${referenceLabel(item) ?? item.id} · ${customerLabel(item) ?? "Sin cliente"} · ${formatDate(item.workDate, item.timezone)} · ${formatWorkLogStatus(item.status)}`}
             className="flex min-h-20 w-full min-w-0 items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:px-4"
             onClick={() => setSelectedHistoryId(item.historyId)}
             type="button"
@@ -142,10 +182,10 @@ export function WorkLogHistory({
                 <span className="text-xs text-muted-foreground">{formatDate(item.workDate, item.timezone)}</span>
                 <Badge className={statusClass(item.status)} variant="outline">{formatWorkLogStatus(item.status)}</Badge>
               </span>
-              <span className="block truncate text-sm font-semibold">{normalizeCustomerDisplayName(item.customer?.name) ?? "Sin cliente"}</span>
-              <span className="block truncate text-sm">{item.machineReference ?? "Sin referencia"}</span>
+              <span className="block wrap-anywhere text-sm font-semibold">{customerLabel(item) ?? "Sin cliente"}</span>
+              <span className="block wrap-anywhere text-sm">{referenceLabel(item) ?? "Sin referencia"}</span>
               <span className="flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <span className="min-w-0 truncate">{item.technician.name ?? item.technician.email ?? "Técnico sin nombre"}</span>
+                <span className="min-w-0 wrap-anywhere">{item.technician.name ?? item.technician.email ?? "Técnico sin nombre"}</span>
                 <span className="shrink-0 tabular-nums">{formatDuration(item.durationMinutes) ?? "En curso"}</span>
               </span>
             </span>
@@ -158,14 +198,14 @@ export function WorkLogHistory({
 
   const desktopHistoryTable = (
     <div className="min-w-0 overflow-x-auto border-y border-border">
-      <Table className="min-w-205">
-        <TableHeader className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
+      <Table className="min-w-205 text-sm">
+        <TableHeader className="bg-muted/50">
           <TableRow>
             <TableHead className="px-3 py-3">Fecha</TableHead>
             <TableHead className="px-3 py-3">Técnico</TableHead>
             <TableHead className="px-3 py-3">Cliente</TableHead>
             <TableHead className="px-3 py-3">Referencia</TableHead>
-            <TableHead className="px-3 py-3">Duración</TableHead>
+            <TableHead className="px-3 py-3 text-right">Duración</TableHead>
             <TableHead className="px-3 py-3">Estado</TableHead>
             <TableHead className="px-3 py-3 text-right"><span className="sr-only">Acciones</span></TableHead>
           </TableRow>
@@ -176,11 +216,11 @@ export function WorkLogHistory({
               className={item.historyId === selectedHistoryId ? "bg-primary/5" : undefined}
               key={item.historyId}
             >
-              <TableCell className="px-3 py-3">{formatDate(item.workDate, item.timezone)}</TableCell>
+              <TableCell className="px-3 py-3 tabular-nums">{formatDate(item.workDate, item.timezone)}</TableCell>
               <TableCell className="px-3 py-3">{item.technician.name ?? item.technician.email}</TableCell>
-              <TableCell className="max-w-48 truncate px-3 py-3">{normalizeCustomerDisplayName(item.customer?.name) ?? "—"}</TableCell>
-              <TableCell className="max-w-48 truncate px-3 py-3" title={item.machineReference ?? undefined}>{item.machineReference ?? "—"}</TableCell>
-              <TableCell className="px-3 py-3">{formatDuration(item.durationMinutes) ?? "—"}</TableCell>
+              <TableCell className="max-w-48 truncate px-3 py-3">{customerLabel(item) ?? "—"}</TableCell>
+              <TableCell className="max-w-48 truncate px-3 py-3" title={item.machineReference ?? undefined}>{referenceLabel(item) ?? "—"}</TableCell>
+              <TableCell className="px-3 py-3 text-right tabular-nums">{formatDuration(item.durationMinutes) ?? "—"}</TableCell>
               <TableCell className="px-3 py-3"><Badge className={statusClass(item.status)} variant="outline">{formatWorkLogStatus(item.status)}</Badge></TableCell>
               <TableCell className="px-3 py-3 text-right">
                 <Button aria-label={`Ver detalles de ${item.id}`} onClick={() => setSelectedHistoryId(item.historyId)} size="sm" type="button" variant="ghost">
@@ -196,6 +236,11 @@ export function WorkLogHistory({
 
   return (
     <div aria-busy={isPending} className="min-w-0 space-y-3">
+      {model.legacyUnavailable && (
+        <p className="rounded-lg bg-muted px-4 py-3 text-sm text-muted-foreground" role="status">
+          El archivo histórico no está disponible en este momento. Puedes seguir consultando los registros de IMADA.
+        </p>
+      )}
       <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <WorkLogFilters
           onChange={applyFilters}
@@ -222,12 +267,12 @@ export function WorkLogHistory({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <p aria-live="polite">{resultSummary}</p>
+        {!pagination && <p aria-live="polite">{resultSummary}</p>}
         {filters.reference && <span>Modelo o serie: <strong className="font-medium text-foreground">{filters.reference}</strong></span>}
         {filters.status && <span>{formatWorkLogStatus(filters.status)}</span>}
         {(filters.dateFrom || filters.dateTo) && <span>{filters.dateFrom || "Cualquier inicio"} – {filters.dateTo || "Cualquier fin"}</span>}
       </div>
-      {isPending ? (
+      {isPending && !model.items.length ? (
         <div
           className="space-y-2"
           role="status"
@@ -263,37 +308,16 @@ export function WorkLogHistory({
         </div>
       ) : (
         <>
+          <div ref={resultsStart} className="scroll-mt-4">{pagination}</div>
+          <div aria-busy={isPending}>
           <ResponsiveDataView
             desktop={desktopHistoryTable}
             mobile={compactHistoryRows}
             tablet={compactHistoryRows}
           />
-          {model.total > model.pageSize ? (
-            <nav
-              aria-label="Páginas del historial"
-              className="flex items-center justify-between gap-3"
-            >
-              <Button
-                disabled={!model.previousCursor}
-                onClick={() => applyFilters(filters, Math.max(1, model.page - 1), "before", model.previousCursor)}
-                type="button"
-                variant="outline"
-              >
-                Anterior
-              </Button>
-              <span className="text-sm text-muted-foreground">
-                Página {model.page}
-              </span>
-              <Button
-                disabled={!model.nextCursor}
-                onClick={() => applyFilters(filters, model.page + 1, "after", model.nextCursor)}
-                type="button"
-                variant="outline"
-              >
-                Siguiente
-              </Button>
-            </nav>
-          ) : null}
+          </div>
+          {pagination}
+
         </>
       )}
       <ResponsiveSheet

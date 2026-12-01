@@ -11,10 +11,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("next/server", () => ({ after: mocks.after }));
 vi.mock("@/lib/email/config", () => ({ getEmailConfig: () => ({ appUrl: mocks.appUrl }) }));
 vi.mock("@/lib/email/resend", () => ({ sendEmail: mocks.sendEmail }));
-vi.mock("@/lib/legacy-control-horario/password-management", () => ({
-  historicalPasswordWritesEnabled: mocks.enabled,
-  issueHistoricalRecovery: mocks.issue,
-  redeemHistoricalRecovery: mocks.redeem,
+vi.mock("@/lib/security/password-recovery", () => ({
+  issuePasswordRecovery: mocks.issue,
+  redeemPasswordRecovery: mocks.redeem,
 }));
 
 import { requestHistoricalPasswordRecovery, resetHistoricalPassword } from "./password-recovery";
@@ -58,10 +57,12 @@ describe("historical password recovery actions", () => {
     }));
   });
 
-  it("avoids delivery when the write contract is off", async () => {
+  it("allows native recovery with the historical write contract off", async () => {
     mocks.enabled.mockReturnValue(false);
+    mocks.issue.mockResolvedValue({ token: "n".repeat(43), email: "one@example.test" });
     await expect(requestHistoricalPasswordRecovery("one@example.test")).resolves.toEqual({ accepted: true });
-    expect(mocks.after).not.toHaveBeenCalled();
+    for (const [send] of mocks.after.mock.calls) await send();
+    expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({ sensitive: true, cc: [], text: expect.stringContaining(`/recover-password#${"n".repeat(43)}`) }));
   });
 
   it("rejects malformed tokens and mismatched passwords before attempting redemption", async () => {

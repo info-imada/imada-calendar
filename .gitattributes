@@ -1,0 +1,2 @@
+# Unified diffs require a leading space on blank context lines.
+patches/react-big-calendar@1.20.0.patch whitespace=-blank-at-eol

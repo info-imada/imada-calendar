@@ -2,21 +2,28 @@ import "server-only";
 
 import { type NotificationKind, type Prisma } from "@prisma/client";
 
-import { getEmailConfig } from "@/lib/email/config";
+import { buildRecoveryLink, getRecoveryEmailOrigin } from "@/lib/email/recovery-link";
 import { sendEmail } from "@/lib/email/resend";
 import { buildAccountEmail } from "@/lib/email/templates/account-email";
 import { createInAppNotifications } from "@/lib/notifications/in-app-notifications";
 import { composeEmailRecipients, notificationDedupeKey, resolveAccessSupervisors } from "@/lib/notifications/recipients";
 import type { AccountNotificationPayload } from "@/lib/notifications/types";
+import { issuePasswordRecovery } from "@/lib/security/password-recovery";
 
 export async function sendEphemeralCredentialEmail(
   payload: AccountNotificationPayload & { temporaryPassword: string },
 ): Promise<"SENT" | "FAILED"> {
   try {
-    const content = buildAccountEmail(payload, getEmailConfig().appUrl);
+    const appUrl = getRecoveryEmailOrigin();
+    const recovery = await issuePasswordRecovery(payload.user.email.trim().toLowerCase());
+    if (!recovery) return "FAILED";
+    // Keep the old call signature for managed-user actions. The supplied
+    // temporary password is deliberately never rendered or persisted.
+    const content = buildAccountEmail(payload, appUrl, { recoveryUrl: buildRecoveryLink(appUrl, recovery.token) });
     const result = await sendEmail({
-      to: [payload.user.email.trim().toLowerCase()],
+      to: [recovery.email],
       cc: [],
+      sensitive: true,
       ...content,
     });
     return result.success ? "SENT" : "FAILED";
@@ -91,7 +98,7 @@ export async function queueAccountNotification(
 
 function accountNotificationTitle(kind: AccountNotificationPayload["kind"]) {
   const titles: Record<AccountNotificationPayload["kind"], string> = {
-    USER_WELCOME: "Bienvenido a Calendar IMADA",
+    USER_WELCOME: "Bienvenido a Registro de Tarea IMADA",
     PASSWORD_RESET: "Contraseña restablecida",
     USER_ROLE_ASSIGNED: "Rol asignado",
     USER_ROLE_REVOKED: "Rol actualizado",
@@ -109,5 +116,5 @@ function accountNotificationBody(
   if (kind === "USER_ROLE_REVOKED" && roleName) return `Tu rol ${roleName} fue actualizado.`;
   if (kind === "USER_ACCESS_STATUS_CHANGED" && accessStatus) return "Tu estado de acceso fue actualizado.";
   if (kind === "PASSWORD_RESET") return "Tu contraseña fue restablecida. Inicia sesión con tus nuevas credenciales.";
-  return "Tu cuenta está lista para usar Calendar IMADA.";
+  return "Tu cuenta está lista para usar Registro de Tarea IMADA.";
 }

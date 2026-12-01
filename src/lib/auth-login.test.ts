@@ -22,6 +22,7 @@ vi.mock("@/lib/legacy-control-horario/credentials", () => ({
 }));
 
 import { createAuthOptions } from "@/lib/auth";
+import { nativeSessionBinding } from "@/lib/security/credential-binding";
 
 function credentialsAuthorize() {
   const provider = createAuthOptions().providers?.find((item) => item.type === "credentials");
@@ -152,7 +153,46 @@ describe("Credentials sign-in account checks", () => {
     await expect(evaluate()).resolves.toMatchObject({ accessDecision: "DENIED" });
   });
 
-  it.each(["CONTROL_HORARIO", "UNCLASSIFIED"])("rejects a fresh login without a bridge for %s", async (credentialAuthority) => {
+  it("binds native logins to the current credential and revokes old sessions after a reset", async () => {
+    const account = {
+      id: "native-session", email: "native@example.test", accessStatus: "ACTIVE",
+      credentialAuthority: "NATIVE", legacyIdentity: null, roleAssignments: [{ id: "role" }],
+      credential: { passwordHash: "original-hash", mustChangePassword: false },
+    };
+    mocks.findAuthorizedUser.mockResolvedValue(account);
+    const login = await credentialsAuthorize()({ email: account.email, password: "password" }, {});
+    const binding = nativeSessionBinding(account.id, account.email, "original-hash", "synthetic-unit-test-secret");
+    expect(login).toMatchObject({ credentialBinding: binding });
+    expect(binding).not.toContain("original-hash");
+    const callbacks = createAuthOptions().callbacks!;
+    const evaluate = (credentialBinding = binding) => callbacks.jwt!({ token: { sub: account.id, credentialBinding } } as Parameters<NonNullable<typeof callbacks.jwt>>[0]);
+    await expect(evaluate()).resolves.toMatchObject({ accessDecision: "ACTIVE" });
+    await expect(evaluate("native-v1")).resolves.toMatchObject({ accessDecision: "DENIED" });
+    const session = await callbacks.session!({ session: { user: {} }, token: { sub: account.id, credentialBinding: binding } } as Parameters<NonNullable<typeof callbacks.session>>[0]);
+    expect(session).toMatchObject({ user: { passwordManagedExternally: false } });
+    mocks.findAuthorizedUser.mockResolvedValue({ ...account, credential: { passwordHash: "reset-hash", mustChangePassword: true } });
+    await expect(evaluate()).resolves.toMatchObject({ accessDecision: "DENIED" });
+    expect(mocks.resolveLegacyAuthentication).not.toHaveBeenCalled();
+  });
+
+  it("uses only IMADA credentials after a verified migration while preserving the linked identity", async () => {
+    const account = {
+      id: "migrated", email: "migrated@example.test", accessStatus: "ACTIVE",
+      credentialAuthority: "IMADA_MIGRATED", legacyIdentity: { source: "control_horario" },
+      roleAssignments: [{ id: "role" }], credential: { passwordHash: "new-imada-hash", mustChangePassword: false },
+    };
+    mocks.findAuthorizedUser.mockResolvedValue(account);
+    const login = await credentialsAuthorize()({ email: account.email, password: "password" }, {});
+    const binding = nativeSessionBinding(account.id, account.email, "new-imada-hash", "synthetic-unit-test-secret");
+    expect(login).toMatchObject({ credentialBinding: binding });
+    const jwt = createAuthOptions().callbacks!.jwt!;
+    const token = (credentialBinding: string) => ({ token: { sub: account.id, credentialBinding } }) as Parameters<typeof jwt>[0];
+    await expect(jwt(token(binding))).resolves.toMatchObject({ accessDecision: "ACTIVE" });
+    await expect(jwt(token("historic"))).resolves.toMatchObject({ accessDecision: "DENIED" });
+    expect(mocks.resolveLegacyAuthentication).not.toHaveBeenCalled();
+  });
+
+  it.each(["CONTROL_HORARIO", "UNCLASSIFIED", "IMADA_MIGRATED"])("rejects a fresh login without a bridge for %s", async (credentialAuthority) => {
     mocks.findAuthorizedUser.mockResolvedValue({
       id: "previously-linked", email: "tech@example.com", credentialAuthority, accessStatus: "ACTIVE",
       legacyIdentity: null, credential: { passwordHash: "old-calendar-hash" }, roleAssignments: [{ id: "role" }],

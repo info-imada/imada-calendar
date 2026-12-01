@@ -14,6 +14,16 @@ export type WorkLogDocumentAttachment = Pick<
  * A transport model for document/email work-log data. `id` stays a string so
  * a MariaDB BIGINT can cross the RSC boundary without JSON precision loss.
  */
+export type WorkLogDocumentActivity = {
+  title: string;
+  description: string | null;
+  reference: string | null;
+  customer: string | null;
+  status: string;
+  priority: string;
+  attachments: WorkLogDocumentAttachment[];
+};
+
 export type WorkLogDocumentInput = {
   source: WorkLogSource;
   id: string;
@@ -32,6 +42,8 @@ export type WorkLogDocumentInput = {
   status: WorkLogStatus | string;
   description: string | null;
   attachments: WorkLogDocumentAttachment[];
+  activities?: WorkLogDocumentActivity[];
+  primaryActivityTitle?: string | null;
 };
 
 export type WorkLogDocumentView = Omit<WorkLogDocumentInput, "status"> & {

@@ -4,10 +4,11 @@ import path from "node:path";
 
 import type { WorkLogPresentation } from "@/features/work-logs/work-log-types";
 import { formatDate, formatDateTime, formatDuration, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
+import { toDocumentActivity } from "./journey-activities";
 import type { WorkLogDocumentView } from "@/lib/work-logs/shared-view-model";
 import type { PreviewIssue } from "./document";
 
-type PdfAttachment = { originalName: string; mimeType: string; bytes?: Uint8Array; url?: string; sizeBytes?: number | null; previewIssue?: PreviewIssue };
+type PdfAttachment = { id?: string; originalName: string; mimeType: string; bytes?: Uint8Array; url?: string; sizeBytes?: number | null; previewIssue?: PreviewIssue };
 const previewLabels: Record<PreviewIssue, string> = {
   MISSING: "ORIGINAL NO ENCONTRADO",
   TOO_LARGE: "ORIGINAL SUPERA EL LÍMITE DE VISTA",
@@ -133,28 +134,37 @@ export async function buildWorkLogPdf(workLog: WorkLogPresentation | WorkLogDocu
 
   newPage();
   const presentation = isPresentation(workLog);
+  const activities = presentation ? workLog.recordedActivities?.map(toDocumentActivity) : workLog.activities;
   const technicianName = workLog.technician.name ?? workLog.technician.email ?? "";
   const customer = normalizeCustomerDisplayName(presentation ? workLog.customer?.name : workLog.customer);
   const location = presentation ? workLog.customerLocation?.name ?? workLog.location : workLog.location;
   const reference = presentation ? workLog.machineReference : workLog.reference;
   drawSection("RESUMEN DE LA JORNADA");
-  drawPair(["Técnico", technicianName], ["Cliente", customer]);
+  drawPair(["Técnico", technicianName], activities?.length && !customer
+    ? ["Actividades registradas", String(activities.length)] : ["Cliente", customer]);
   drawPair(["Inicio", formatDateTime(workLog.startedAt, workLog.timezone)], ["Finalización", workLog.endedAt ? formatDateTime(workLog.endedAt, workLog.timezone) : null]);
   drawPair(["Duración", formatDuration(workLog.durationMinutes)], ["Territorio", [presentation ? workLog.country.name : workLog.country, presentation ? workLog.team?.name : workLog.team].filter(Boolean).join(" · ")]);
   y -= 3;
-  drawSection("TRABAJO REALIZADO");
-  drawDetail("Ubicación", location);
-  drawDetail("Modelo / serie", reference);
-  ensure(32);
-  page.drawText("Descripción", { x: PAGE.margin, y, size: 9, font: bold, color: COLORS.muted });
-  y -= 16;
-  drawParagraph(workLog.description ?? "Sin descripción.");
-  if (attachments.length) {
+  const primaryTitle = presentation ? workLog.activity?.title : workLog.primaryActivityTitle;
+  if (!activities?.length || primaryTitle || location || reference || workLog.description) {
+    drawSection("TRABAJO REALIZADO");
+    drawDetail("Actividad vinculada", primaryTitle);
+    drawDetail("Ubicación", location);
+    drawDetail("Modelo / serie", reference);
+    if (workLog.description || !activities?.length) {
+      ensure(32);
+      page.drawText("Descripción", { x: PAGE.margin, y, size: 9, font: bold, color: COLORS.muted });
+      y -= 16;
+      drawParagraph(workLog.description ?? "Sin descripción.");
+    }
+  }
+  async function drawEvidence(items: PdfAttachment[]) {
+    if (!items.length) return;
     y -= 8;
     const gap = 12;
     const width = (PAGE.width - PAGE.margin * 2 - gap) / 2;
-    for (let index = 0; index < attachments.length; index += 2) {
-      const row = await Promise.all(attachments.slice(index, index + 2).map(async (attachment) => {
+    for (let index = 0; index < items.length; index += 2) {
+      const row = await Promise.all(items.slice(index, index + 2).map(async (attachment) => {
         try {
           const bytes = attachment.bytes;
           let image = null;
@@ -199,6 +209,25 @@ export async function buildWorkLogPdf(workLog: WorkLogPresentation | WorkLogDocu
         if (attachment.url) addUriLink(document, page, attachment.url, x + 10, actionY, regular.widthOfTextAtSize(action, 8));
       });
       y -= height + gap;
+    }
+  }
+  const activityFileIds = new Set(activities?.flatMap((activity) => activity.attachments.map(({ id }) => id)));
+  await drawEvidence(attachments.filter(({ id }) => !id || !activityFileIds.has(id)));
+  const evidenceById = new Map(attachments.flatMap((attachment) => attachment.id ? [[attachment.id, attachment] as const] : []));
+  if (activities?.length) {
+    y -= 10;
+    drawSection("ACTIVIDADES DE LA JORNADA");
+    for (const [index, activity] of activities.entries()) {
+      ensure(76);
+      drawParagraph(`${index + 1}. ${activity.title}`);
+      drawPair(["Cliente", activity.customer], ["Referencia", activity.reference]);
+      drawPair(["Estado", activity.status], ["Prioridad", activity.priority]);
+      if (activity.description) drawParagraph(activity.description);
+      await drawEvidence(activity.attachments.flatMap(({ id }) => {
+        const evidence = evidenceById.get(id);
+        return evidence ? [evidence] : [];
+      }));
+      y -= 10;
     }
   }
   return document.save();

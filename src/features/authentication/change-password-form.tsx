@@ -3,6 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { EyeIcon, EyeOffIcon, LoaderCircleIcon } from "lucide-react";
 import { signOut } from "next-auth/react";
+import { toast } from "sonner";
+import { useRouter } from "next/navigation";
 
 import { changePassword } from "@/app/actions/authentication";
 import { Button } from "@/components/ui/button";
@@ -10,7 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authenticationMessages } from "@/messages/common";
 
-export function ChangePasswordForm({ historical = false }: { historical?: boolean } = {}) {
+export function ChangePasswordForm({ historical = false, mustChange = true }: { historical?: boolean; mustChange?: boolean } = {}) {
+  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [password, setPassword] = useState("");
@@ -25,15 +28,23 @@ export function ChangePasswordForm({ historical = false }: { historical?: boolea
     try {
       const formData = new FormData(event.currentTarget);
       const result = await changePassword({ password: String(formData.get("password")), confirmPassword: String(formData.get("confirmPassword")),
-        ...(historical ? { currentPassword: String(formData.get("currentPassword")) } : {}),
+        ...((historical || !mustChange) ? { currentPassword: String(formData.get("currentPassword")) } : {}),
       });
       if (!result.success) {
         setError(result.errorCode === "LEGACY_PASSWORD_MANAGED_EXTERNALLY"
           ? authenticationMessages.errors.legacyPasswordManagedExternally
-          : authenticationMessages.errors.passwordInvalid);
+          : result.errorCode === "CURRENT_PASSWORD_REQUIRED" || result.errorCode === "CURRENT_PASSWORD_INVALID"
+            ? "La contraseña actual no es válida. Revísala e inténtalo de nuevo."
+            : result.errorCode === "TOO_MANY_ATTEMPTS"
+              ? "Demasiados intentos. Espera unos minutos antes de volver a intentarlo."
+              : authenticationMessages.errors.passwordInvalid);
+        if (result.errorCode === "CURRENT_PASSWORD_REQUIRED" || result.errorCode === "CURRENT_PASSWORD_INVALID") document.getElementById("current-password")?.focus();
         return;
       }
-      await signOut({ callbackUrl: "/login" });
+      toast.success("Contraseña actualizada. Vuelve a iniciar sesión.");
+      await signOut({ redirect: false });
+      router.replace("/login");
+      router.refresh();
     } catch {
       setError(authenticationMessages.errors.unexpected);
     } finally {
@@ -46,9 +57,9 @@ export function ChangePasswordForm({ historical = false }: { historical?: boolea
 
   return (
     <form aria-busy={isSubmitting} className="space-y-4" onSubmit={handleSubmit}>
-      {historical && <div className="space-y-2">
+      {(historical || !mustChange) && <div className="space-y-2">
         <Label htmlFor="current-password">Contraseña actual</Label>
-        <Input id="current-password" name="currentPassword" autoComplete="current-password" maxLength={128} required type="password" />
+        <Input className="h-12" aria-describedby={error ? "password-error" : undefined} id="current-password" name="currentPassword" autoComplete="current-password" maxLength={128} required type={visible ? "text" : "password"} />
       </div>}
       <div className="space-y-2">
         <Label htmlFor="password">{authenticationMessages.changePassword.password}</Label>
@@ -63,7 +74,7 @@ export function ChangePasswordForm({ historical = false }: { historical?: boolea
         <Input aria-describedby="password-match" aria-invalid={mismatched} autoComplete="new-password" className="h-11" id="confirmPassword" maxLength={128} minLength={12} name="confirmPassword" onChange={(event) => { setConfirmation(event.target.value); setError(null); }} required type={visible ? "text" : "password"} value={confirmation} />
         <p className={mismatched ? "text-xs text-destructive" : "text-xs text-muted-foreground"} id="password-match">{confirmation ? (matches ? "Las contraseñas coinciden." : "Las contraseñas todavía no coinciden.") : "Repite la nueva contraseña."}</p>
       </div>
-      {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
+      {error ? <p id="password-error" className="text-sm text-destructive" role="alert">{error}</p> : null}
       <Button className="h-11 w-full" disabled={isSubmitting || password.length < 12 || !matches} type="submit">{isSubmitting ? <LoaderCircleIcon aria-hidden="true" className="animate-spin" /> : null}{authenticationMessages.changePassword.submit}</Button>
     </form>
   );

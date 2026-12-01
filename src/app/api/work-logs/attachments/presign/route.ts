@@ -23,15 +23,17 @@ import { getPrisma } from "@/lib/prisma";
 import { buildWorkLogObjectKey, headR2Object, presignWorkLogUpload } from "@/lib/storage/r2";
 import { workLogAttachmentInputSchema } from "@/lib/validations/work-log-attachments";
 import { z } from "zod";
+import { mutateActivityUpload } from "@/lib/work-logs/activity-uploads";
 
 const inputSchema = workLogAttachmentInputSchema.extend({
   source: z.enum(["CALENDAR", "CONTROL_HORARIO"]).default("CALENDAR"),
   workLogId: z.string().trim().min(1),
+  activityId: z.string().cuid().optional(),
 }).superRefine((value, context) => {
   const valid = value.source === "CALENDAR"
     ? z.string().cuid().safeParse(value.workLogId).success
     : unsignedId.safeParse(value.workLogId).success;
-  if (!valid) {
+  if (!valid || (value.activityId && value.source !== "CALENDAR")) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["workLogId"],
@@ -58,6 +60,18 @@ export async function POST(request: Request) {
     body = await request.json();
   } catch {
     return NextResponse.json({ errorCode: "VALIDATION" }, { status: 400 });
+  }
+  const activityConfirmation = z.object({
+    action: z.literal("confirm"), source: z.literal("CALENDAR"),
+    workLogId: z.string().cuid(), activityId: z.string().cuid(), attachmentId: z.string().cuid(),
+  }).safeParse(body);
+  if (activityConfirmation.success) {
+    try {
+      const { status, ...result } = await mutateActivityUpload(user.id, activityConfirmation.data);
+      return NextResponse.json(result, { status });
+    } catch {
+      return NextResponse.json({ errorCode: "UNEXPECTED" }, { status: 500 });
+    }
   }
   const confirmation = confirmationSchema.safeParse(body);
   if (confirmation.success) {
@@ -180,6 +194,14 @@ export async function POST(request: Request) {
     }
   }
 
+  if (parsed.data.activityId) {
+    try {
+      const { status, ...result } = await mutateActivityUpload(user.id, { ...parsed.data, activityId: parsed.data.activityId });
+      return NextResponse.json(result, { status });
+    } catch {
+      return NextResponse.json({ errorCode: "UNEXPECTED" }, { status: 500 });
+    }
+  }
   const prisma = getPrisma();
   const workLog = await prisma.workLog.findUnique({
     where: { id: parsed.data.workLogId },
@@ -191,7 +213,7 @@ export async function POST(request: Request) {
     ? permissions.can("worklog:update")
     : permissions.can("worklog:admin-update") && workLog.status === "IN_PROGRESS";
   if (!canUpdate) return NextResponse.json({ errorCode: "FORBIDDEN" }, { status: 403 });
-  const count = await prisma.workLogAttachment.count({ where: { workLogId: workLog.id } });
+  const count = await prisma.workLogAttachment.count({ where: { workLogId: workLog.id, activityId: null } });
   if (count >= 5) return NextResponse.json({ errorCode: "VALIDATION", fieldErrors: { attachments: ["Un registro admite máximo 5 adjuntos."] } }, { status: 400 });
 
   const uploadUuid = randomUUID();

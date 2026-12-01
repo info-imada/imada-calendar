@@ -137,6 +137,16 @@ export function ManagedUserSheet({
     (country) => country.id === countryId,
   );
 
+  const [initialValues] = useState(() => JSON.stringify([name, email, accessStatus, roleId, scopeType, countryId, teamId]));
+  const dirty = JSON.stringify([name, email, accessStatus, roleId, scopeType, countryId, teamId]) !== initialValues;
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  function requestClose() {
+    if (pending) return;
+    if (dirty && !temporaryPassword) { setConfirmDiscard(true); return; }
+    setTemporaryPassword(null);
+    onOpenChange(false);
+  }
+
   function scopeInput() {
     if (scopeType === "COUNTRY") return { scopeType, countryId } as const;
     if (scopeType === "TEAM") return { scopeType, teamId } as const;
@@ -163,7 +173,7 @@ export function ManagedUserSheet({
       setEmailStatus(result.emailStatus ?? null);
       toast.success(
         result.emailStatus === "SENT"
-          ? "Usuario creado y correo enviado"
+          ? "Usuario creado; el proveedor aceptó el correo"
           : "Usuario creado y registrado en auditoría",
       );
       if (result.temporaryPassword) {
@@ -225,15 +235,10 @@ export function ManagedUserSheet({
   return (
     <>
       <ResponsiveSheet
-        description={
-          isEditing
-            ? "Actualiza identidad, rol y alcance. Estado y contraseña se gestionan como acciones protegidas."
-            : "Define la identidad y el acceso en un solo paso."
-        }
-        eyebrow="Equipo"
+        description={isEditing ? "Puedes gestionar el estado y la contraseña desde el perfil." : undefined}
         onOpenChange={(nextOpen) => {
-          if (!nextOpen) setTemporaryPassword(null);
-          onOpenChange(nextOpen);
+          if (!nextOpen) requestClose();
+          else onOpenChange(true);
         }}
         open={open}
         title={isEditing ? "Editar usuario" : "Nuevo usuario"}
@@ -250,7 +255,7 @@ export function ManagedUserSheet({
                 </p>
                 <p>
                   {emailStatus === "SENT"
-                    ? "Las credenciales se enviaron al usuario por correo."
+                    ? "El proveedor aceptó un enlace para que el usuario elija su contraseña. La contraseña temporal no se incluye en el correo."
                     : "No se pudo confirmar el envío. Copia la contraseña y compártela por un canal seguro."}
                 </p>
                 <code className="block rounded-lg border border-border bg-background px-3 py-2 text-sm font-semibold break-all">
@@ -258,8 +263,7 @@ export function ManagedUserSheet({
                 </code>
                 <Button
                   onClick={() => {
-                    void navigator.clipboard.writeText(temporaryPassword);
-                    toast.success("Contraseña copiada");
+                    void navigator.clipboard.writeText(temporaryPassword).then(() => toast.success("Contraseña copiada")).catch(() => toast.error("No pudimos copiar la contraseña. Selecciónala y cópiala manualmente."));
                   }}
                   type="button"
                   variant="outline"
@@ -276,7 +280,7 @@ export function ManagedUserSheet({
           </div>
         ) : (
           <form
-            className="mx-auto flex min-h-0 w-full min-w-0 max-w-2xl flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 py-4 md:px-6"
+            className="mx-auto flex min-h-0 w-full min-w-0 max-w-2xl flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 md:px-6"
             onSubmit={submit}
           >
             <FormSection
@@ -503,7 +507,7 @@ export function ManagedUserSheet({
             ) : null}
             <FormActions>
               <Button
-                onClick={() => onOpenChange(false)}
+                onClick={requestClose}
                 type="button"
                 variant="outline"
               >
@@ -526,6 +530,7 @@ export function ManagedUserSheet({
         )}
       </ResponsiveSheet>
 
+      <ConfirmActionDialog open={confirmDiscard} onOpenChange={setConfirmDiscard} title="¿Descartar los cambios?" description="Los cambios de este usuario todavía no se han guardado." confirmLabel="Descartar cambios" onConfirm={() => { setConfirmDiscard(false); onOpenChange(false); }} />
       <ConfirmActionDialog
         confirmLabel="Guardar cambios"
         description={

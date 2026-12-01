@@ -21,12 +21,14 @@ export function WorkLogTimer({
   serverNow,
   startResetUsedAt,
   disabled,
+  allowReset = true,
   onReset,
 }: {
   startedAt: string;
   serverNow: string;
   startResetUsedAt: string | null;
   disabled: boolean;
+  allowReset?: boolean;
   onReset: () => void;
 }) {
   const [clientReference] = useState(() => Date.now());
@@ -54,10 +56,10 @@ export function WorkLogTimer({
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><Clock3Icon aria-hidden="true" className="size-4" /> Tiempo transcurrido</p>
         <output aria-label="Tiempo transcurrido" aria-live="off" className="mt-1 block font-mono text-3xl font-semibold tabular-nums tracking-tight sm:text-4xl">{formatDuration(elapsed)}</output>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      {allowReset && <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">{startResetUsedAt ? "Reinicio ya utilizado" : canReset ? `Reinicio disponible · ${formatDuration(resetRemaining)}` : "El plazo para reiniciar venció"}</Badge>
         {canReset && <Button disabled={disabled} onClick={onReset} size="sm" type="button" variant="ghost"><RotateCcwIcon /> Reiniciar inicio</Button>}
-      </div>
+      </div>}
     </div>
   );
 }

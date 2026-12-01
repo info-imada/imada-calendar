@@ -63,13 +63,13 @@ describe("TeamWorkspace", () => {
   });
 
   it("paginates the authorized directory and searches beyond the visible page", () => {
-    const directory = Array.from({ length: 15 }, (_, index) => ({
+    const directory = Array.from({ length: 25 }, (_, index) => ({
       ...members[0], id: String(index), name: `Persona ${index}`, email: `qa-${index}@example.invalid`,
     }));
     render(<TeamWorkspace members={directory} />);
-    expect(screen.queryByText("Persona 14")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
-    expect(screen.getByText("Persona 14")).toBeVisible();
+    expect(screen.queryByText("Persona 24")).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Página siguiente" })[0]);
+    expect(screen.getByText("Persona 24")).toBeVisible();
     fireEvent.change(screen.getByRole("textbox", { name: "Buscar personas" }), { target: { value: "Persona 0" } });
     expect(screen.getByText("Persona 0")).toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Páginas del equipo" })).not.toBeInTheDocument();

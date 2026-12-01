@@ -1,5 +1,7 @@
 "use client";
 
+import { useClientReady } from "@/hooks/use-client-ready";
+
 import {
   addDays,
   addMonths,
@@ -11,6 +13,7 @@ import {
   parse,
   startOfWeek,
   startOfMonth,
+  startOfDay,
   isSameDay,
 } from "date-fns";
 import { es } from "date-fns/locale";
@@ -21,20 +24,21 @@ import {
   ChevronRightIcon,
   Clock3Icon,
   FilterIcon,
-  FilterXIcon,
   PlusIcon,
   UsersIcon,
 } from "lucide-react";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   Calendar as BigCalendar,
   dateFnsLocalizer,
+  type DateHeaderProps,
   type EventProps,
   type SlotInfo,
   type View,
 } from "react-big-calendar";
 
 import { FilterBar, OperationalToolbar, PageContainer } from "@/components/product/page";
+import { findCalendarPeriod } from "@/app/actions/activities";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -72,7 +76,6 @@ import {
   isOutsideOperatingHours,
   type CalendarEvent,
   type CalendarFilterState,
-  type TechnicianResource,
 } from "@/features/calendar/calendar-model";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
@@ -151,9 +154,12 @@ function CalendarEventContent({ event }: EventProps<CalendarEvent>) {
     : null;
   return (
     <div className="min-w-0 leading-tight">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-        <p className="min-w-0 flex-1 truncate font-medium">{normalizeActivityTitle(event.title)}</p>
-        {workLog && indicator ? <Tooltip><TooltipTrigger render={<span aria-label={indicator.label} className={indicator.tone === "danger" ? "text-destructive" : indicator.tone === "success" ? "text-[var(--success)]" : indicator.tone === "warning" ? "text-[var(--warning)]" : "text-muted-foreground"}><ClipboardCheckIcon aria-hidden="true" className="size-3" /></span>} /><TooltipContent>{indicator.label}</TooltipContent></Tooltip> : null}
+      <span className="sr-only">
+        {format(event.start, "EEEE d 'de' MMMM", { locale: es })} · {event.allDay ? "Todo el día" : `${format(event.start, "HH:mm")} a ${format(event.end, "HH:mm")}`}
+      </span>
+      <div className="flex min-w-0 flex-1 items-start gap-1">
+        <p className="line-clamp-2 min-w-0 flex-1 wrap-anywhere font-medium">{normalizeActivityTitle(event.title)}</p>
+        {workLog && indicator ? <Tooltip><TooltipTrigger render={<span role="img" aria-label={indicator.label} className={indicator.tone === "danger" ? "text-destructive" : indicator.tone === "success" ? "text-[var(--success)]" : indicator.tone === "warning" ? "text-[var(--warning)]" : "text-muted-foreground"}><ClipboardCheckIcon aria-hidden="true" className="size-3" /></span>} /><TooltipContent>{indicator.label}</TooltipContent></Tooltip> : null}
       </div>
       <p className="mt-0.5 hidden truncate text-[10px] opacity-80 sm:block">
         {event.activity.assignedTo?.name
@@ -164,7 +170,14 @@ function CalendarEventContent({ event }: EventProps<CalendarEvent>) {
   );
 }
 
-const calendarComponents = { event: CalendarEventContent };
+function CalendarDateHeader({ date, drilldownView, label, onDrillDown }: DateHeaderProps) {
+  const day = format(date, "EEEE d 'de' MMMM 'de' yyyy", { locale: es });
+  return drilldownView
+    ? <Button type="button" variant="ghost" className="rbc-button-link h-auto min-h-7 min-w-7 px-1 text-xs" aria-label={`Ver semana del ${day}`} onClick={onDrillDown}>{label}</Button>
+    : <time dateTime={format(date, "yyyy-MM-dd")} aria-label={day}>{label}</time>;
+}
+
+const calendarComponents = { event: CalendarEventContent, month: { dateHeader: CalendarDateHeader } };
 const calendarFormats = {
   dayFormat: (value: Date) => format(value, "EEE d", { locale: es }),
   dayHeaderFormat: (value: Date) => format(value, "EEEE d 'de' MMMM", { locale: es }),
@@ -172,17 +185,26 @@ const calendarFormats = {
   timeGutterFormat: (value: Date) => format(value, "HH:mm", { locale: es }),
   weekdayFormat: (value: Date) => format(value, "EEE", { locale: es }),
 };
-const calendarViews: View[] = ["month", "week", "day"];
+const calendarViews: View[] = ["month", "week"];
 
-function CompactEventList({ events, onOpen }: {
+function CompactEventList({ events, onOpen, overlaps }: {
   events: CalendarEvent[];
   onOpen: (activity: ActivityPresentation) => void;
+  overlaps?: ReadonlyMap<string, number>;
 }) {
   return (
     <div className="divide-y divide-border-subtle border-t border-border-subtle">
-      {events.map((event) => (
+      {events.map((event) => {
+        const overlapCount = overlaps?.get(event.id) ?? 0;
+        return (
         <Button
           aria-label={normalizeActivityTitle(event.title) ?? "Actividad"}
+          aria-description={[
+            event.allDay ? "Todo el día" : `${format(event.start, "HH:mm")} a ${format(event.end, "HH:mm")}`,
+            event.activity.assignedTo?.name || event.activity.assignedTo?.email || "Sin asignar",
+            event.activity.status.name,
+            overlapCount ? `${overlapCount} en paralelo` : undefined,
+          ].filter(Boolean).join(" · ")}
           className="h-auto min-h-20 w-full items-start justify-start gap-3 rounded-none px-1 py-3 text-left whitespace-normal"
           key={event.id}
           onClick={() => onOpen(event.activity)}
@@ -200,6 +222,7 @@ function CompactEventList({ events, onOpen }: {
             </span>
             <span className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground">
               <span>{event.activity.status.name}</span>
+              {overlapCount > 0 ? <Badge variant="secondary">{overlapCount} en paralelo</Badge> : null}
               {!event.activity.assignedTo ? <span className="font-medium">Pendiente de asignación</span> : null}
               {isOutsideOperatingHours(event) ? <span className="text-[var(--warning)]">Fuera del horario operativo</span> : null}
               {event.activity.workLog ? <span>{formatWorkLogIndicator(event.activity.workLog.status, event.activity.workLog.sync.isOutOfSync).label}</span> : null}
@@ -207,7 +230,7 @@ function CompactEventList({ events, onOpen }: {
           </span>
           <ChevronRightIcon aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted-foreground" />
         </Button>
-      ))}
+      ); })}
     </div>
   );
 }
@@ -238,7 +261,7 @@ function FilterSelect({
       onValueChange={(nextValue) => onValueChange(nextValue ?? ALL_CALENDAR_FILTER)}
       value={value}
     >
-      <SelectTrigger aria-label={label} className="min-h-11 w-full xl:w-52">
+      <SelectTrigger aria-label={label} className="min-h-11 w-full">
         <SelectValue>{options.find((option) => option.value === value)?.label}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -252,25 +275,55 @@ function FilterSelect({
 
 export function CalendarWorkspace({
   initialActivityId,
+  initialDate,
   initialMode = "agenda",
   model,
 }: {
   initialActivityId?: string;
+  initialDate?: string;
   initialMode?: CalendarMode;
   model: ActivityWorkspaceModel;
 }) {
   const isMobile = useIsMobile();
-  const [fallbackDate] = useState(() => getInitialDate(model));
+  const [fallbackDate] = useState(() => initialDate ? new Date(initialDate) : getInitialDate(model));
   const query = useSyncExternalStore(subscribeCalendarNavigation, calendarNavigationSnapshot, calendarServerNavigationSnapshot);
   const navigation = useMemo(() => parseCalendarNavigation(query, fallbackDate, initialMode), [query, fallbackDate, initialMode]);
   const { date, filters, mode } = navigation;
   const { countryId, technicianId, search } = filters;
   const [showFullDay, setShowFullDay] = useState(false);
+  const [showDailyList, setShowDailyList] = useState(false);
+  const [compareTechnicians, setCompareTechnicians] = useState(false);
+  const compactSchedule = isMobile || showDailyList;
   const [formOpen, setFormOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [editingActivity, setEditingActivity] = useState<ActivityPresentation | null>(null);
   const [selectedActivity, setSelectedActivity] = useState<ActivityPresentation | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<{ end: Date; start: Date } | null>(null);
+  const periodRange = mode === "month"
+    ? { start: startOfWeek(startOfMonth(date), { locale: es }), end: addWeeks(startOfWeek(endOfMonth(date), { locale: es }), 1) }
+    : mode === "week"
+      ? { start: startOfWeek(date, { locale: es }), end: addWeeks(startOfWeek(date, { locale: es }), 1) }
+      : { start: startOfDay(date), end: addDays(startOfDay(date), 1) };
+  const periodStart = periodRange.start.toISOString();
+  const periodEnd = periodRange.end.toISOString();
+  const remotePeriod = Boolean(model.supportsServerSearch && mode !== "agenda");
+  const [periodRevision, retryPeriod] = useState(0);
+  const [period, setPeriod] = useState<{
+    start: string; end: string; revision: number; overview: ActivityPresentation[];
+    result: Awaited<ReturnType<typeof findCalendarPeriod>>;
+  }>();
+  const currentPeriod = period?.start === periodStart && period.end === periodEnd &&
+    period.revision === periodRevision && period.overview === model.activities ? period.result : undefined;
+  const periodActivities = remotePeriod && currentPeriod?.success ? currentPeriod.activities : model.activities;
+  useEffect(() => {
+    if (!remotePeriod) return;
+    let cancelled = false;
+    const settle = (result: Awaited<ReturnType<typeof findCalendarPeriod>>) => {
+      if (!cancelled) setPeriod({ start: periodStart, end: periodEnd, revision: periodRevision, overview: model.activities, result });
+    };
+    findCalendarPeriod({ start: periodStart, end: periodEnd }).then(settle, () => settle({ success: false }));
+    return () => { cancelled = true; };
+  }, [model.activities, periodEnd, periodRevision, periodStart, remotePeriod]);
 
   function updateNavigation(next: Partial<CalendarNavigationState>) {
     const url = new URL(window.location.href);
@@ -292,32 +345,52 @@ export function CalendarWorkspace({
   }
 
   const events = useMemo(
-    () => buildCalendarEvents(model, { countryId, technicianId }),
-    [countryId, model, technicianId],
+    () => buildCalendarEvents({ ...model, activities: periodActivities }, { countryId, technicianId }),
+    [countryId, model, periodActivities, technicianId],
   );
   const searchedEvents = useMemo(() => {
     return events.filter((event) => matchesCalendarSearch(event.activity, search));
   }, [events, search]);
   const visibleEvents = useMemo(() => {
     if (mode === "agenda") return searchedEvents;
-    if (isMobile || mode === "technician") return calendarEventsOnDay(searchedEvents, date);
+    if (compactSchedule || mode === "technician") return calendarEventsOnDay(searchedEvents, date);
     const range = mode === "month"
       ? { start: startOfWeek(startOfMonth(date), { locale: es }), end: addWeeks(startOfWeek(endOfMonth(date), { locale: es }), 1) }
       : { start: startOfWeek(date, { locale: es }), end: addWeeks(startOfWeek(date, { locale: es }), 1) };
     return searchedEvents
       .filter((event) => event.end > range.start && event.start < range.end)
       .sort((left, right) => left.start.getTime() - right.start.getTime());
-  }, [date, searchedEvents, isMobile, mode]);
+  }, [date, searchedEvents, compactSchedule, mode]);
   const allResources = useMemo(() => buildTechnicianResources(model), [model]);
   const resources = useMemo(() => {
     if (technicianId === ALL_CALENDAR_FILTER) return allResources;
     return allResources.filter((resource) => resource.id === technicianId);
   }, [allResources, technicianId]);
-  const currentView: View = mode === "technician" ? "day" : mode === "agenda" ? "month" : mode;
+  const currentView: View = mode === "week" ? "week" : "month";
+  const dayEventsByTechnician = useMemo(() => {
+    const groups = new Map<string, CalendarEvent[]>();
+    if (mode === "technician") {
+      for (const event of visibleEvents) {
+        const group = groups.get(event.resourceId) ?? [];
+        group.push(event);
+        groups.set(event.resourceId, group);
+      }
+    }
+    return groups;
+  }, [mode, visibleEvents]);
+  const searchReady = useClientReady();
   const activeFilterCount = countCalendarFilters(filters);
   const secondaryFilterCount = countCalendarFilters({ ...filters, search: "" });
   const outsideHoursCount = visibleEvents.filter(isOutsideOperatingHours).length;
-  const technicianCount = resources.filter((resource) => resource.id !== UNASSIGNED_RESOURCE_ID).length;
+  const technicianCount = resources.filter((resource) => resource.id !== UNASSIGNED_RESOURCE_ID && dayEventsByTechnician.has(resource.id)).length;
+  const comparedEvents = useMemo(() => {
+    if (mode !== "technician" || !compareTechnicians) return null;
+    const events = [...visibleEvents].sort((left, right) => Number(right.allDay) - Number(left.allDay) || left.start.getTime() - right.start.getTime());
+    const overlaps = new Map(events.filter(event => !event.allDay).map(event => [event.id, events.filter(other =>
+      !other.allDay && other.id !== event.id && other.start < event.end && other.end > event.start,
+    ).length]));
+    return { events, overlaps };
+  }, [compareTechnicians, mode, visibleEvents]);
   const noCatalog = !model.countries.length
     || !model.types.length
     || !model.statuses.length
@@ -379,11 +452,12 @@ export function CalendarWorkspace({
         controlsClassName="grid grid-cols-[minmax(0,1fr)_auto] border-0 pt-0 md:flex md:flex-nowrap"
       >
         {mode !== "agenda" ? <>
-          <Input aria-label="Buscar actividades" className="w-full md:w-auto md:flex-1 xl:max-w-sm" onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))} placeholder="Buscar actividad, cliente o técnico" type="search" value={search} />
+          <Input disabled={!searchReady} aria-label="Buscar actividades" className="w-full md:w-auto md:flex-1 xl:max-w-sm" onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))} placeholder="Buscar actividad, cliente o técnico" type="search" value={search} />
           <FilterBar
           activeCount={secondaryFilterCount}
           triggerClassName="md:w-auto md:shrink-0"
           label="Filtrar calendario"
+          onReset={() => setFilters((current) => ({ ...clearCalendarFilters(), search: current.search }))}
           progressive
         >
           <FilterSelect
@@ -404,10 +478,6 @@ export function CalendarWorkspace({
             ]}
             value={technicianId}
           />
-          <Button disabled={!activeFilterCount} onClick={clearFilters} variant="ghost">
-            <FilterXIcon aria-hidden="true" />
-            Limpiar
-          </Button>
         </FilterBar></> : null}
       </OperationalToolbar>
 
@@ -415,41 +485,50 @@ export function CalendarWorkspace({
         <AgendaView embedded initialActivityId={initialActivityId} model={model} />
       </div>
       {mode !== "agenda" ? (
-      <section aria-label="Actividades del calendario" className="min-w-0 space-y-3">
+      <section aria-busy={remotePeriod && !currentPeriod} aria-label="Actividades del calendario" className="min-w-0 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-              <Button aria-label={isMobile && mode !== "month" ? "Día anterior" : "Periodo anterior"} onClick={() => setDate((current) => isMobile && mode !== "month" ? addDays(current, -1) : moveDate(current, -1, mode))} className="size-11 shrink-0 xl:size-8" size="icon-sm" variant="outline">
+              <Button aria-label={compactSchedule && mode !== "month" ? "Día anterior" : "Periodo anterior"} onClick={() => setDate((current) => compactSchedule && mode !== "month" ? addDays(current, -1) : moveDate(current, -1, mode))} className="size-11 shrink-0 xl:size-8" size="icon-sm" variant="outline">
                 <ChevronLeftIcon aria-hidden="true" />
               </Button>
               <Button onClick={() => setDate(new Date())} className="min-h-11 xl:min-h-8" size="sm" variant="outline">Hoy</Button>
-              <Button aria-label={isMobile && mode !== "month" ? "Día siguiente" : "Periodo siguiente"} onClick={() => setDate((current) => isMobile && mode !== "month" ? addDays(current, 1) : moveDate(current, 1, mode))} className="size-11 shrink-0 xl:size-8" size="icon-sm" variant="outline">
+              <Button aria-label={compactSchedule && mode !== "month" ? "Día siguiente" : "Periodo siguiente"} onClick={() => setDate((current) => compactSchedule && mode !== "month" ? addDays(current, 1) : moveDate(current, 1, mode))} className="size-11 shrink-0 xl:size-8" size="icon-sm" variant="outline">
                 <ChevronRightIcon aria-hidden="true" />
               </Button>
               <h2 className="min-w-0 basis-full pt-1 capitalize font-display text-sm font-semibold md:ml-2 md:basis-auto md:pt-0">
-                {isMobile && mode === "week" ? format(date, "EEEE d 'de' MMMM", { locale: es }) : getCalendarTitle(date, mode)}
+                {compactSchedule && mode === "week" ? format(date, "EEEE d 'de' MMMM", { locale: es }) : getCalendarTitle(date, mode)}
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="secondary">{visibleEvents.length} {visibleEvents.length === 1 ? "actividad" : "actividades"}</Badge>
               {mode === "technician" ? (
-                <Badge variant="outline">{technicianCount} {technicianCount === 1 ? "técnico" : "técnicos"}{resources.some((resource) => resource.id === UNASSIGNED_RESOURCE_ID) ? " · Sin asignar" : ""}</Badge>
+                <Badge variant="outline">{technicianCount} {technicianCount === 1 ? "técnico con actividad" : "técnicos con actividad"}{dayEventsByTechnician.has(UNASSIGNED_RESOURCE_ID) ? " · Sin asignar" : ""}</Badge>
               ) : null}
-              {!isMobile && mode !== "month" ? <Button aria-label={showFullDay ? "Mostrar horario operativo" : "Mostrar día completo"} onClick={() => setShowFullDay((current) => !current)} size="sm" variant="ghost">{showFullDay ? "Horario operativo" : "Ver día completo"}</Button> : null}
+              {mode === "technician" ? <Button aria-pressed={compareTechnicians} className="min-h-11 xl:min-h-9" onClick={() => setCompareTechnicians((current) => !current)} size="sm" variant="outline">Comparar horarios</Button> : null}
+              {!isMobile && (mode === "month" || mode === "week") ? <Button aria-pressed={showDailyList} onClick={() => setShowDailyList((current) => !current)} size="sm" variant="outline">Lista diaria</Button> : null}
+              {!compactSchedule && mode === "week" ? <Button aria-label={showFullDay ? "Mostrar horario operativo" : "Mostrar día completo"} onClick={() => setShowFullDay((current) => !current)} size="sm" variant="ghost">{showFullDay ? "Horario operativo" : "Ver día completo"}</Button> : null}
             </div>
           </div>
+
+          {remotePeriod && currentPeriod?.success === false && (
+            <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
+              No se pudo actualizar el periodo.
+              <Button variant="outline" onClick={() => retryPeriod(revision => revision + 1)}>Reintentar</Button>
+            </div>
+          )}
 
           {outsideHoursCount > 0 && mode !== "month" ? (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" role="status">
               <Clock3Icon aria-hidden="true" className="size-4" />
               {outsideHoursCount} {outsideHoursCount === 1 ? "actividad fuera" : "actividades fuera"} del horario operativo (07:00–20:00).
-              {!isMobile && !showFullDay ? <span>Usa «Ver día completo» para ver todo el horario.</span> : null}
+              {!compactSchedule && mode === "week" && !showFullDay ? <span>Usa «Ver día completo» para ver todo el horario.</span> : null}
             </p>
           ) : null}
 
           {isMobile && mode === "technician" ? <FilterSelect label="Seleccionar técnico" onValueChange={(value) => setFilters((current) => ({ ...current, technicianId: value }))} options={[{ label: "Todos los técnicos", value: ALL_CALENDAR_FILTER }, ...allResources.map((resource) => ({ label: resource.title, value: resource.id }))]} value={technicianId} /> : null}
 
-          {isMobile && mode === "week" ? (
-            <div aria-label="Seleccionar día de la semana" className="grid grid-cols-7 gap-1">
+          {compactSchedule && mode === "week" ? (
+            <div role="group" aria-label="Seleccionar día de la semana" className="grid grid-cols-7 gap-1">
               {Array.from({ length: 7 }, (_, index) => addDays(startOfWeek(date, { locale: es }), index)).map((day) => (
                 <Button
                   aria-label={`${format(day, "EEEE d 'de' MMMM", { locale: es })}, ${calendarEventsOnDay(searchedEvents, day).length} actividades`}
@@ -467,8 +546,8 @@ export function CalendarWorkspace({
             </div>
           ) : null}
 
-          <div className={isMobile && mode === "month" ? "grid min-w-0 items-start gap-4 md:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)]" : "min-w-0"}>
-          {isMobile && mode === "month" ? (
+          <div className={compactSchedule && mode === "month" ? "grid min-w-0 items-start gap-4 md:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)]" : "min-w-0"}>
+          {compactSchedule && mode === "month" ? (
             <Calendar
               aria-label="Seleccionar fecha del calendario"
               className="w-full bg-transparent p-0 [--cell-size:2.5rem]"
@@ -487,13 +566,13 @@ export function CalendarWorkspace({
             />
           ) : null}
           <div className="min-w-0 space-y-3">
-          {isMobile && mode === "month" ? <h3 className="text-sm font-semibold capitalize">{format(date, "EEEE d 'de' MMMM", { locale: es })}</h3> : null}
-          {visibleEvents.length === 0 ? (
+          {compactSchedule && mode === "month" ? <h3 className="text-sm font-semibold capitalize">{format(date, "EEEE d 'de' MMMM", { locale: es })}</h3> : null}
+          {visibleEvents.length === 0 && (!remotePeriod || currentPeriod?.success) ? (
             <Alert>
               <FilterIcon className="size-4" />
               <AlertTitle>Sin actividades para estos filtros</AlertTitle>
               <AlertDescription className="space-y-3">
-                <p>{isMobile ? "Elige otra fecha o ajusta los filtros para encontrar actividades." : "Cambia los filtros o crea una actividad directamente en el calendario."}</p>
+                <p>{compactSchedule ? "Elige otra fecha o ajusta los filtros para encontrar actividades." : "Cambia los filtros o crea una actividad directamente en el calendario."}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button disabled={!activeFilterCount} onClick={clearFilters} size="sm" variant="outline">Cambiar filtros</Button>
                   {model.canCreate ? <Button disabled={noCatalog} onClick={() => openCreate()} size="sm">Nueva actividad</Button> : null}
@@ -502,12 +581,13 @@ export function CalendarWorkspace({
             </Alert>
           ) : null}
 
-          {isMobile ? (
-            mode === "technician" ? (
-              <div className="space-y-4">
+          {comparedEvents ? (
+            <CompactEventList events={comparedEvents.events} overlaps={comparedEvents.overlaps} onOpen={(activity) => { setSelectedActivity(activity); setDetailOpen(true); }} />
+          ) : mode === "technician" ? (
+              <div role="group" aria-label="Jornada por técnico" className="grid min-w-0 items-start gap-4 2xl:grid-cols-2">
                 {resources.map((resource) => {
-                  const resourceEvents = visibleEvents.filter((event) => event.resourceId === resource.id);
-                  if (!resourceEvents.length) return null;
+                  const resourceEvents = dayEventsByTechnician.get(resource.id);
+                  if (!resourceEvents?.length) return null;
                   return (
                     <section aria-label={resource.title} className="min-w-0" key={resource.id}>
                       <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
@@ -518,9 +598,10 @@ export function CalendarWorkspace({
                   );
                 })}
               </div>
-            ) : <CompactEventList events={visibleEvents} onOpen={(activity) => { setSelectedActivity(activity); setDetailOpen(true); }} />
+          ) : compactSchedule ? (
+            <CompactEventList events={visibleEvents} onOpen={(activity) => { setSelectedActivity(activity); setDetailOpen(true); }} />
           ) : <div className="calendar-surface" data-mode={mode}>
-            <BigCalendar<CalendarEvent, TechnicianResource>
+            <BigCalendar<CalendarEvent>
               components={calendarComponents}
               culture="es"
               date={date}
@@ -547,10 +628,6 @@ export function CalendarWorkspace({
                 if (model.canCreate) openCreate(slot.start, slot.end);
               }}
               popup
-              resourceAccessor="resourceId"
-              resourceIdAccessor="id"
-              resources={mode === "technician" ? resources : undefined}
-              resourceTitleAccessor="title"
               selectable={model.canCreate}
               startAccessor="start"
               step={30}

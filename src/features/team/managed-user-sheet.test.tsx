@@ -29,6 +29,18 @@ describe("ManagedUserSheet", () => {
     expect(screen.queryByRole("button", { name: "Siguiente" })).not.toBeInTheDocument();
   });
 
+  it("protects an edited draft when cancelling and allows returning to it", async () => {
+    const user = userEvent.setup();
+    const close = vi.fn();
+    render(<ManagedUserSheet model={model} onOpenChange={close} onSaved={vi.fn()} open />);
+    await user.type(screen.getByLabelText("Nombre completo"), "Borrador sintético");
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(close).not.toHaveBeenCalled();
+    const confirm = screen.getByRole("alertdialog");
+    await user.click(within(confirm).getByRole("button", { name: "Volver" }));
+    expect(screen.getByLabelText("Nombre completo")).toHaveValue("Borrador sintético");
+  });
+
   it("does not create a user on an implicit submit", () => {
     render(<ManagedUserSheet model={model} onOpenChange={vi.fn()} onSaved={vi.fn()} open />);
     const form = screen.getByRole("button", { name: "Crear usuario" }).closest("form");

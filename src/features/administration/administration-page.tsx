@@ -1,5 +1,10 @@
 "use client";
 
+import { useClientReady } from "@/hooks/use-client-ready";
+
+import { PagedCollection } from "@/components/product/paged-collection";
+import { collectionHref, useCollectionSearch } from "@/hooks/use-collection-search";
+import { CollectionPagination } from "@/components/product/collection-pagination";
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import {
   Building2Icon,
@@ -23,6 +28,7 @@ import {
   deleteCountry,
   deleteCustomer,
   deleteTeam,
+  listCustomerLocations,
   setCustomerStatus,
   setCustomerLocationStatus,
   updateCustomer,
@@ -41,6 +47,7 @@ import {
   ResponsiveSheet,
 } from "@/components/product/forms";
 import {
+  FilterBar,
   PageContainer,
 } from "@/components/product/page";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -58,12 +65,23 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Textarea } from "@/components/ui/textarea";
 import { normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 import { administrationMessages } from "@/messages/common";
 import { countryInputSchema, customerInputSchema, roleCreateInputSchema, teamInputSchema } from "@/lib/validations/administration";
 
+type CustomerDirectory = {
+  page: number;
+  pageSize: number;
+  query: string;
+  status: "active" | "inactive" | "all";
+  total: number;
+  overallTotal: number;
+};
+
 export type AdministrationModel = {
+  customerDirectory?: CustomerDirectory;
   actorPriority?: number;
   countries: {
     id: string;
@@ -76,6 +94,7 @@ export type AdministrationModel = {
     name: string;
     code: string | null;
     isActive: boolean;
+    locationCount?: number;
     locations?: { id: string; name: string; isActive: boolean }[];
   }[];
   roles: {
@@ -415,17 +434,16 @@ function TeamDeleteButton({ team }: { team: { id: string; name: string } }) {
 
   return (
     <>
-      <Button
+      <Tooltip>
+        <TooltipTrigger render={<Button
         aria-label={`Eliminar equipo ${team.name}`}
         className="size-11 md:size-9"
         disabled={pending}
         onClick={() => setOpen(true)}
         size="sm"
-        variant="ghost"
-      >
-        <Trash2Icon />
-        <span className="sr-only">Eliminar</span>
-      </Button>
+        variant="ghost" />}><Trash2Icon aria-hidden="true" /></TooltipTrigger>
+        <TooltipContent>Eliminar equipo</TooltipContent>
+      </Tooltip>
       <ConfirmActionDialog
         confirmLabel="Eliminar equipo"
         description={`Eliminarás “${team.name}” permanentemente solo si no tiene actividades, jornadas, asignaciones ni permisos asociados. Esta acción no se puede deshacer.`}
@@ -494,9 +512,10 @@ function CountryDeleteButton({
 }
 
 function CustomerSheet({
-  customer,
+  customer, onSaved,
 }: {
   customer?: NonNullable<AdministrationModel["customers"]>[number];
+  onSaved?: (name: string) => void;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -517,6 +536,7 @@ function CustomerSheet({
         : await createCustomer({ name, code });
       if (result.success) {
         toast.success(customer ? "Cliente actualizado" : "Cliente creado");
+        onSaved?.(name.trim());
         setOpen(false);
         router.refresh();
       } else
@@ -636,16 +656,15 @@ function CustomerDeleteButton({
 
   return (
     <>
-      <Button
+      <Tooltip>
+        <TooltipTrigger render={<Button
         aria-label={`Eliminar cliente ${normalizeCustomerDisplayName(customer.name)}`}
         disabled={pending}
         onClick={() => setOpen(true)}
         size="sm"
-        variant="ghost"
-      >
-        <Trash2Icon />
-        <span className="sr-only">Eliminar</span>
-      </Button>
+        variant="ghost" />}><Trash2Icon aria-hidden="true" /></TooltipTrigger>
+        <TooltipContent>Eliminar cliente</TooltipContent>
+      </Tooltip>
       <ConfirmActionDialog
         confirmLabel="Eliminar cliente"
         description={`Se eliminará “${normalizeCustomerDisplayName(customer.name)}” y se quitará su referencia de las actividades existentes. Esta acción no se puede deshacer.`}
@@ -667,7 +686,46 @@ function CustomerLocationsEditor({
   const router = useRouter();
   const [name, setName] = useState("");
   const [pending, startTransition] = useTransition();
-  const locations = customer.locations ?? [];
+  const [locationPage, setLocationPage] = useState<Extract<Awaited<ReturnType<typeof listCustomerLocations>>, { success: true }> | null>(null);
+  const [locationError, setLocationError] = useState(false);
+  const serverPaged = customer.locationCount !== undefined;
+  const locations = locationPage?.locations ?? customer.locations ?? [];
+  const total = locationPage?.total ?? customer.locationCount ?? locations.length;
+  const page = locationPage?.page ?? 1;
+  const pageSize = locationPage?.pageSize ?? 20;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+
+  async function loadPage(next: number) {
+    setLocationError(false);
+    try {
+      const result = await listCustomerLocations(customer.id, next);
+      if (result.success) { setLocationPage(result); return; }
+    } catch {
+      // The user can retry without losing the current page.
+    }
+    setLocationError(true);
+  }
+
+  function requestPage(next: number) {
+    startTransition(() => loadPage(next));
+  }
+
+  function refreshPage() {
+    if (serverPaged) requestPage(page);
+    router.refresh();
+  }
+
+  const pagination = serverPaged && pageCount > 1 ? <CollectionPagination
+    label="Páginas de ubicaciones" page={page} pageCount={pageCount} pageSize={pageSize} total={total}
+    noun="ubicaciones" pending={pending} canNext={page < pageCount} onPrevious={() => requestPage(page - 1)}
+    onNext={() => requestPage(page + 1)} onPage={requestPage} /> : null;
+
+  function renderLocations(visible: readonly typeof locations[number][]) {
+    return <div className="space-y-2 pb-1">
+      {visible.map((location) => <CustomerLocationRow customerId={customer.id} key={location.id} location={location} onChanged={refreshPage} />)}
+      {!visible.length && <p className="text-xs text-muted-foreground">Sin ubicaciones registradas.</p>}
+    </div>;
+  }
 
   function addLocation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -679,6 +737,7 @@ function CustomerLocationsEditor({
       });
       if (result.success) {
         setName("");
+        if (serverPaged) await loadPage(page);
         router.refresh();
         toast.success("Ubicación añadida");
       } else
@@ -693,23 +752,14 @@ function CustomerLocationsEditor({
   return (
     <details className="group/locations mt-2 min-w-0 border-t border-border-subtle pt-2 lg:mt-0 lg:border-t-0 lg:pt-0">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-muted-foreground focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-        Ubicaciones ({locations.length})
+        Ubicaciones ({total})
         <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 transition-transform group-open/locations:rotate-180" />
       </summary>
-      <div className="space-y-2 pb-1">
-        {locations.map((location) => (
-          <CustomerLocationRow
-            customerId={customer.id}
-            key={location.id}
-            location={location}
-          />
-        ))}
-        {!locations.length ? (
-          <p className="text-xs text-muted-foreground">
-            Sin ubicaciones registradas.
-          </p>
-        ) : null}
-      </div>
+      {locationError && <p role="alert" className="text-sm text-destructive">
+        No se pudieron cargar las ubicaciones. <Button type="button" variant="ghost" size="sm" onClick={() => requestPage(page)}>Reintentar</Button>
+      </p>}
+      {serverPaged ? <div aria-busy={pending}>{pagination}{renderLocations(locations)}{pagination}</div> :
+        <PagedCollection items={locations} label="Páginas de ubicaciones" pageSize={20}>{renderLocations}</PagedCollection>}
       <form
         className="mt-3 flex min-w-0 flex-col gap-2 md:flex-row"
         onSubmit={addLocation}
@@ -732,11 +782,12 @@ function CustomerLocationsEditor({
 function CustomerLocationRow({
   customerId,
   location,
+  onChanged,
 }: {
   customerId: string;
+  onChanged: () => void;
   location: { id: string; name: string; isActive: boolean };
 }) {
-  const router = useRouter();
   const [name, setName] = useState(location.name);
   const [pending, startTransition] = useTransition();
   const dirty = name.trim() !== location.name;
@@ -770,7 +821,7 @@ function CustomerLocationRow({
                   name,
                 });
                 if (result.success) {
-                  router.refresh();
+                  onChanged();
                   toast.success("Ubicación actualizada");
                 } else toast.error("No fue posible actualizar la ubicación");
               })
@@ -792,7 +843,7 @@ function CustomerLocationRow({
                 isActive: !location.isActive,
               });
               if (result.success) {
-                router.refresh();
+                onChanged();
                 toast.success(
                   location.isActive
                     ? "Ubicación desactivada"
@@ -813,52 +864,85 @@ function CustomerLocationRow({
 
 function CustomerCatalog({
   customers = [],
-}: Pick<AdministrationModel, "customers">) {
+  customerDirectory: directory,
+}: Pick<AdministrationModel, "customers" | "customerDirectory">) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("all");
+  const [page, setPage] = useState(1);
+  const [localStatus, setStatus] = useState<CustomerDirectory["status"]>("all");
+  const status = directory?.status ?? localStatus;
+  const href = (query: string, status: CustomerDirectory["status"], page = 1) =>
+    collectionHref("/settings", { tab: "customers", q: query.trim(), status: status === "all" ? undefined : status, page: page > 1 ? page : undefined });
+  const search = useCollectionSearch(directory?.query, (query) => href(query, status));
+  const { query, setQuery, pending } = search;
+  const ready = useClientReady();
   const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
-  const visibleCustomers = customers.filter((customer) =>
+  const matches = directory ? customers : customers.filter((customer) =>
     (status === "all" || customer.isActive === (status === "active")) &&
     normalize([customer.name, customer.code, ...(customer.locations ?? []).map((location) => location.name)].join(" ")).includes(normalize(query.trim())),
   );
+  const total = directory?.total ?? matches.length;
+  const overallTotal = directory?.overallTotal ?? customers.length;
+  const pageSize = directory?.pageSize ?? 20;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const currentPage = directory?.page ?? Math.min(page, pageCount);
+  const visibleCustomers = directory ? matches : matches.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  function goToPage(page: number) {
+    if (directory) search.navigate(href(query, status, page));
+    else setPage(page);
+  }
+
+  function updateFilters(query: string, status: CustomerDirectory["status"]) {
+    setQuery(query);
+    if (directory) search.navigate(href(query, status));
+    else { setStatus(status); setPage(1); }
+  }
+
+  const pagination = pageCount > 1 ? <CollectionPagination label="Páginas de clientes" page={currentPage} pageCount={pageCount} total={total} pageSize={pageSize} noun="clientes" pending={pending}
+    canNext={currentPage < pageCount} onPrevious={() => goToPage(currentPage - 1)} onNext={() => goToPage(currentPage + 1)} onPage={goToPage} /> : null;
   return (
-    <section className="min-w-0">
+    <section aria-busy={pending} className="min-w-0">
       <header className="flex min-w-0 flex-col gap-3 border-b border-border pb-4 md:flex-row md:items-start md:justify-between">
         <div>
-          <h2 className="text-base font-semibold">Clientes <span className="ml-2 text-sm font-normal tabular-nums text-muted-foreground">{customers.length}</span></h2>
+          <h2 className="text-base font-semibold">Clientes <span className="ml-2 text-sm font-normal tabular-nums text-muted-foreground">{overallTotal}</span></h2>
           <p className="mt-1 text-xs text-muted-foreground">
             Catálogo usado para asociar actividades.
           </p>
         </div>
-        <CustomerSheet />
+        <CustomerSheet onSaved={name => updateFilters(name, "all")} />
       </header>
       <div className="flex min-w-0 flex-wrap items-center gap-2 py-3">
         <div className="relative min-w-0 flex-1 basis-48">
           <SearchIcon aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input aria-label="Buscar clientes" type="search" className="pl-9" placeholder="Nombre, código o ubicación" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <Input disabled={!ready} aria-label="Buscar clientes" type="search" className="pl-9" placeholder="Nombre, código o ubicación" maxLength={160} value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
         </div>
-        <Select items={{ all: "Todos los estados", active: "Activos", inactive: "Inactivos" }} value={status} onValueChange={(value) => setStatus(value ?? "all")}>
-          <SelectTrigger aria-label="Estado de clientes"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos los estados</SelectItem>
-            <SelectItem value="active">Activos</SelectItem>
-            <SelectItem value="inactive">Inactivos</SelectItem>
-          </SelectContent>
-        </Select>
-        {query || status !== "all" ? <Button variant="ghost" onClick={() => { setQuery(""); setStatus("all"); }} aria-label="Limpiar búsqueda y filtros">Limpiar</Button> : null}
+        <FilterBar activeCount={Number(status !== "all")} label="Filtros" title="Filtrar clientes" onReset={() => updateFilters(query, "all")} progressive triggerClassName="w-auto">
+          <div className="grid gap-1.5">
+            <Label htmlFor="customer-active-filter">Estado</Label>
+            <Select items={{ all: "Todos los estados", active: "Activos", inactive: "Inactivos" }} value={status} onValueChange={(value) => updateFilters(query, value === "active" || value === "inactive" ? value : "all")}>
+              <SelectTrigger aria-label="Estado de clientes" id="customer-active-filter" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos los estados</SelectItem>
+                <SelectItem value="active">Activos</SelectItem>
+                <SelectItem value="inactive">Inactivos</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </FilterBar>
+        {query || status !== "all" ? <Button variant="ghost" onClick={() => updateFilters("", "all")} aria-label="Limpiar búsqueda y filtros">Limpiar</Button> : null}
       </div>
-      <p className="pb-2 text-xs tabular-nums text-muted-foreground" role="status">{visibleCustomers.length} de {customers.length} clientes</p>
+      {!pagination && (query || status !== "all") && <p className="pb-2 text-sm tabular-nums text-muted-foreground" role="status">{total} de {overallTotal} clientes</p>}
+      {pagination}
       <div className="pt-1">
         {visibleCustomers.length ? (
           <div className="divide-y divide-border-subtle">
             {visibleCustomers.map((customer) => (
               <div
-                className="min-w-0 py-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-x-8"
+                className="min-w-0 space-y-2 py-4 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(13rem,2fr)] lg:items-start lg:gap-x-8 lg:space-y-0"
                 key={customer.id}
               >
-                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between lg:flex-col xl:flex-row">
+                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between lg:flex-col lg:items-start xl:flex-row xl:items-center">
                   <div className="min-w-0">
                     <p className="wrap-break-word font-medium">
                       {normalizeCustomerDisplayName(customer.name)}
@@ -871,7 +955,7 @@ function CustomerCatalog({
                     </div>
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <CustomerSheet customer={customer} />
+                    <CustomerSheet customer={customer} onSaved={name => updateFilters(name, "all")} />
                     <Button
                       className="min-h-11 xl:min-h-0"
                       disabled={pendingId === customer.id}
@@ -912,7 +996,7 @@ function CustomerCatalog({
               </div>
             ))}
           </div>
-        ) : customers.length ? (
+        ) : overallTotal ? (
           <p className="py-8 text-center text-sm text-muted-foreground">No hay clientes que coincidan con estos filtros.</p>
         ) : (
           <Alert>
@@ -924,6 +1008,7 @@ function CustomerCatalog({
           </Alert>
         )}
       </div>
+      {pagination}
     </section>
   );
 }
@@ -1084,6 +1169,7 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
     [model.permissions],
   );
   const [mobileRoleId, setMobileRoleId] = useState(model.roles[0]?.id ?? "");
+  const [permissionView, setPermissionView] = useState("all");
   const [confirmation, setConfirmation] =
     useState<PermissionConfirmation | null>(null);
   const [savingChange, setSavingChange] =
@@ -1101,6 +1187,9 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
   );
   const mobileRole =
     model.roles.find((role) => role.id === mobileRoleId) ?? model.roles[0];
+  const visibleGroups = [...grouped.entries()].map(([category, items]) => [category,
+    items.filter(({ id }) => permissionView === "all" || Boolean(mobileRole?.permissionIds?.includes(id)) === (permissionView === "allowed")),
+  ] as const).filter(([, items]) => items.length);
   const canEditRole = (role: AdministrationModel["roles"][number]) =>
     !role.isSystem && (role.priority ?? 0) < (model.actorPriority ?? 0);
 
@@ -1156,7 +1245,7 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
   return (
     <>
       <div className="space-y-4">
-        <div className="grid min-w-0 gap-3 border-b border-border pb-4 md:grid-cols-[minmax(0,20rem)_1fr] md:items-end">
+        <div className="grid min-w-0 gap-3 border-b border-border-subtle pb-4 md:grid-cols-[minmax(0,20rem)_minmax(0,14rem)_1fr] md:items-end">
           <div className="min-w-0 space-y-2">
             <Label htmlFor="matrix-role">Rol visible</Label>
             <Select
@@ -1175,6 +1264,17 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
               </SelectContent>
             </Select>
           </div>
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor="matrix-permission-view">Mostrar permisos</Label>
+            <Select value={permissionView} onValueChange={(value) => setPermissionView(value ?? "all")} items={{ all: "Todos", allowed: "Permitidos", denied: "No permitidos" }}>
+              <SelectTrigger id="matrix-permission-view" className="min-h-11 w-full xl:min-h-9"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                <SelectItem value="allowed">Permitidos</SelectItem>
+                <SelectItem value="denied">No permitidos</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           {mobileRole ? (
             <div className="min-w-0 space-y-1 text-xs text-muted-foreground">
               <p className="flex items-center gap-1.5">
@@ -1190,10 +1290,11 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
             </div>
           ) : null}
         </div>
+        {!visibleGroups.length && <p className="py-5 text-sm text-muted-foreground" role="status">No hay permisos en este estado para el rol seleccionado.</p>}
         <div className="grid min-w-0 items-start gap-x-10 gap-y-5 xl:grid-cols-2">
         {mobileRole
-          ? [...grouped.entries()].map(([category, categoryPermissions]) => (
-            <FormSection density="compact" surface="plain" key={category} title={category}>
+          ? visibleGroups.map(([category, categoryPermissions]) => (
+            <FormSection density="compact" surface="plain" className="border-t-2 border-border-subtle pt-3" key={category} title={category}>
               <div className="divide-y divide-border-subtle">
                 {categoryPermissions.map((permission) => {
                   const enabled =
@@ -1263,8 +1364,8 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
   );
 }
 
-export function AdministrationPage({ model }: { model: AdministrationModel }) {
-  const [section, setSection] = useState("catalog");
+export function AdministrationPage({ model, initialSection = "catalog" }: { model: AdministrationModel; initialSection?: string }) {
+  const [section, setSection] = useState(initialSection);
   const [expandedCountry, setExpandedCountry] = useState<string | null>(model.countries[0]?.id ?? null);
 
   return (
@@ -1289,8 +1390,8 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
             <span className="text-xs font-normal text-muted-foreground">{model.countries.length} {model.countries.length === 1 ? "país" : "países"}</span>
           </h2>
           {model.countries.length ? (
-            <div className="grid min-w-0 items-start gap-x-8 xl:grid-cols-2">
-              {model.countries.map((country) => (
+            <PagedCollection items={model.countries} label="Páginas de países" pageSize={20}>{countries => <div className="grid min-w-0 items-start gap-x-8 xl:grid-cols-2">
+              {countries.map((country) => (
                 <section className="min-w-0 border-t border-border" aria-label={country.name} key={country.id}>
                   <div className="flex items-center gap-1">
                   <h3 className="min-w-0 flex-1">
@@ -1305,21 +1406,21 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
                   </div>
                   <div id={`teams-${country.id}`} hidden={expandedCountry !== country.id} className="mb-3 ml-5 border-l border-border pl-4">
                   {country.teams.length ? (
-                    <ul className="divide-y divide-border-subtle">
-                      {country.teams.map((team) => (
+                    <PagedCollection items={country.teams} label={`Páginas de equipos de ${country.name}`} pageSize={20}>{teams => <ul className="divide-y divide-border-subtle">
+                      {teams.map((team) => (
                         <li className="flex min-w-0 items-center gap-2 py-1.5" key={team.id}>
                           <p className="min-w-0 flex-1 wrap-anywhere text-sm">{team.name}</p>
                           <TeamSheet countries={model.countries} team={{ ...team, countryId: country.id }} />
                           <TeamDeleteButton team={team} />
                         </li>
                       ))}
-                    </ul>
+                    </ul>}</PagedCollection>
                   ) : <p className="py-3 text-xs text-muted-foreground">Sin equipos</p>}
                   <TeamSheet countries={model.countries} countryContext={country} />
                   </div>
                 </section>
               ))}
-            </div>
+            </div>}</PagedCollection>
           ) : (
             <Alert>
               <Building2Icon aria-hidden="true" />
@@ -1330,7 +1431,7 @@ export function AdministrationPage({ model }: { model: AdministrationModel }) {
         </TabsContent>
 
         <TabsContent className="mt-4" value="customers">
-          <CustomerCatalog customers={model.customers ?? []} />
+          <CustomerCatalog customers={model.customers} customerDirectory={model.customerDirectory} />
         </TabsContent>
 
         <TabsContent className="mt-4 space-y-4" value="permissions">

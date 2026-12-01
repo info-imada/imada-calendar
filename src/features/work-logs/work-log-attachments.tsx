@@ -19,8 +19,9 @@ import {
 const imageMimeTypes = workLogAttachmentMimeTypes.filter((mimeType) => mimeType.startsWith("image/"));
 const videoMimeTypes = workLogAttachmentMimeTypes.filter((mimeType) => mimeType.startsWith("video/"));
 
-export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments, onChange, readOnly = false }: {
+export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments, onChange, activityId, readOnly = false }: {
   workLogId: string | null;
+  activityId?: string;
   readOnly?: boolean;
   source?: WorkLogSource;
   attachments: WorkLogAttachmentPresentation[];
@@ -34,7 +35,7 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
   const inputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
-  const optimisticKey = `${source}:${workLogId ?? "new"}`;
+  const optimisticKey = `${source}:${workLogId ?? "new"}:${activityId ?? ""}`;
   const disabled = pending || !workLogId || readOnly;
   const local = useMemo(() => {
     const attachmentIds = new Set(attachments.map((attachment) => attachment.id));
@@ -64,7 +65,7 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
         const response = await fetch("/api/work-logs/attachments/presign", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ source, workLogId, name: file.name, type: file.type, size: file.size }),
+          body: JSON.stringify({ source, workLogId, activityId, name: file.name, type: file.type, size: file.size }),
         });
         const data = (await response.json()) as { attachmentId?: string; uploadUrl?: string; requiresConfirmation?: boolean };
         if (!response.ok || !data.attachmentId || !data.uploadUrl) {
@@ -84,7 +85,7 @@ export function WorkLogAttachments({ workLogId, source = "CALENDAR", attachments
           const confirmation = await fetch("/api/work-logs/attachments/presign", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "confirm", source, workLogId, attachmentId: data.attachmentId }),
+            body: JSON.stringify({ action: "confirm", source, workLogId, activityId, attachmentId: data.attachmentId }),
           });
           if (!confirmation.ok) {
             toast.error(`No fue posible confirmar ${file.name}.`);

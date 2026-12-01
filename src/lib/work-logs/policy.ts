@@ -1,3 +1,14 @@
+import { hasImadaCredentialAuthority } from "@/lib/credential-authority/policy";
+import { CONTROL_HORARIO_SOURCE } from "@/lib/control-horario/types";
+
+type StartAccount = Parameters<typeof hasImadaCredentialAuthority>[0];
+
+export function resolveWorkLogStartMode(account: StartAccount, sharedWritesEnabled: boolean) {
+  if (hasImadaCredentialAuthority(account)) return "IMADA";
+  if (account.credentialAuthority !== "CONTROL_HORARIO" || account.legacyIdentity?.source !== CONTROL_HORARIO_SOURCE) return "BLOCKED";
+  return sharedWritesEnabled ? "SHARED_ACTIVITY" : "CONTROL_HORARIO";
+}
+
 export type WorkLogPolicyStatus = "IN_PROGRESS" | "COMPLETION_PENDING" | "COMPLETED";
 
 export function canStartWorkLog(input: {

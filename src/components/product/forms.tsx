@@ -39,7 +39,7 @@ export function FormSection({
   className,
   description,
   density = "default",
-  surface = "card",
+  surface = "plain",
   title,
 }: {
   children: ReactNode;
@@ -134,12 +134,6 @@ export function ResponsiveSheet({
   const editorRef = useRef<HTMLDivElement>(null);
   const attachEditor = useCallback((element: HTMLDivElement | null) => {
     editorRef.current = element;
-    // Base UI exposes its focus guards as buttons to VoiceOver in WebKit.
-    // Label the two existing controls and preserve the library's focus trap.
-    const before = element?.previousElementSibling;
-    const after = element?.nextElementSibling;
-    if (before?.matches("[data-base-ui-focus-guard]")) before.setAttribute("aria-label", "Ir al último control del formulario");
-    if (after?.matches("[data-base-ui-focus-guard]")) after.setAttribute("aria-label", "Ir al primer control del formulario");
   }, []);
   const isEditor = presentation === "editor";
   useEffect(() => {

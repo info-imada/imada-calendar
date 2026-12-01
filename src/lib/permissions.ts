@@ -55,6 +55,10 @@ export async function getEffectivePermissions(
   resource?: PermissionResource,
   prisma: PermissionStore = getPrisma(),
 ): Promise<EffectivePermissions> {
+  return (await getPermissionContext(userId, prisma)).resolve(resource);
+}
+
+export async function getPermissionContext(userId: string, prisma: PermissionStore = getPrisma()) {
   const [assignments, overrides] = await Promise.all([
     prisma.userRoleAssignment.findMany({
       where: { userId },
@@ -84,8 +88,7 @@ export async function getEffectivePermissions(
     }),
   ]);
 
-  return resolveEffectivePermissions({
-    assignments: assignments.map((assignment) => ({
+  const roleAssignments = assignments.map((assignment) => ({
       scopeType: assignment.scopeType,
       countryId: assignment.countryId,
       teamId: assignment.teamId,
@@ -96,15 +99,20 @@ export async function getEffectivePermissions(
           ({ permission }) => permission.key,
         ),
       },
-    })),
-    overrides: overrides.map((override) => ({
+    }));
+  const permissionOverrides = overrides.map((override) => ({
       permissionKey: override.permission.key,
       effect: override.effect,
       countryId: override.countryId,
       teamId: override.teamId,
-    })),
-    resource,
-  });
+    }));
+  return {
+    assignments: roleAssignments,
+    overrides: permissionOverrides,
+    resolve: (resource?: PermissionResource) => resolveEffectivePermissions({
+      assignments: roleAssignments, overrides: permissionOverrides, resource,
+    }),
+  };
 }
 
 export async function requirePermission(

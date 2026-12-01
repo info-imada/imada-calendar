@@ -17,6 +17,13 @@ describe("WorkLogTimer", () => {
     expect(screen.getByText(/Reinicio disponible/)).toBeInTheDocument();
   });
 
+  it("shows the timer alone for records without update permission", () => {
+    render(<WorkLogTimer allowReset={false} disabled={false} onReset={vi.fn()} serverNow="2026-09-04T10:00:00.000Z" startedAt="2026-09-04T09:59:00.000Z" startResetUsedAt={null} />);
+    expect(screen.getByLabelText("Tiempo transcurrido")).toBeVisible();
+    expect(screen.queryByText(/Reinicio disponible/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reiniciar inicio/i })).not.toBeInTheDocument();
+  });
+
   it("communicates when the one-time reset is unavailable", () => {
     render(<WorkLogTimer disabled={false} onReset={vi.fn()} serverNow="2026-09-04T10:03:00.000Z" startedAt="2026-09-04T10:00:00.000Z" startResetUsedAt="2026-09-04T10:01:00.000Z" />);
     expect(screen.getByText("Reinicio ya utilizado")).toBeInTheDocument();

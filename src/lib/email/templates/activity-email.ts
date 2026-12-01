@@ -4,7 +4,7 @@ import { IMADA_BRAND } from "@/lib/brand/imada";
 import { formatActivityStatus, formatDateTime, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 
 const copy = {
-  ACTIVITY_CREATED: ["Nueva actividad", "Se ha creado una actividad en Calendar."],
+  ACTIVITY_CREATED: ["Nueva actividad", "Se ha creado una actividad en Registro de Tarea IMADA."],
   ACTIVITY_UPDATED: ["Actividad actualizada", "Se actualizaron los datos de una actividad."],
   ACTIVITY_REASSIGNED: ["Actividad reasignada", "Cambió la persona responsable de una actividad."],
   ACTIVITY_STATUS_CHANGED: ["Estado actualizado", "Cambió el estado de una actividad."],

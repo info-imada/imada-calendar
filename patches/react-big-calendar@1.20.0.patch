@@ -1,0 +1,196 @@
+diff --git a/dist/react-big-calendar.esm.js b/dist/react-big-calendar.esm.js
+index b856bf96678c8ce190d73691cd87cbc0e8c4eaac..f0164d4bb85ac33acae8a22d95eff25de8c3ba50 100644
+--- a/dist/react-big-calendar.esm.js
++++ b/dist/react-big-calendar.esm.js
+@@ -518,6 +518,8 @@ var EventCell = /*#__PURE__*/function (_React$Component) {
+           'rbc-event-continues-prior': continuesPrior,
+           'rbc-event-continues-after': continuesAfter
+         }),
++        role: "button",
++        tabIndex: 0,
+         onClick: function onClick(e) {
+           return onSelect && onSelect(event, e);
+         },
+@@ -525,6 +527,11 @@ var EventCell = /*#__PURE__*/function (_React$Component) {
+           return _onDoubleClick && _onDoubleClick(event, e);
+         },
+         onKeyDown: function onKeyDown(e) {
++          if (e.key === "Enter" || e.key === " ") {
++            e.preventDefault();
++            if (!e.repeat && onSelect) onSelect(event, e);
++            return;
++          }
+           return onKeyPress && onKeyPress(event, e);
+         }
+       }), typeof children === 'function' ? children(content) : content));
+@@ -2123,7 +2130,6 @@ var DateContentRow = /*#__PURE__*/function (_React$Component) {
+       };
+       return /*#__PURE__*/React.createElement("div", {
+         className: className,
+-        role: "rowgroup",
+         ref: this.containerRef
+       }, /*#__PURE__*/React.createElement(BackgroundCells, {
+         localizer: localizer,
+@@ -2142,7 +2148,6 @@ var DateContentRow = /*#__PURE__*/function (_React$Component) {
+         resourceId: resourceId
+       }), /*#__PURE__*/React.createElement("div", {
+         className: clsx('rbc-row-content', showAllEvents && 'rbc-row-content-scrollable'),
+-        role: "row"
+       }, renderHeader && /*#__PURE__*/React.createElement("div", {
+         className: "rbc-row ",
+         ref: this.headingRowRef
+@@ -2200,10 +2205,7 @@ DateContentRow.defaultProps = {
+ 
+ var Header = function Header(_ref) {
+   var label = _ref.label;
+-  return /*#__PURE__*/React.createElement("span", {
+-    role: "columnheader",
+-    "aria-sort": "none"
+-  }, label);
++  return /*#__PURE__*/React.createElement("span", null, label);
+ };
+ Header.propTypes = process.env.NODE_ENV !== "production" ? {
+   label: PropTypes.node
+@@ -2313,7 +2315,6 @@ var MonthView = /*#__PURE__*/function (_React$Component) {
+       var DateHeaderComponent = _this.props.components.dateHeader || DateHeader;
+       return /*#__PURE__*/React.createElement("div", _extends({}, props, {
+         className: clsx(className, isOffRange && 'rbc-off-range', isCurrent && 'rbc-current'),
+-        role: "cell"
+       }), /*#__PURE__*/React.createElement(DateHeaderComponent, {
+         label: label,
+         date: date,
+@@ -2437,12 +2438,9 @@ var MonthView = /*#__PURE__*/function (_React$Component) {
+       this._weekCount = weeks.length;
+       return /*#__PURE__*/React.createElement("div", {
+         className: clsx('rbc-month-view', className),
+-        role: "table",
+-        "aria-label": "Month View",
+         ref: this.containerRef
+       }, /*#__PURE__*/React.createElement("div", {
+         className: "rbc-row rbc-month-header",
+-        role: "row"
+       }, this.renderHeaders(weeks[0])), weeks.map(this.renderWeek), this.props.popup && this.renderOverlay());
+     }
+   }, {
+@@ -3179,7 +3177,14 @@ function TimeGridEvent(props) {
+     onClick: onClick,
+     onDoubleClick: onDoubleClick,
+     style: eventStyle,
+-    onKeyDown: onKeyPress,
++    onKeyDown: function onKeyDown(e) {
++      if (e.key === "Enter" || e.key === " ") {
++        e.preventDefault();
++        if (!e.repeat && onClick) onClick(e);
++        return;
++      }
++      if (onKeyPress) onKeyPress(e);
++    },
+     title: tooltip ? (typeof label === 'string' ? label + ': ' : '') + tooltip : undefined,
+     className: clsx(isBackgroundEvent ? 'rbc-background-event' : 'rbc-event', className, userProps.className, {
+       'rbc-selected': selected,
+diff --git a/lib/DateContentRow.js b/lib/DateContentRow.js
+index 3d04caec8f56f74aa51629312feef6da7b27294e..5fc5168c8e32ff004ea0f7049298dd89c7b18013 100644
+--- a/lib/DateContentRow.js
++++ b/lib/DateContentRow.js
+@@ -156,7 +156,6 @@ var DateContentRow = /*#__PURE__*/function (_React$Component) {
+       };
+       return /*#__PURE__*/_react.default.createElement("div", {
+         className: className,
+-        role: "rowgroup",
+         ref: this.containerRef
+       }, /*#__PURE__*/_react.default.createElement(_BackgroundCells.default, {
+         localizer: localizer,
+@@ -175,7 +174,6 @@ var DateContentRow = /*#__PURE__*/function (_React$Component) {
+         resourceId: resourceId
+       }), /*#__PURE__*/_react.default.createElement("div", {
+         className: (0, _clsx.default)('rbc-row-content', showAllEvents && 'rbc-row-content-scrollable'),
+-        role: "row"
+       }, renderHeader && /*#__PURE__*/_react.default.createElement("div", {
+         className: "rbc-row ",
+         ref: this.headingRowRef
+diff --git a/lib/EventCell.js b/lib/EventCell.js
+index 577b63792fcf6e1e378cab20e07cb7bfe70eec06..e2043edcb320cafaed1c802483373bed28697ccc 100644
+--- a/lib/EventCell.js
++++ b/lib/EventCell.js
+@@ -82,6 +82,8 @@ var EventCell = /*#__PURE__*/function (_React$Component) {
+           'rbc-event-continues-prior': continuesPrior,
+           'rbc-event-continues-after': continuesAfter
+         }),
++        role: "button",
++        tabIndex: 0,
+         onClick: function onClick(e) {
+           return onSelect && onSelect(event, e);
+         },
+@@ -89,6 +91,11 @@ var EventCell = /*#__PURE__*/function (_React$Component) {
+           return _onDoubleClick && _onDoubleClick(event, e);
+         },
+         onKeyDown: function onKeyDown(e) {
++          if (e.key === "Enter" || e.key === " ") {
++            e.preventDefault();
++            if (!e.repeat && onSelect) onSelect(event, e);
++            return;
++          }
+           return onKeyPress && onKeyPress(event, e);
+         }
+       }), typeof children === 'function' ? children(content) : content));
+diff --git a/lib/Header.js b/lib/Header.js
+index c31f4b35d4f7c782cc2a2707ff29a26e51e38c5c..2c5628c17fac5a03895c26afc1571e15db76ac4a 100644
+--- a/lib/Header.js
++++ b/lib/Header.js
+@@ -9,10 +9,7 @@ var _propTypes = _interopRequireDefault(require("prop-types"));
+ var _react = _interopRequireDefault(require("react"));
+ var Header = function Header(_ref) {
+   var label = _ref.label;
+-  return /*#__PURE__*/_react.default.createElement("span", {
+-    role: "columnheader",
+-    "aria-sort": "none"
+-  }, label);
++  return /*#__PURE__*/_react.default.createElement("span", null, label);
+ };
+ Header.propTypes = process.env.NODE_ENV !== "production" ? {
+   label: _propTypes.default.node
+diff --git a/lib/Month.js b/lib/Month.js
+index 7b985b2ad20d454ad1fb3ffbac95dd93046ebc61..69533df78686b5990b67383b1384e60973c8e3fc 100644
+--- a/lib/Month.js
++++ b/lib/Month.js
+@@ -112,7 +112,6 @@ var MonthView = /*#__PURE__*/function (_React$Component) {
+       var DateHeaderComponent = _this.props.components.dateHeader || _DateHeader.default;
+       return /*#__PURE__*/_react.default.createElement("div", (0, _extends2.default)({}, props, {
+         className: (0, _clsx.default)(className, isOffRange && 'rbc-off-range', isCurrent && 'rbc-current'),
+-        role: "cell"
+       }), /*#__PURE__*/_react.default.createElement(DateHeaderComponent, {
+         label: label,
+         date: date,
+@@ -236,12 +235,9 @@ var MonthView = /*#__PURE__*/function (_React$Component) {
+       this._weekCount = weeks.length;
+       return /*#__PURE__*/_react.default.createElement("div", {
+         className: (0, _clsx.default)('rbc-month-view', className),
+-        role: "table",
+-        "aria-label": "Month View",
+         ref: this.containerRef
+       }, /*#__PURE__*/_react.default.createElement("div", {
+         className: "rbc-row rbc-month-header",
+-        role: "row"
+       }, this.renderHeaders(weeks[0])), weeks.map(this.renderWeek), this.props.popup && this.renderOverlay());
+     }
+   }, {
+diff --git a/lib/TimeGridEvent.js b/lib/TimeGridEvent.js
+index 9469c41ed673cc01ebb16006e5c277b6a0416bd9..c77a9851f7d2079e0532d0a88c44dfb7a5d4f731 100644
+--- a/lib/TimeGridEvent.js
++++ b/lib/TimeGridEvent.js
+@@ -66,7 +66,14 @@ function TimeGridEvent(props) {
+     onClick: onClick,
+     onDoubleClick: onDoubleClick,
+     style: eventStyle,
+-    onKeyDown: onKeyPress,
++    onKeyDown: function onKeyDown(e) {
++      if (e.key === "Enter" || e.key === " ") {
++        e.preventDefault();
++        if (!e.repeat && onClick) onClick(e);
++        return;
++      }
++      if (onKeyPress) onKeyPress(e);
++    },
+     title: tooltip ? (typeof label === 'string' ? label + ': ' : '') + tooltip : undefined,
+     className: (0, _clsx.default)(isBackgroundEvent ? 'rbc-background-event' : 'rbc-event', className, userProps.className, {
+       'rbc-selected': selected,

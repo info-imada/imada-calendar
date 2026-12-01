@@ -1,5 +1,8 @@
 "use client";
 
+import { controlHorarioPortal } from "@/lib/control-horario/portal";
+import { useClientReady } from "@/hooks/use-client-ready";
+
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   CheckCircle2Icon,
@@ -9,7 +12,7 @@ import {
   SquareIcon,
   XCircleIcon,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -31,8 +34,7 @@ import {
 } from "@/components/product/forms";
 import { StatusBadge } from "@/components/product/badges";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/product/states";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -52,6 +54,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ActivityCombobox } from "@/features/work-logs/activity-combobox";
+import { JourneyActivities } from "./journey-activities";
 import { WorkLogAttachments } from "@/features/work-logs/work-log-attachments";
 import { WorkLogTimer } from "@/features/work-logs/work-log-timer";
 import type { WorkLogWorkspaceModel } from "@/features/work-logs/work-log-types";
@@ -85,9 +88,6 @@ const workLogFormSchema = z.object({
 });
 
 type WorkLogFormValues = z.infer<typeof workLogFormSchema>;
-const subscribeHydration = () => () => {};
-const clientReady = () => true;
-const serverReady = () => false;
 
 function defaultsFor(
   workspace: WorkLogWorkspaceModel,
@@ -126,7 +126,7 @@ export function WorkLogForm({
   onRefresh?: () => Promise<void>;
   contextual?: boolean;
 }) {
-  const ready = useSyncExternalStore(subscribeHydration, clientReady, serverReady);
+  const ready = useClientReady();
   const active = workspace.activeWorkLog;
   const startHelpId = useId();
   const territories = workspace.manualTerritories ?? [];
@@ -183,7 +183,8 @@ export function WorkLogForm({
     (active.capabilities.canUpdate || active.capabilities.canComplete) &&
     !["COMPLETED", "CANCELLED"].includes(active.status),
   );
-  const completionReady = Boolean(
+  const completeWithActivities = active?.source === "CALENDAR" && !active.activityId && Boolean(active.recordedActivities?.length);
+  const completionReady = completeWithActivities || Boolean(
     active &&
     values.customerId &&
     values.machineReference.trim() &&
@@ -226,7 +227,9 @@ export function WorkLogForm({
         return;
       }
       toast.error(
-        result.errorCode === "FORBIDDEN"
+        result.errorCode === "CONTROL_HORARIO_REQUIRED"
+          ? "Inicia la jornada en Control Horario. Tu historial sigue disponible en IMADA."
+          : result.errorCode === "FORBIDDEN"
           ? "No tienes permisos para esta operación."
           : result.errorCode === "CONFLICT"
             ? "El registro cambió o ya fue procesado."
@@ -270,6 +273,11 @@ export function WorkLogForm({
 
   function complete() {
     if (!active) return;
+    if (completeWithActivities) {
+      run(() => completeWorkLog({ workLogId: active.id, source: "CALENDAR", useActivities: true }), "Registro completado",
+        () => setCompletedRecord({ activityId: null, historyId: active.historyId }));
+      return;
+    }
     if (!values.customerId)
       form.setError("customerId", { message: "Selecciona un cliente." });
     if (!values.machineReference.trim())
@@ -357,12 +365,22 @@ export function WorkLogForm({
   ) : null;
 
   if (!active && !workspace.capabilities.canCreate)
-    return <div className="space-y-4">{completionNotice}<EmptyState
-      title="Inicio de jornada no disponible"
-      description={workspace.startsInControlHorario ? "Inicia la jornada en Control Horario. Aquí puedes consultar el historial." : "Tu cuenta necesita permiso para registrar trabajo en un país o equipo autorizado."}
-    /></div>;
+    return <div className="space-y-4">
+      {completionNotice}
+      <section className="max-w-xl space-y-2 rounded-xl bg-muted px-4 py-4 sm:px-5">
+        <h2 className="font-display text-base font-semibold">{workspace.startsInControlHorario ? "Inicia la jornada en Control Horario" : "Inicio de jornada no disponible"}</h2>
+        <p className="text-sm leading-relaxed text-muted-foreground">{workspace.startsInControlHorario ? "Esta cuenta todavía registra jornadas en Control Horario. En IMADA puedes consultar tu historial y documentos." : "Solicita a Administración acceso a un país o equipo para registrar trabajo."}</p>
+        {workspace.startsInControlHorario && (
+          <a className={buttonVariants({ variant: "outline", className: "mt-3" })} href={controlHorarioPortal}>
+            Abrir Control Horario
+          </a>
+        )}
+      </section>
+    </div>;
 
   return (
+    <>
+      {active?.source === "CALENDAR" && <JourneyActivities key={active.id} journey={active} catalog={workspace.journeyActivityCatalog} customers={workspace.customers} onRefresh={onRefresh} />}
     <form
       className={`min-w-0 ${contextual ? "flex min-h-full flex-col gap-4" : active ? "grid items-start gap-6 xl:grid-cols-[minmax(16rem,0.55fr)_minmax(0,1.45fr)]" : "w-full"}`}
       onSubmit={(event) => {
@@ -373,13 +391,14 @@ export function WorkLogForm({
       }}
       aria-label="Registro de jornada"
     >
-      {workspace.sharedReadOnly && <p className="xl:col-span-2 rounded-lg bg-muted px-4 py-3 text-sm" role="status">Esta jornada está abierta en Control Horario. Continúa allí para guardar o cerrar el trabajo.</p>}
+      {workspace.sharedReadOnly && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border-subtle pb-3 text-sm xl:col-span-2">
+        <p role="status">Esta jornada histórica está abierta. Puedes consultarla en IMADA en modo de lectura.</p>
+      </div>}
       {completionNotice ? <div className="xl:col-span-2">{completionNotice}</div> : null}
       <FormSection
-        className={!active && !contextual ? "py-3 sm:py-4 md:grid md:grid-cols-[minmax(12rem,0.55fr)_minmax(0,1.45fr)] md:gap-8 md:space-y-0" : contextual ? "border-b border-border-subtle pb-4" : "border-b border-border-subtle pb-4 xl:sticky xl:top-6 xl:col-start-1 xl:self-start"}
+        className={!active && !contextual ? "max-w-4xl py-2 sm:py-4" : contextual ? "border-b border-border-subtle pb-4" : "rounded-xl bg-muted/55 px-4 py-4 sm:px-5 xl:sticky xl:top-6 xl:col-start-1 xl:self-start"}
         density="compact"
         surface="plain"
-        description={!active ? "Registra tu trabajo aquí, con o sin una actividad programada." : undefined}
         title={
           active?.status === "COMPLETION_PENDING"
             ? "Jornada pendiente de completar"
@@ -404,11 +423,12 @@ export function WorkLogForm({
           </div>
         ) : (
           <div className="min-w-0 space-y-4">
+            <div className={!contextual && !selectedActivity ? "grid items-start gap-4 md:grid-cols-2" : "grid gap-4"}>
             {!selectedActivity && territories.length > 0 && (
               <div className="space-y-2">
                 <Label htmlFor="work-log-territory">Territorio del trabajo</Label>
                 <Select value={territory?.teamId ?? territory?.countryId ?? ""} onValueChange={(value) => setTerritoryId(value ?? "")}>
-                  <SelectTrigger id="work-log-territory" aria-describedby={startHelpId} className="w-full">
+                  <SelectTrigger id="work-log-territory" aria-describedby={startHelpId} className="min-h-11 w-full">
                     <SelectValue placeholder="Selecciona un país o equipo">{territory?.label}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -417,7 +437,7 @@ export function WorkLogForm({
                 </Select>
               </div>
             )}
-            {workspace.activities.length > 0 && <>
+            {workspace.activities.length > 0 && <div className="min-w-0 space-y-2">
             <Label htmlFor="work-log-activity">Actividad{territories.length ? " (opcional)" : ""}</Label>
             <ActivityCombobox
               activities={workspace.activities}
@@ -432,7 +452,8 @@ export function WorkLogForm({
               value={values.activityId}
             />
             <FieldError message={form.formState.errors.activityId?.message} />
-            </>}
+            </div>}
+            </div>
             {selectedActivity && territories.length > 0 && <Button onClick={() => form.setValue("activityId", "")} variant="ghost">Registrar sin actividad</Button>}
             {selectedActivity ? (
               <dl
@@ -472,10 +493,10 @@ export function WorkLogForm({
                 </div>
               </dl>
             ) : null}
-            <div className="flex flex-col gap-2 border-t border-border-subtle pt-4">
+            <div className="flex flex-col items-start gap-3 pt-1 sm:flex-row-reverse sm:justify-end sm:items-center">
               <p id={startHelpId} aria-live="polite" className="text-sm leading-5 text-muted-foreground">
                 {selectedActivity || territory
-                  ? "El tiempo empieza al iniciar. Podrás añadir datos y evidencias durante la jornada."
+                  ? "El cronómetro comienza al iniciar."
                   : territories.length
                     ? workspace.activities.length ? "Selecciona un territorio o una actividad para continuar." : "Selecciona un país o equipo para iniciar."
                     : "Selecciona la actividad que vas a registrar."}
@@ -489,7 +510,8 @@ export function WorkLogForm({
         {active?.status === "IN_PROGRESS" ? (
           <WorkLogTimer
             key={active.startedAt}
-            disabled={pending || !active.capabilities.canUpdate}
+            allowReset={active.capabilities.canUpdate}
+            disabled={pending}
             onReset={() =>
               run(
                 () =>
@@ -544,7 +566,7 @@ export function WorkLogForm({
             <FormSection
               density="compact"
               surface="plain"
-              title="Datos del trabajo"
+              title={completeWithActivities ? "Resumen general de la jornada" : "Datos del trabajo"}
             >
               <div className="grid min-w-0 gap-3 md:grid-cols-2">
                 <div className="min-w-0 space-y-2">
@@ -799,5 +821,6 @@ export function WorkLogForm({
         </DialogContent>
       </Dialog>
     </form>
+    </>
   );
 }

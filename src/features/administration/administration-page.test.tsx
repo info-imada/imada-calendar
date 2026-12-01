@@ -79,13 +79,16 @@ describe("AdministrationPage", () => {
     ] }} />);
     await user.click(screen.getByRole("tab", { name: "Clientes" }));
     const search = screen.getByRole("searchbox", { name: "Buscar clientes" });
-    expect(screen.getByRole("combobox", { name: "Estado de clientes" })).toHaveTextContent("Todos los estados");
+    expect(screen.queryByRole("combobox", { name: "Estado de clientes" })).not.toBeInTheDocument();
     await user.type(search, "bogota");
     expect(screen.getByText("Cliente Norte")).toBeVisible();
     expect(screen.queryByText("Cliente Sur")).not.toBeInTheDocument();
     await user.clear(search);
+    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    expect(screen.getByRole("combobox", { name: "Estado de clientes" })).toHaveTextContent("Todos los estados");
     await user.click(screen.getByRole("combobox", { name: "Estado de clientes" }));
-    await user.click(screen.getByRole("option", { name: "Inactivos" }));
+    await user.click(await screen.findByRole("option", { name: "Inactivos" }));
+    await user.keyboard("{Escape}");
     expect(screen.queryByText("Cliente Norte")).not.toBeInTheDocument();
     expect(screen.getByText("Cliente Sur")).toBeVisible();
     await user.type(search, "CLI-001");

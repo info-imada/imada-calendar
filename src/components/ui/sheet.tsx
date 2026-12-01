@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 
+import { labelDialogFocusGuards } from "@/lib/presentation/label-dialog-focus-guards"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
@@ -41,15 +42,23 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
+  ref,
   ...props
 }: SheetPrimitive.Popup.Props & {
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
 }) {
+  const attachPopup = React.useCallback((element: HTMLDivElement | null) => {
+    labelDialogFocusGuards(element)
+    if (typeof ref === "function") return ref(element)
+    if (ref) ref.current = element
+  }, [ref])
+
   return (
     <SheetPortal>
       <SheetOverlay />
       <SheetPrimitive.Popup
+        ref={attachPopup}
         data-slot="sheet-content"
         data-side={side}
         className={cn(

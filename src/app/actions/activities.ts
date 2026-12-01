@@ -2,8 +2,11 @@
 
 import { AccessStatus, Prisma, ScopeType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
+import type { ActivityAuditPresentation, ActivityCommentPresentation } from "@/features/activities/activity-types";
 import { getCurrentUser } from "@/lib/auth";
+import { readCalendarPeriod, searchAgendaActivities } from "@/lib/activities/read-model";
 import { synchronizeActivityFromWorkLog } from "@/lib/activities/work-log-activity-sync";
 import {
   buildOccurrenceWindows,
@@ -322,10 +325,14 @@ export async function updateActivity(
         statusId: true,
         status: { select: { name: true } },
         workLog: { select: { id: true } },
+        journeyId: true,
       },
     });
     if (!existing) throw new ActivityDomainError("NOT_FOUND");
     const nextAssignedToId = parsedInput.data.assignedToId ?? null;
+    if (existing.journeyId && (existing.assignedToId !== nextAssignedToId ||
+        existing.countryId !== parsedInput.data.countryId || existing.teamId !== (parsedInput.data.teamId || null)))
+      throw new ActivityDomainError("CONFLICT");
     await requirePermission(user.id, "activity:update", existing);
     await requirePermission(user.id, "activity:update", parsedInput.data);
     if (existing.assignedToId !== nextAssignedToId)
@@ -650,6 +657,85 @@ export async function cancelActivity(
     return { success: true, activityId: existing.id };
   } catch (error) {
     return toActionFailure(error);
+  }
+}
+
+const agendaSearchSchema = z.object({
+  query: z.string().trim().min(1).max(160),
+  country: z.string().cuid().optional(),
+  technician: z.string().cuid().optional(),
+  status: z.string().cuid().optional(),
+  priority: z.string().cuid().optional(),
+  quickFilter: z.enum(["all", "today", "mine", "unassigned", "pending"]),
+  from: z.number().int().min(0).max(8.64e15).optional(),
+  to: z.number().int().min(0).max(8.64e15).optional(),
+  page: z.number().int().min(1).max(1_000_000),
+});
+
+export async function findAgendaActivities(input: z.input<typeof agendaSearchSchema>) {
+  const parsed = agendaSearchSchema.safeParse(input);
+  if (!parsed.success) return { success: false } as const;
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { success: false } as const;
+    return { success: true, ...await searchAgendaActivities(user.id, parsed.data) } as const;
+  } catch {
+    return { success: false } as const;
+  }
+}
+
+const calendarPeriodSchema = z.object({ start: z.iso.datetime(), end: z.iso.datetime() });
+
+export async function findCalendarPeriod(input: z.input<typeof calendarPeriodSchema>) {
+  const parsed = calendarPeriodSchema.safeParse(input);
+  if (!parsed.success) return { success: false } as const;
+  const start = new Date(parsed.data.start);
+  const end = new Date(parsed.data.end);
+  const duration = end.getTime() - start.getTime();
+  if (duration <= 0 || duration > 43 * 86_400_000) return { success: false } as const;
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { success: false } as const;
+    return { success: true, activities: await readCalendarPeriod(user.id, start, end) } as const;
+  } catch {
+    return { success: false } as const;
+  }
+}
+
+export async function listActivityEntries(activityId: string, kind: "comments" | "audit", requestedPage: number): Promise<
+  { success: true; page: number; pageSize: number; total: number; comments: ActivityCommentPresentation[]; audit: ActivityAuditPresentation[] } |
+  { success: false }
+> {
+  if (!/^c[a-z0-9]{1,64}$/i.test(activityId) || !Number.isSafeInteger(requestedPage) || requestedPage < 1 || (kind !== "comments" && kind !== "audit")) {
+    return { success: false };
+  }
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { success: false };
+    const prisma = getPrisma();
+    const resource = await prisma.activity.findUnique({ where: { id: activityId }, select: { countryId: true, teamId: true } });
+    if (!resource) return { success: false };
+    const permissions = await getEffectivePermissions(user.id, resource);
+    if (!permissions.can("activity:read") || (kind === "audit" && !permissions.can("audit:read"))) return { success: false };
+    const auditWhere = { entityType: "Activity", entityId: activityId };
+    const total = kind === "audit" ? await prisma.auditLog.count({ where: auditWhere }) : await prisma.activityComment.count({ where: { activityId } });
+    const pageSize = 20;
+    const page = Math.min(requestedPage, Math.max(1, Math.ceil(total / pageSize)));
+    const window = { skip: (page - 1) * pageSize, take: pageSize, orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }] };
+    const comments = kind === "comments" ? await prisma.activityComment.findMany({
+      ...window, where: { activityId },
+      select: { id: true, body: true, createdAt: true, author: { select: { id: true, email: true, name: true } } },
+    }) : [];
+    const audit = kind === "audit" ? await prisma.auditLog.findMany({
+      ...window, where: auditWhere, select: { id: true, action: true, actorId: true, createdAt: true },
+    }) : [];
+    return {
+      success: true, page, pageSize, total,
+      comments: comments.map((entry) => ({ ...entry, createdAt: entry.createdAt.toISOString() })),
+      audit: audit.map((entry) => ({ ...entry, createdAt: entry.createdAt.toISOString() })),
+    };
+  } catch {
+    return { success: false };
   }
 }
 

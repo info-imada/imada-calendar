@@ -1,12 +1,13 @@
 import "server-only";
 
+import { resolveWorkLogStartMode } from "@/lib/work-logs/policy";
+
 import { AccessStatus, Prisma, ScopeType } from "@prisma/client";
 
 import type { ActivityWorkspaceModel } from "@/features/activities/activity-types";
 import { getActivityStatusSyncDecision } from "@/lib/activities/work-log-status-sync";
-import { getEffectivePermissions, type PermissionResource } from "@/lib/permissions";
+import { getPermissionContext, type PermissionResource } from "@/lib/permissions";
 import { getControlHorarioConfig } from "@/lib/control-horario/connection";
-import { CONTROL_HORARIO_SOURCE } from "@/lib/legacy-control-horario/reader";
 import { getPrisma } from "@/lib/prisma";
 import { loadSharedWorkLogSummaries } from "@/lib/activities/shared-work-log-summary";
 
@@ -31,18 +32,61 @@ export function buildActivityScopeWhere(
   return { OR };
 }
 
-export async function getActivityWorkspaceModel(userId: string): Promise<ActivityWorkspaceModel> {
+const activityInclude = {
+    country: { select: { id: true, code: true, name: true } },
+    team: { select: { id: true, name: true } },
+    customer: { select: { id: true, name: true, code: true, isActive: true } },
+    type: { select: { id: true, code: true, name: true, color: true } },
+    status: { select: { id: true, code: true, name: true, color: true } },
+    priority: { select: { id: true, code: true, name: true, color: true, level: true } },
+    assignedTo: { select: { id: true, email: true, name: true } },
+    createdBy: { select: { id: true, email: true, name: true } },
+    journey: { select: { id: true, status: true, userId: true } },
+    workLog: { select: { id: true, status: true, userId: true } },
+    controlHorarioWorkLogLink: { select: { workLogId: true } },
+    series: { include: { recurrenceRule: true } },
+  } satisfies Prisma.ActivityInclude;
+
+type ActivityRow = Prisma.ActivityGetPayload<{ include: typeof activityInclude }>;
+type ActivityPermissions = Awaited<ReturnType<typeof getPermissionContext>>;
+
+export function authorizedActivityWhere(userId: string, context: ActivityPermissions): Prisma.ActivityWhereInput {
+  const overrides = context.overrides.filter(({ permissionKey }) => permissionKey === "activity:read");
+  const scopedOverride = (scope: { countryId: string | null; teamId: string | null }): Prisma.ActivityWhereInput =>
+    scope.teamId ? { teamId: scope.teamId } : scope.countryId ? { countryId: scope.countryId } : {};
+  const grants = overrides.filter(({ effect }) => effect === "GRANT");
+  const denies = overrides.filter(({ effect }) => effect === "DENY");
+  const allowedRoles = context.assignments.filter(({ role }) => role.permissions.includes("activity:read"));
+  if (denies.some(({ countryId, teamId }) => !countryId && !teamId)) return { id: { in: [] } };
+
+  const unrestricted = allowedRoles.some(({ scopeType }) => scopeType === "GLOBAL") ||
+    grants.some(({ countryId, teamId }) => !countryId && !teamId);
+  const allowed: Prisma.ActivityWhereInput = unrestricted ? {} : { OR: [
+    ...allowedRoles.flatMap<Prisma.ActivityWhereInput>(({ scopeType, countryId, teamId }) => {
+      if (scopeType === "COUNTRY" && countryId) return [{ countryId }];
+      if (scopeType === "TEAM" && teamId) return [{ teamId }];
+      return [];
+    }),
+    ...grants.map(scopedOverride),
+  ] };
+  const blockedCountries = denies.flatMap(({ countryId, teamId }) => countryId && !teamId ? [countryId] : []);
+  const blockedTeams = denies.flatMap(({ teamId }) => teamId ? [teamId] : []);
+
+  return { AND: [
+    buildActivityScopeWhere(userId, context.assignments),
+    allowed,
+    blockedCountries.length ? { countryId: { notIn: blockedCountries } } : {},
+    blockedTeams.length ? { OR: [{ teamId: null }, { teamId: { notIn: blockedTeams } }] } : {},
+  ] };
+}
+
+const activityOrder = [{ startsAt: "desc" }, { createdAt: "desc" }, { id: "desc" }] satisfies Prisma.ActivityOrderByWithRelationInput[];
+
+export async function getActivityWorkspaceModel(userId: string, requestedActivityId?: string): Promise<ActivityWorkspaceModel> {
   const prisma = getPrisma();
-  const assignments = await prisma.userRoleAssignment.findMany({
-    where: { userId },
-    select: { scopeType: true, countryId: true, teamId: true },
-  });
-  const sharedStartsEnabled = getControlHorarioConfig().writesEnabled;
-  const historicalIdentity = sharedStartsEnabled ? null : await prisma.legacyIdentity.findUnique({
-    where: { userId }, select: { source: true },
-  });
-  const mayStart = historicalIdentity?.source !== CONTROL_HORARIO_SOURCE;
-  const activityWhere = buildActivityScopeWhere(userId, assignments);
+  const context = await getPermissionContext(userId, prisma);
+  const assignments = context.assignments;
+  const activityWhere = authorizedActivityWhere(userId, context);
   const hasGlobalScope = assignments.some((assignment) => assignment.scopeType === ScopeType.GLOBAL);
   const countryIds = assignments.flatMap((assignment) => assignment.countryId ? [assignment.countryId] : []);
   const teamIds = assignments.flatMap((assignment) => assignment.teamId ? [assignment.teamId] : []);
@@ -64,27 +108,11 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
         },
       };
 
-  const [activities, countries, technicians, types, statuses, priorities, customers, legacyIdentity] = await Promise.all([
+  const [activities, countries, technicians, types, statuses, priorities, customers] = await Promise.all([
     prisma.activity.findMany({
       where: activityWhere,
-      include: {
-        country: { select: { id: true, code: true, name: true } },
-        team: { select: { id: true, name: true } },
-        customer: { select: { id: true, name: true, code: true, isActive: true } },
-        type: { select: { id: true, code: true, name: true, color: true } },
-        status: { select: { id: true, code: true, name: true, color: true } },
-        priority: { select: { id: true, code: true, name: true, color: true, level: true } },
-        assignedTo: { select: { id: true, email: true, name: true } },
-        createdBy: { select: { id: true, email: true, name: true } },
-        workLog: { select: { id: true, status: true, userId: true } },
-        controlHorarioWorkLogLink: { select: { workLogId: true } },
-        series: { include: { recurrenceRule: true } },
-        comments: {
-          include: { author: { select: { id: true, email: true, name: true } } },
-          orderBy: { createdAt: "desc" },
-        },
-      },
-      orderBy: [{ startsAt: "desc" }, { createdAt: "desc" }],
+      include: activityInclude,
+      orderBy: activityOrder,
       take: 250,
     }),
     prisma.country.findMany({
@@ -101,30 +129,18 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
     prisma.activityStatus.findMany({ where: { isActive: true }, select: { id: true, code: true, name: true, color: true }, orderBy: { sortOrder: "asc" } }),
     prisma.priority.findMany({ where: { isActive: true }, select: { id: true, code: true, name: true, color: true, level: true }, orderBy: { sortOrder: "asc" } }),
     prisma.customer.findMany({ where: { isActive: true }, select: { id: true, name: true, code: true, isActive: true }, orderBy: { name: "asc" } }),
-    prisma.legacyIdentity.findUnique({ where: { userId }, select: { legacyUserId: true } }),
   ]);
-  const sharedIds = activities.flatMap((activity) => activity.controlHorarioWorkLogLink
-    ? [activity.controlHorarioWorkLogLink.workLogId.toString()]
-    : []);
-  const sharedSummaries = await loadSharedWorkLogSummaries(sharedIds);
-  const activityIds = activities.map((activity) => activity.id);
-  const audit = activityIds.length
-    ? await prisma.auditLog.findMany({
-        where: { entityType: "Activity", entityId: { in: activityIds } },
-        select: { id: true, action: true, actorId: true, entityId: true, createdAt: true },
-        orderBy: { createdAt: "desc" },
-      })
-    : [];
-  const auditByActivity = new Map<string, typeof audit>();
-  audit.forEach((entry) => auditByActivity.set(entry.entityId, [...(auditByActivity.get(entry.entityId) ?? []), entry]));
-  const activityPermissions = await Promise.all(
-    activities.map((activity) =>
-      getEffectivePermissions(userId, {
-        countryId: activity.country.id,
-        teamId: activity.team?.id,
-      }),
-    ),
-  );
+  // Calendar's bounded overview must never prevent an authorized deep link.
+  if (requestedActivityId && !activities.some(({ id }) => id === requestedActivityId)) {
+    const activity = await prisma.activity.findFirst({
+      where: { AND: [activityWhere, { id: requestedActivityId }] },
+      include: activityInclude,
+    });
+    if (activity) {
+      activities.push(activity);
+    }
+  }
+
   const teamCountryById = new Map(
     countries.flatMap((country) =>
       country.teams.map((team) => [team.id, country.id] as const),
@@ -144,30 +160,45 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
         }
         return [];
       });
-  const createPermissionSets = await Promise.all(
-    createResources.map((resource) => getEffectivePermissions(userId, resource)),
-  );
-
   return {
     currentUserId: userId,
-    canCreate: createPermissionSets.some((permissions) =>
-      permissions.can("activity:create"),
-    ),
+    supportsServerSearch: true,
+    canCreate: createResources.some((resource) => context.resolve(resource).can("activity:create")),
     countries,
     customers,
     technicians,
     types,
     statuses,
     priorities,
-    activities: activities.map((activity, index) => {
+    activities: await serializeActivities(userId, context, activities),
+  };
+}
+
+async function serializeActivities(userId: string, context: ActivityPermissions, activities: ActivityRow[]): Promise<ActivityWorkspaceModel["activities"]> {
+  if (!activities.length) return [];
+  const sharedIds = activities.flatMap((activity) => activity.controlHorarioWorkLogLink
+    ? [activity.controlHorarioWorkLogLink.workLogId.toString()]
+    : []);
+  const sharedSummaries = await loadSharedWorkLogSummaries(sharedIds);
+  const sharedStartsEnabled = getControlHorarioConfig().writesEnabled;
+  const user = await getPrisma().user.findUnique({ where: { id: userId }, select: {
+    credentialAuthority: true, legacyIdentity: { select: { source: true, legacyUserId: true } },
+  } });
+  const identity = user?.legacyIdentity;
+  const startMode = user ? resolveWorkLogStartMode(user, sharedStartsEnabled) : "BLOCKED";
+  const mayStart = startMode === "IMADA" || startMode === "SHARED_ACTIVITY";
+  return activities.map((activity) => {
+      const permissions = context.resolve({ countryId: activity.countryId, teamId: activity.teamId });
       const sharedId = activity.controlHorarioWorkLogLink?.workLogId.toString();
       const sharedSummary = sharedId ? sharedSummaries.get(sharedId) : undefined;
-      const hasWorkLog = Boolean(activity.workLog || sharedId);
-      const isOwner = activity.workLog?.userId === userId
-        || Boolean(sharedSummary && legacyIdentity?.legacyUserId === sharedSummary.userId);
-      const canOpenWorkLog = hasWorkLog && (isOwner || activityPermissions[index].can("worklog:read"));
+      const calendarLog = activity.workLog ?? activity.journey;
+      const hasWorkLog = Boolean(calendarLog || sharedId);
+      const isOwner = calendarLog?.userId === userId
+        || Boolean(sharedSummary && identity?.legacyUserId === sharedSummary.userId);
+      const canOpenWorkLog = hasWorkLog && (isOwner || permissions.can("worklog:read"));
       return ({
       ...activity,
+      journey: undefined,
       startsAt: activity.startsAt.toISOString(),
       endsAt: activity.endsAt.toISOString(),
       createdAt: activity.createdAt.toISOString(),
@@ -181,29 +212,25 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
           timezone: activity.series.recurrenceRule.timezone,
         } : null,
       } : null,
-      comments: activity.comments.map((comment) => ({ ...comment, createdAt: comment.createdAt.toISOString() })),
-      audit: (activityPermissions[index].can("audit:read") ? auditByActivity.get(activity.id) ?? [] : []).map((entry) => ({
-        id: entry.id,
-        action: entry.action,
-        actorId: entry.actorId,
-        createdAt: entry.createdAt.toISOString(),
-      })),
+      comments: [],
+      audit: [],
+      serverPagedEntries: true,
       capabilities: {
-        canComment: activityPermissions[index].can("activity:comment"),
-        canReadAudit: activityPermissions[index].can("audit:read"),
-        canUpdate: activityPermissions[index].can("activity:update"),
-        canCreateWorkLog: mayStart && activityPermissions[index].can("worklog:create") && !hasWorkLog,
+        canComment: permissions.can("activity:comment"),
+        canReadAudit: permissions.can("audit:read"),
+        canUpdate: permissions.can("activity:update"),
+        canCreateWorkLog: mayStart && permissions.can("worklog:create") && !hasWorkLog,
         canOpenWorkLog,
-        canContinueWorkLog: isOwner && (activity.workLog?.status === "IN_PROGRESS" || activity.workLog?.status === "COMPLETION_PENDING" || sharedSummary?.status === "IN_PROGRESS" || sharedSummary?.status === "COMPLETION_PENDING"),
+        canContinueWorkLog: isOwner && (calendarLog?.status === "IN_PROGRESS" || calendarLog?.status === "COMPLETION_PENDING" || sharedSummary?.status === "IN_PROGRESS" || sharedSummary?.status === "COMPLETION_PENDING"),
         canResynchronizeWorkLog: Boolean(activity.workLog)
           && Boolean(activity.workLogStatusOverrideAt)
-          && activityPermissions[index].roles.includes("ADMIN")
-          && activityPermissions[index].can("worklog:admin-update"),
+          && permissions.roles.includes("ADMIN")
+          && permissions.can("worklog:admin-update"),
       },
       workLog: hasWorkLog ? {
-        id: activity.workLog?.id ?? sharedId!,
-        source: activity.workLog ? "CALENDAR" as const : "CONTROL_HORARIO" as const,
-        status: activity.workLog?.status ?? sharedSummary?.status ?? null,
+        id: calendarLog?.id ?? sharedId!,
+        source: calendarLog ? "CALENDAR" as const : "CONTROL_HORARIO" as const,
+        status: calendarLog?.status ?? sharedSummary?.status ?? null,
         sync: {
           gateActive: Boolean(activity.workLog && activity.workLogStatusOverrideAt),
           isOutOfSync: (() => {
@@ -218,6 +245,68 @@ export async function getActivityWorkspaceModel(userId: string): Promise<Activit
         },
       } : null,
     });
-    }),
-  };
+  });
+}
+
+type AgendaSearchFilters = {
+  query: string;
+  country?: string;
+  technician?: string;
+  status?: string;
+  priority?: string;
+  quickFilter: "all" | "today" | "mine" | "unassigned" | "pending";
+  from?: number;
+  to?: number;
+  page: number;
+};
+
+export async function searchAgendaActivities(userId: string, filters: AgendaSearchFilters) {
+  const prisma = getPrisma();
+  const context = await getPermissionContext(userId, prisma);
+  const { query, country, technician, status, priority, quickFilter, from, to } = filters;
+  const quickWhere: Prisma.ActivityWhereInput = {
+    all: {},
+    mine: { assignedToId: userId },
+    unassigned: { assignedToId: null },
+    pending: { status: { code: { notIn: ["COMPLETED", "CANCELLED"] } } },
+    today: {},
+  }[quickFilter];
+  if (quickFilter === "today") {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Panama", year: "numeric", month: "2-digit", day: "2-digit" })
+      .format(new Date());
+    const start = new Date(day + "T00:00:00-05:00");
+    quickWhere.startsAt = { gte: start, lt: new Date(start.getTime() + 86_400_000) };
+  }
+  const match = { contains: query.replace(/[\\%_]/g, "\\$&") };
+  const where: Prisma.ActivityWhereInput = { AND: [
+    authorizedActivityWhere(userId, context),
+    quickWhere,
+    { countryId: country, assignedToId: technician, statusId: status, priorityId: priority,
+      startsAt: { gte: from === undefined ? undefined : new Date(from), lte: to === undefined ? undefined : new Date(to) },
+    },
+    { OR: [
+      { title: match }, { description: match }, { partNumber: match },
+      { country: { OR: [{ name: match }, { code: match }] } },
+      { customer: { name: match } },
+      { assignedTo: { OR: [{ name: match }, { email: match }] } },
+    ] },
+  ] };
+  const pageSize = 20;
+  const total = await prisma.activity.count({ where });
+  const page = Math.min(filters.page, Math.max(1, Math.ceil(total / pageSize)));
+  const rows = total ? await prisma.activity.findMany({
+    where, include: activityInclude, orderBy: activityOrder, skip: (page - 1) * pageSize, take: pageSize,
+  }) : [];
+  return { activities: await serializeActivities(userId, context, rows), total, page, pageSize };
+}
+
+export async function readCalendarPeriod(userId: string, start: Date, end: Date) {
+  const prisma = getPrisma();
+  const context = await getPermissionContext(userId, prisma);
+  const rows = await prisma.activity.findMany({
+    where: { AND: [authorizedActivityWhere(userId, context), { startsAt: { lt: end }, endsAt: { gt: start } }] },
+    include: activityInclude,
+    orderBy: activityOrder,
+  });
+  return serializeActivities(userId, context, rows);
 }

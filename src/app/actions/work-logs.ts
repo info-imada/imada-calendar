@@ -28,7 +28,6 @@ import {
   resetControlHorarioWorkLogStart,
   updateControlHorarioWorkLog,
 } from "@/lib/control-horario/work-log-writer";
-import { CONTROL_HORARIO_SOURCE } from "@/lib/control-horario/types";
 import { getEffectivePermissions, requirePermission } from "@/lib/permissions";
 import { queueActivityNotification } from "@/lib/notifications/activity-notifications";
 import { dispatchNotificationIds } from "@/lib/notifications/dispatcher";
@@ -58,9 +57,11 @@ import {
   type StartWorkLogInput,
   type UnlinkWorkLogInput,
 } from "@/lib/validations/work-log";
+import { resolveWorkLogStartMode } from "@/lib/work-logs/policy";
 import { getWorkDate, isStartResetAllowed } from "@/lib/work-logs/time";
 
 type WorkLogErrorCode =
+  | "CONTROL_HORARIO_REQUIRED"
   | "UNAUTHORIZED"
   | "FORBIDDEN"
   | "VALIDATION"
@@ -308,7 +309,7 @@ async function validateAttachments(
     throw new WorkLogDomainError("CONFLICT");
   if (!uniqueIds.length) return;
   const attachments = await transaction.workLogAttachment.findMany({
-    where: { id: { in: uniqueIds }, workLogId, userId },
+    where: { id: { in: uniqueIds }, workLogId, userId, activityId: null },
     select: { id: true, objectKey: true, mimeType: true, sizeBytes: true },
   });
   if (attachments.length !== uniqueIds.length || attachments.length > 5)
@@ -423,6 +424,11 @@ async function startSharedControlHorarioWorkLog(
 
   return getPrisma().$transaction(async (transaction) => {
     await transaction.$queryRaw`SELECT id FROM calendar_users WHERE id = ${user.id} FOR UPDATE`;
+    const current = await transaction.user.findUnique({ where: { id: user.id }, select: { credentialAuthority: true, accessStatus: true } });
+    if (current?.credentialAuthority !== "CONTROL_HORARIO" || current.accessStatus !== "ACTIVE") {
+      throw new WorkLogDomainError("FORBIDDEN");
+    }
+    await transaction.$queryRaw`SELECT id FROM calendar_activities WHERE id = ${activityId} FOR UPDATE`;
     if (
       await transaction.workLog.findFirst({
         where: { userId: user.id, activeKey: { not: null } },
@@ -442,12 +448,13 @@ async function startSharedControlHorarioWorkLog(
         createdById: true,
         statusId: true,
         status: { select: { code: true } },
+        journeyId: true,
         workLog: { select: { id: true } },
         controlHorarioWorkLogLink: { select: { id: true } },
       },
     });
     if (!activity) throw new WorkLogDomainError("NOT_FOUND");
-    if (activity.workLog || activity.controlHorarioWorkLogLink) {
+    if (activity.journeyId || activity.workLog || activity.controlHorarioWorkLogLink) {
       throw new WorkLogDomainError("CONFLICT");
     }
     if (["COMPLETED", "CANCELLED", "BLOCKED"].includes(activity.status.code)) {
@@ -538,7 +545,8 @@ export async function startWorkLog(
   const territorySelection = "countryId" in parsed.data ? parsed.data : null;
   const now = new Date();
   try {
-    if (activitySelection && getControlHorarioConfig().writesEnabled) {
+    const sharedWritesEnabled = getControlHorarioConfig().writesEnabled;
+    if (activitySelection && resolveWorkLogStartMode(user, sharedWritesEnabled) === "SHARED_ACTIVITY") {
       const created = await startSharedControlHorarioWorkLog(
         user,
         activitySelection.activityId,
@@ -555,13 +563,17 @@ export async function startWorkLog(
     }
     const result = await getPrisma().$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT id FROM calendar_users WHERE id = ${user.id} FOR UPDATE`;
-      // PHP can acquire its own active row after a read. Linked accounts must
-      // start in the shared store rather than create a parallel Calendar row.
-      const identity = await transaction.legacyIdentity.findUnique({
-        where: { userId: user.id }, select: { source: true },
-      });
-      if (identity?.source === CONTROL_HORARIO_SOURCE) throw new WorkLogDomainError("CONFLICT");
+      const [identity, current] = await Promise.all([
+        transaction.legacyIdentity.findUnique({ where: { userId: user.id }, select: { source: true } }),
+        transaction.user.findUnique({ where: { id: user.id }, select: { accessStatus: true, credentialAuthority: true } }),
+      ]);
+      if (current?.accessStatus !== "ACTIVE") throw new WorkLogDomainError("FORBIDDEN");
+      // A historical account may still start a PHP journey after any read.
+      const mode = resolveWorkLogStartMode({ ...current, legacyIdentity: identity }, sharedWritesEnabled);
+      if (mode === "CONTROL_HORARIO" || mode === "SHARED_ACTIVITY") throw new WorkLogDomainError("CONTROL_HORARIO_REQUIRED");
+      if (mode !== "IMADA" || current.credentialAuthority !== user.credentialAuthority) throw new WorkLogDomainError("FORBIDDEN");
 
+      if (activitySelection) await transaction.$queryRaw`SELECT id FROM calendar_activities WHERE id = ${activitySelection.activityId} FOR UPDATE`;
       const activity = activitySelection ? await transaction.activity.findUnique({
         where: { id: activitySelection.activityId },
         select: {
@@ -573,11 +585,13 @@ export async function startWorkLog(
           createdById: true,
           statusId: true,
           status: { select: { code: true } },
+          journeyId: true,
           workLog: { select: { id: true } },
+          controlHorarioWorkLogLink: { select: { id: true } },
         },
       }) : null;
       if (activitySelection && !activity) throw new WorkLogDomainError("NOT_FOUND");
-      if (activity?.workLog) throw new WorkLogDomainError("CONFLICT");
+      if (activity?.journeyId || activity?.workLog || activity?.controlHorarioWorkLogLink) throw new WorkLogDomainError("CONFLICT");
       if (
         activity && ["COMPLETED", "CANCELLED", "BLOCKED"].includes(activity.status.code)
       ) {
@@ -1021,6 +1035,7 @@ export async function finishWorkLog(
       };
     }
     const result = await getPrisma().$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT id FROM calendar_work_logs WHERE id = ${parsed.data.workLogId} FOR UPDATE`;
       const existing = await getWorkLogForMutation(
         transaction,
         parsed.data.workLogId,
@@ -1087,13 +1102,16 @@ export async function finishWorkLog(
 }
 
 export async function completeWorkLog(
-  input: CompleteWorkLogInput,
+  input: CompleteWorkLogInput | { workLogId: string; source: "CALENDAR"; useActivities: true },
 ): Promise<WorkLogActionResult> {
   const user = await getCurrentUser();
   if (!user) return { success: false, errorCode: "UNAUTHORIZED" };
-  const parsed = completeWorkLogInputSchema.safeParse(input);
+  const useActivities = (input as { useActivities?: unknown } | null)?.useActivities === true;
+  const parsed = finishWorkLogInputSchema.safeParse(input);
+  const details = completeWorkLogInputSchema.safeParse(input);
   if (!parsed.success)
     return validationFailure(parsed.error.flatten().fieldErrors);
+  if (!useActivities && !details.success) return validationFailure(details.error.flatten().fieldErrors);
   if (
     parsed.data.source === "CONTROL_HORARIO" &&
     !isSharedControlHorarioWorkLogId(parsed.data.workLogId)
@@ -1102,6 +1120,7 @@ export async function completeWorkLog(
   }
   try {
     if (isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
+      if (useActivities || !details.success) throw new WorkLogDomainError("FORBIDDEN");
       assertControlHorarioSharedMutationCompatible();
       await assertControlHorarioWriteContract();
       const result = await getPrisma().$transaction(async (transaction) => {
@@ -1123,19 +1142,19 @@ export async function completeWorkLog(
           {
             workLogId: existing.workLog.workLogId,
             legacyUserId: existing.identity.legacyUserId,
-            attachmentIds: parsed.data.attachmentIds,
+            attachmentIds: details.data.attachmentIds,
           },
         );
         const customerDisplay = await validateCustomerReferences(
           transaction,
-          parsed.data,
+          details.data,
           { requireCustomer: true },
         );
         const customer = await resolveControlHorarioCustomer(
-          parsed.data.customerId,
+          details.data.customerId,
         );
-        const location = parsed.data.customerLocationId
-          ? await resolveControlHorarioLocation(parsed.data.customerLocationId)
+        const location = details.data.customerLocationId
+          ? await resolveControlHorarioLocation(details.data.customerLocationId)
           : null;
         const completedAt = new Date();
         await completeControlHorarioWorkLog(
@@ -1145,9 +1164,9 @@ export async function completeWorkLog(
             legacyUserId: existing.identity.legacyUserId,
             legacyCustomerId: customer.legacyCustomerId,
             legacyLocationId: location?.legacyLocationId ?? null,
-            machineReference: parsed.data.machineReference,
-            location: parsed.data.location || null,
-            description: parsed.data.description,
+            machineReference: details.data.machineReference,
+            location: details.data.location || null,
+            description: details.data.description,
             completedAt,
           },
         );
@@ -1185,9 +1204,9 @@ export async function completeWorkLog(
                   ...existing.workLog,
                   legacyCustomerId: customer.legacyCustomerId,
                   legacyLocationId: location?.legacyLocationId ?? null,
-                  machineReference: parsed.data.machineReference,
-                  location: parsed.data.location || null,
-                  description: parsed.data.description,
+                  machineReference: details.data.machineReference,
+                  location: details.data.location || null,
+                  description: details.data.description,
                   status: "completed",
                 },
               },
@@ -1218,6 +1237,7 @@ export async function completeWorkLog(
       };
     }
     const result = await getPrisma().$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT id FROM calendar_work_logs WHERE id = ${parsed.data.workLogId} FOR UPDATE`;
       const existing = await getWorkLogForMutation(
         transaction,
         parsed.data.workLogId,
@@ -1229,23 +1249,25 @@ export async function completeWorkLog(
         !existing.endedAt
       )
         throw new WorkLogDomainError("CONFLICT");
-      await validateCustomerReferences(transaction, parsed.data, {
-        requireCustomer: true,
-      });
-      await validateAttachments(
-        transaction,
-        user.id,
-        existing.id,
-        parsed.data.attachmentIds,
-      );
+      if (useActivities) {
+        const recorded = await transaction.activity.count({
+          where: { journeyId: existing.id, status: { code: "COMPLETED" } },
+        });
+        if (!recorded || existing.activityId) throw new WorkLogDomainError("CONFLICT");
+      } else if (details.success) {
+        await validateCustomerReferences(transaction, details.data, { requireCustomer: true });
+        await validateAttachments(transaction, user.id, existing.id, details.data.attachmentIds);
+      }
       const updated = await transaction.workLog.update({
         where: { id: existing.id },
         data: {
-          customerId: parsed.data.customerId,
-          customerLocationId: parsed.data.customerLocationId ?? null,
-          machineReference: parsed.data.machineReference,
-          location: parsed.data.location ?? null,
-          description: parsed.data.description,
+          ...(!useActivities && details.success ? {
+            customerId: details.data.customerId,
+            customerLocationId: details.data.customerLocationId ?? null,
+            machineReference: details.data.machineReference,
+            location: details.data.location ?? null,
+            description: details.data.description,
+          } : {}),
           status: WorkLogStatus.COMPLETED,
           completedAt: new Date(),
           activeKey: null,
@@ -1318,6 +1340,7 @@ export async function cancelWorkLog(
 
   try {
     const result = await getPrisma().$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT id FROM calendar_work_logs WHERE id = ${parsed.data.workLogId} FOR UPDATE`;
       const existing = await getWorkLogForMutation(
         transaction,
         parsed.data.workLogId,

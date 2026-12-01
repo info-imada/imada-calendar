@@ -124,3 +124,14 @@ Agrega una entrada cuando cambie una decisión arquitectónica, una regla de neg
 - Resultado real de deduplicación al aplicar `20260716124500_harden_role_assignments` en la base de desarrollo/producción; el repositorio no conserva ese conteo.
 - Política formal de releases más allá de los deployments y rollback de imagen ofrecidos por Dokploy.
 - Decisión futura sobre retirar scripts residuales de `package.json` o restaurar infraestructura equivalente.
+
+
+## 2026-11-27 — Candidato de refinamiento local, sin publicación
+
+- Nombre vigente: Registro de Tarea IMADA. Marca #7CBB3B y logo oficial; esta decisión del responsable sustituye el nombre y color históricos mencionados antes.
+- Login, activación y logout navegan con App Router y actualizan RSC. PDF usa fetch autorizado y descarga Blob sin reemplazar el documento.
+- Recuperación nativa reutiliza PasswordRecovery existente con token digest, expiración, cooldown y consumo transaccional. El contrato histórico continúa protegido por su flag; el formulario público no depende de habilitar escrituras PHP.
+- Las sesiones nativas quedan vinculadas por HMAC al hash vigente; los JWT nativos previos requieren nuevo login al publicar. No cambia la autoridad de las cuentas.
+- Correos de bienvenida/reset contienen enlace de un uso y excluyen contraseña/CC/overrides. La respuesta administrativa temporal se conserva por compatibilidad. Aceptación del proveedor no equivale a entrega.
+- Logo inline CID desde asset oficial y tracing explícito. Sin cambios productivos ni rotaciones masivas de contraseñas existentes.
+- Paginación compartida arriba/abajo en historial por cursor y directorio/clientes con rangos conocidos. El contrato de directorio aún entrega la colección autorizada completa.

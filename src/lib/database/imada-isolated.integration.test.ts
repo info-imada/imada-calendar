@@ -170,7 +170,7 @@ describe.skipIf(!enabled)("disposable MariaDB with synthetic Laravel contract", 
     `;
     expect(pending.active_key).toBe(`user:${legacyId}`);
     expect(pending.ended_at.getTime()).toBeGreaterThanOrEqual(pending.started_at.getTime());
-    await expect(startWorkLog({ activityId: activities[2].id })).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
+    await expect(startWorkLog({ activityId: activities[2].id })).resolves.toMatchObject({ success: false, errorCode: "CONTROL_HORARIO_REQUIRED" });
 
     await prisma.controlHorarioWorkLogLink.delete({ where: { workLogId: BigInt(workLogId) } });
     const completion = { ...reference, customerId, machineReference: "QA-17", location: "Synthetic", description: "Synthetic complete", attachmentIds: [] };

@@ -55,6 +55,8 @@ describe("NotificationInbox", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /marcar todas como leídas/i }));
     await waitFor(() => expect(mocks.markAllNotificationsRead).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("link", { name: /actividad actualizada/i })).not.toHaveTextContent("No leída"));
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar notificaciones" }));
     await waitFor(() => expect(screen.getAllByRole("button", { name: "Notificaciones" })).toHaveLength(2));
   });
 
@@ -65,9 +67,11 @@ describe("NotificationInbox", () => {
     const action = await screen.findByRole("button", { name: /marcar todas como leídas/i });
     fireEvent.click(action);
     expect(await screen.findByRole("alert")).toBeVisible();
-    expect(screen.getAllByRole("button", { name: /notificaciones, 1 sin leer/i })).toHaveLength(2);
+    expect(screen.getByRole("link", { name: /actividad actualizada/i })).toHaveTextContent("No leída");
     await waitFor(() => expect(action).toBeEnabled());
     fireEvent.click(action);
+    await waitFor(() => expect(screen.getByRole("link", { name: /actividad actualizada/i })).not.toHaveTextContent("No leída"));
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar notificaciones" }));
     await waitFor(() => expect(screen.getAllByRole("button", { name: "Notificaciones" })).toHaveLength(2));
   });
 

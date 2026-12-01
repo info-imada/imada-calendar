@@ -5,6 +5,7 @@ import type { WorkLogPresentation, WorkLogSource } from "@/features/work-logs/wo
 import { createPrismaControlHorarioExecutor, listControlHorarioWorkLogAttachments } from "@/lib/control-horario/work-log-writer";
 import { getPrisma } from "@/lib/prisma";
 import { getR2ObjectBytes } from "@/lib/storage/r2";
+import { toDocumentActivity } from "./journey-activities";
 import { buildWorkLogPdf } from "./pdf";
 import { toWorkLogDocumentView, type WorkLogDocumentAttachment, type WorkLogDocumentView } from "./shared-view-model";
 
@@ -78,6 +79,8 @@ export function fromWorkLogPresentation(log: WorkLogPresentation): WorkLogDocume
     durationMinutes: log.durationMinutes,
     status: log.status,
     description: log.description,
+    primaryActivityTitle: log.activity?.title,
+    activities: log.recordedActivities?.map(toDocumentActivity),
     attachments: log.attachments.map(({ id, originalName, mimeType, sizeBytes }) => ({ id, originalName, mimeType, sizeBytes })),
   });
 }
@@ -100,14 +103,15 @@ export async function renderWorkLogDocument(
   const isPhoto = (item: WorkLogDocumentAttachment) => photoTypes.has(item.mimeType);
   let keys = new Map<string, string | null>();
   let keysUnavailable = false;
-  if (snapshot.attachments.some(isPhoto)) {
+  const allAttachments = [...snapshot.attachments, ...(snapshot.activities ?? []).flatMap((activity) => activity.attachments)];
+  if (allAttachments.some(isPhoto)) {
     try { keys = await loadKeys(snapshot); } catch { keysUnavailable = true; }
   }
   const deadline = Date.now() + 12_000;
   const signal = AbortSignal.timeout(12_000);
   let remaining = totalOriginalBudget;
   const evidence = [];
-  for (const attachment of snapshot.attachments) {
+  for (const attachment of allAttachments) {
     const objectKey = keys.get(attachment.id);
     const limit = Math.min(maximumOriginalBytes, remaining);
     let bytes: Uint8Array | undefined;

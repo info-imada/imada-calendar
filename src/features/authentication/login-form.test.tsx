@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ getCsrfToken: vi.fn(), signIn: vi.fn(), activateLegacyAccount: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getCsrfToken: vi.fn(), signIn: vi.fn(), activateLegacyAccount: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: mocks.replace, refresh: mocks.refresh }) }));
 
 vi.mock("next-auth/react", () => ({
   getCsrfToken: mocks.getCsrfToken,
@@ -38,6 +40,29 @@ describe("LoginForm", () => {
     expect(form).toHaveAttribute("action", "/api/auth/callback/credentials");
     expect(form?.querySelector<HTMLInputElement>('input[name="csrfToken"]')).toHaveValue("test-csrf-token");
     expect(form?.querySelector<HTMLInputElement>('input[name="callbackUrl"]')).toHaveValue("/");
+  });
+
+  it("signs in without document navigation and preserves the safe return path", async () => {
+    mocks.signIn.mockResolvedValue({ ok: true, error: null });
+    render(<LoginForm callbackUrl="/work-logs?reference=ABC" />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Iniciar sesión" })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "native@example.invalid" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "synthetic-password" } });
+    fireEvent.submit(screen.getByRole("button", { name: "Iniciar sesión" }).closest("form")!);
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/work-logs?reference=ABC"));
+    expect(mocks.signIn).toHaveBeenCalledWith("credentials", expect.objectContaining({ redirect: false }));
+    expect(mocks.refresh).toHaveBeenCalled();
+  });
+
+  it("shows a rejected credential error inline and preserves the fields", async () => {
+    mocks.signIn.mockResolvedValue({ ok: false, error: "CredentialsSignin" });
+    render(<LoginForm />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Iniciar sesión" })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "native@example.invalid" } });
+    fireEvent.submit(screen.getByRole("button", { name: "Iniciar sesión" }).closest("form")!);
+    await waitFor(() => expect(screen.getByRole("alert")).toBeVisible());
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Correo electrónico")).toHaveValue("native@example.invalid");
   });
 
   it("preserves a local activity deep link after sign-in", async () => {
@@ -84,11 +109,29 @@ describe("LoginForm", () => {
     expect(password).toHaveAttribute("type", "password");
   });
 
-  it("keeps the login action unavailable and explains a CSRF failure", async () => {
-    mocks.getCsrfToken.mockRejectedValue(new Error("network"));
+  it("retries a failed security check without losing the login draft", async () => {
+    mocks.getCsrfToken.mockRejectedValueOnce(new Error("network"));
     render(<LoginForm />);
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("No fue posible completar la operación"));
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "native@example.invalid" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "synthetic-password" } });
+    const retry = await screen.findByRole("button", { name: "Reintentar conexión" });
     expect(screen.getByRole("button", { name: "Iniciar sesión" })).toBeDisabled();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Iniciar sesión" })).toBeEnabled());
+    expect(screen.getByLabelText("Correo electrónico")).toHaveValue("native@example.invalid");
+    expect(screen.getByLabelText("Contraseña")).toHaveValue("synthetic-password");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("handles activation network failures inline without losing the draft", async () => {
+    mocks.activateLegacyAccount.mockRejectedValue(new Error("network"));
+    render(<LoginForm />);
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "legacy@example.invalid" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "synthetic-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Activar mi cuenta" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("No fue posible completar la operación"));
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Correo electrónico")).toHaveValue("legacy@example.invalid");
   });
 
   it("shows activation failure without discarding entered credentials", async () => {

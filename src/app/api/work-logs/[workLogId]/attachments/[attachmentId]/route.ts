@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth";
 import { selectControlHorario } from "@/lib/control-horario/connection";
-import { resolveControlHorarioIdentity } from "@/lib/control-horario/identity-resolver";
+import { linkedControlHorarioUserId, resolveControlHorarioIdentity } from "@/lib/control-horario/identity-resolver";
 import { findControlHorarioWorkLogAttachment } from "@/lib/control-horario/work-log-writer";
 import { getEffectivePermissions } from "@/lib/permissions";
 import { getPrisma } from "@/lib/prisma";
@@ -26,7 +26,11 @@ export async function GET(_request: Request, context: RouteContext) {
       where: { workLogId: BigInt(workLogId) },
       select: { activity: { select: { countryId: true, teamId: true } } },
     });
-    const identity = user.legacyIdentity ? await resolveControlHorarioIdentity(user.id) : null;
+    // A transferred account reads historical records using its verified link.
+    // The active-identity resolver remains required for shared mutations.
+    const linkedOwner = user.credentialAuthority === "IMADA_MIGRATED"
+      ? linkedControlHorarioUserId(user.legacyIdentity)
+      : user.legacyIdentity ? (await resolveControlHorarioIdentity(user.id)).legacyUserId : null;
     const rows = await selectControlHorario<{ userId: string | number | bigint }>(
       "SELECT user_id AS userId FROM work_logs WHERE id = ? LIMIT 1",
       [workLogId],
@@ -39,7 +43,7 @@ export async function GET(_request: Request, context: RouteContext) {
       : undefined);
     const canReadOther = globalPermissions.roles.includes("ADMIN")
       && globalPermissions.can("worklog:read") && permissions.can("worklog:read");
-    if (ownerId !== identity?.legacyUserId && !canReadOther) {
+    if (ownerId !== linkedOwner && !canReadOther) {
       return NextResponse.json({ errorCode: "FORBIDDEN" }, { status: 403 });
     }
     const attachment = await findControlHorarioWorkLogAttachment({ query: selectControlHorario }, {
@@ -56,7 +60,7 @@ export async function GET(_request: Request, context: RouteContext) {
   }
   const attachment = await getPrisma().workLogAttachment.findFirst({
     where: { id: attachmentId, workLogId },
-    select: { objectKey: true, mimeType: true, originalName: true, workLog: { select: { userId: true, countryId: true, teamId: true } } },
+    select: { objectKey: true, mimeType: true, originalName: true, activityId: true, etag: true, activity: { select: { journeyId: true } }, workLog: { select: { userId: true, countryId: true, teamId: true } } },
   });
   if (!attachment?.workLog) return NextResponse.json({ errorCode: "NOT_FOUND" }, { status: 404 });
   const globalPermissions = await getEffectivePermissions(user.id);
@@ -64,6 +68,9 @@ export async function GET(_request: Request, context: RouteContext) {
   if (attachment.workLog.userId !== user.id && !(globalPermissions.roles.includes("ADMIN")
     && globalPermissions.can("worklog:read") && permissions.can("worklog:read"))) {
     return NextResponse.json({ errorCode: "FORBIDDEN" }, { status: 403 });
+  }
+  if (attachment.activityId && (!attachment.etag || attachment.activity?.journeyId !== workLogId || !permissions.can("activity:read"))) {
+    return NextResponse.json({ errorCode: "NOT_FOUND" }, { status: 404 });
   }
   try {
     const metadata = await headR2Object(attachment.objectKey);

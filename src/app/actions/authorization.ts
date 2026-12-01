@@ -31,6 +31,7 @@ import {
   getEffectivePermissions,
   requireAdministrationAccess,
 } from "@/lib/permissions";
+import { hasImadaCredentialAuthority } from "@/lib/credential-authority/policy";
 import { getPrisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import {
@@ -1301,10 +1302,10 @@ export async function resetTemporaryPassword(
     const reset = await getPrisma().$transaction(async (transaction) => {
       const target = await transaction.user.findUnique({
         where: { id: parsed.data.userId },
-        select: { credentialAuthority: true, legacyIdentity: { select: { id: true } } },
+        select: { credentialAuthority: true, legacyIdentity: { select: { source: true } } },
       });
       if (!target) throw new Error("NOT_FOUND");
-      if (target.credentialAuthority !== "NATIVE" || target.legacyIdentity) throw new Error("LEGACY_PASSWORD_MANAGED_EXTERNALLY");
+      if (!hasImadaCredentialAuthority(target)) throw new Error("LEGACY_PASSWORD_MANAGED_EXTERNALLY");
 
       const existing = await transaction.userCredential.findUnique({
         where: { userId: parsed.data.userId },
@@ -1389,7 +1390,7 @@ export async function reconcileHistoricalIdentity(input: unknown): Promise<Autho
       await tx.$queryRaw`SELECT id FROM calendar_users WHERE id = ${userId} FOR UPDATE`;
       const user = await tx.user.findUnique({ where: { id: userId }, include: { legacyIdentity: true } });
       if (!user) throw new Error("NOT_FOUND");
-      if (user.accessStatus !== "SUSPENDED" || user.credentialAuthority === "NATIVE") throw new AuthorizationError();
+      if (user.accessStatus !== "SUSPENDED" || ["NATIVE", "IMADA_MIGRATED"].includes(user.credentialAuthority)) throw new AuthorizationError();
 
       const previous = user.legacyIdentity;
       if (previous?.legacyUserId === legacyUserId || (!previous && !legacyUserId)) return;

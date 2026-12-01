@@ -54,6 +54,8 @@ async function buildCompletedWorkLogPdf(payload: WorkLogNotificationPayload, app
     durationMinutes: workLog.durationMinutes,
     status: workLog.status,
     description: workLog.description,
+    activities: workLog.activities,
+    primaryActivityTitle: workLog.primaryActivityTitle,
     attachments: workLog.attachments.map((item) => ({ ...item, sizeBytes: item.sizeBytes ?? 0 })),
   });
   return Buffer.from(await renderWorkLogDocument(document, appUrl));

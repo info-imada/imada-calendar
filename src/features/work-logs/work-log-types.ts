@@ -37,6 +37,20 @@ export type WorkLogAttachmentPresentation = {
   referenceUrl: string | null;
 };
 
+export type JourneyActivity = {
+  id: string;
+  title: string;
+  description: string | null;
+  partNumber: string | null;
+  typeId: string;
+  priorityId: string;
+  customer: { id: string; name: string } | null;
+  status: { name: string };
+  type: { name: string };
+  priority: { name: string };
+  attachments: WorkLogAttachmentPresentation[];
+};
+
 export type WorkLogPresentation = {
   id: string;
   historyId: string;
@@ -45,6 +59,7 @@ export type WorkLogPresentation = {
   technician: { id: string; name: string | null; email: string | null };
   activityId: string | null;
   activity: { id: string; title: string } | null;
+  recordedActivities?: JourneyActivity[];
   country: { id: string; code: string; name: string };
   team: { id: string; name: string } | null;
   customer: { id: string; name: string; code: string | null; isActive: boolean } | null;
@@ -86,6 +101,7 @@ export type WorkLogFilters = {
 };
 
 export type WorkLogHistoryModel = {
+  legacyUnavailable?: boolean;
   items: WorkLogPresentation[];
   /** A source-qualified key (`calendar:<cuid>` or `control_horario:<bigint>`). */
   highlightedItem?: WorkLogPresentation | null;
@@ -111,6 +127,7 @@ export type WorkLogWorkspaceModel = {
   customers: WorkLogCustomer[];
   activities: WorkLogActivityOption[];
   sharedReadOnly?: boolean;
+  journeyActivityCatalog?: { types: { id: string; name: string }[]; priorities: { id: string; name: string }[] };
   startsInControlHorario?: boolean;
   manualTerritories?: { countryId: string; teamId?: string; label: string }[];
   capabilities: {

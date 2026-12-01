@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/work-logs",
   useRouter: () => navigation,
 }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 import { WorkLogHistory } from "@/features/work-logs/work-log-history";
 import type { WorkLogHistoryModel, WorkLogPresentation } from "@/features/work-logs/work-log-types";
@@ -78,9 +78,9 @@ describe("WorkLogHistory", () => {
     await user.type(screen.getByRole("textbox", { name: /Modelo o serie/ }), "ABC");
     expect(navigation.replace).not.toHaveBeenCalled();
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(navigation.replace).toHaveBeenLastCalledWith("/work-logs?reference=ABC", { scroll: false }));
-    await user.click(screen.getByRole("button", { name: "Siguiente" }));
-    expect(navigation.replace).toHaveBeenLastCalledWith("/work-logs?reference=ABC&page=2&after=fixture-cursor", { scroll: false });
+    await waitFor(() => expect(navigation.replace).toHaveBeenLastCalledWith("/work-logs?reference=ABC&tab=history", { scroll: false }));
+    await user.click(screen.getAllByRole("button", { name: "Página siguiente" })[0]);
+    expect(navigation.replace).toHaveBeenLastCalledWith("/work-logs?reference=ABC&page=2&tab=history&after=fixture-cursor", { scroll: false });
     await user.click(screen.getByRole("button", { name: "Actualizar historial ahora" }));
     expect(navigation.refresh).toHaveBeenCalled();
   });
@@ -118,6 +118,6 @@ describe("WorkLogHistory", () => {
 
     expect(screen.getByText(/no hay registros que coincidan/i)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Limpiar filtros" }));
-    expect(navigation.replace).toHaveBeenLastCalledWith("/work-logs", { scroll: false });
+    expect(navigation.replace).toHaveBeenLastCalledWith("/work-logs?tab=history", { scroll: false });
   });
 });

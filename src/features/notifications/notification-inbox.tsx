@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+import { CollectionPagination } from "@/components/product/collection-pagination";
 import Link from "next/link";
 import { BellIcon, CheckCheckIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -16,14 +18,17 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime } from "@/lib/presentation/formatters";
 import { cn } from "@/lib/utils";
 
 export type NotificationInboxData = {
   unavailable?: boolean;
+  page?: number;
+  hasNextPage?: boolean;
   unreadCount: number;
   items: Array<{
     id: string;
@@ -37,8 +42,9 @@ export type NotificationInboxData = {
 
 async function fetchInbox(
   mode: "all" | "count" = "all",
+  page = 1,
 ): Promise<NotificationInboxData | Pick<NotificationInboxData, "unreadCount">> {
-  const response = await fetch(`/api/notifications?mode=${mode}&limit=10`, {
+  const response = await fetch(`/api/notifications?mode=${mode}&limit=10&page=${page}`, {
     cache: "no-store",
   });
   if (!response.ok) throw new Error("NOTIFICATION_INBOX_UNAVAILABLE");
@@ -89,7 +95,7 @@ function NotificationItems({
     );
   }
   return (
-    <div className="divide-y divide-border">
+    <div className="divide-y divide-border-subtle">
       {[...data.items]
         .sort((a, b) => Number(!b.readAt) - Number(!a.readAt))
         .map((notification) => {
@@ -116,12 +122,12 @@ function NotificationItems({
                       {notification.title}
                     </p>
                     {!notification.readAt ? (
-                      <span className="text-[0.7rem] font-medium text-primary">
+                      <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-[var(--brand-ink)]">
                         No leída
                       </span>
                     ) : null}
                   </div>
-                  <p className="mt-0.5 wrap-anywhere text-xs leading-4 text-muted-foreground">
+                  <p className="mt-1 wrap-anywhere text-sm leading-5 text-muted-foreground">
                     {notification.body}
                   </p>
                   <time
@@ -175,6 +181,7 @@ function InboxBody({
   onMarkAllRead,
   onOpen,
   onRetry,
+  onPage,
   timezone,
 }: {
   data: NotificationInboxData;
@@ -185,8 +192,11 @@ function InboxBody({
   onMarkAllRead: () => void;
   onOpen: (id: string) => void;
   onRetry: () => void;
+  onPage: (page: number) => void;
   timezone: string;
 }) {
+  const page = data.page ?? 1;
+  const pagination = page > 1 || data.hasNextPage ? <div className="px-4"><CollectionPagination label="Páginas de notificaciones" page={page} pending={loading} canNext={Boolean(data.hasNextPage)} onPrevious={() => onPage(page - 1)} onNext={() => onPage(page + 1)} /></div> : null;
   return (
     <>
       {data.unreadCount > 0 && <div className="flex flex-wrap items-center justify-between gap-1 border-b border-border px-4 py-2">
@@ -220,7 +230,8 @@ function InboxBody({
           </Button>
         </div>
       ) : null}
-      {loading ? (
+      {pagination}
+      {loading && !data.items.length ? (
         <div
           aria-label="Cargando notificaciones"
           className="space-y-3 p-4"
@@ -238,6 +249,7 @@ function InboxBody({
           timezone={timezone}
         />
       )}
+      {pagination}
     </>
   );
 }
@@ -262,10 +274,10 @@ export function NotificationInbox({
     return () => window.clearTimeout(timer);
   }, []);
 
-  const refresh = useCallback(async (mode: "all" | "count" = "all") => {
+  const refresh = useCallback(async (mode: "all" | "count" = "all", page = 1) => {
     try {
       if (mode === "all") setLoading(true);
-      const next = await fetchInbox(mode);
+      const next = await fetchInbox(mode, page);
       if (mode === "all") setError(false);
       setData((current) =>
         mode === "count"
@@ -337,6 +349,7 @@ export function NotificationInbox({
           readAt: item.readAt ?? new Date().toISOString(),
         })),
       }));
+      toast.success("Notificaciones marcadas como leídas.");
     } catch {
       setError(true);
     } finally {
@@ -352,7 +365,6 @@ export function NotificationInbox({
           : "Notificaciones"
       }
       className="relative size-11"
-      title="Notificaciones"
       size="icon"
       type="button"
       variant="ghost"
@@ -374,16 +386,21 @@ export function NotificationInbox({
             setDesktopOpen(open);
             if (open) void refresh();
           }}
+          modal="trap-focus"
           open={desktopOpen}
         >
-          <PopoverTrigger render={trigger} />
+          <Tooltip>
+            <TooltipTrigger render={<PopoverTrigger render={trigger} />} />
+            <TooltipContent>Notificaciones</TooltipContent>
+          </Tooltip>
           <PopoverContent
             align="end"
             className="w-[min(26rem,calc(100vw-2rem))] gap-0 overflow-hidden p-0"
           >
-              <PopoverTitle className="border-b border-border px-4 py-4 font-display text-base font-semibold text-foreground">
-                Notificaciones
-              </PopoverTitle>
+              <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2">
+                <PopoverTitle className="font-display text-base font-semibold">Notificaciones</PopoverTitle>
+                <PopoverClose render={<Button aria-label="Cerrar notificaciones" size="icon" variant="ghost" />}><XIcon aria-hidden /></PopoverClose>
+              </div>
               <ScrollArea className="max-h-[min(32rem,calc(100dvh-7rem))]">
                 <InboxBody
                   data={data}
@@ -393,7 +410,8 @@ export function NotificationInbox({
                   now={now}
                   onMarkAllRead={markAllRead}
                   onOpen={openItem}
-                  onRetry={() => void refresh()}
+                  onRetry={() => void refresh("all", data.page)}
+                  onPage={(page) => void refresh("all", page)}
                   timezone={timezone}
                 />
               </ScrollArea>
@@ -408,8 +426,7 @@ export function NotificationInbox({
               : "Notificaciones"
           }
           className="relative size-11"
-          title="Notificaciones"
-          onClick={() => {
+              onClick={() => {
             setMobileOpen(true);
             void refresh();
           }}
@@ -447,7 +464,8 @@ export function NotificationInbox({
                   openItem(id);
                   setMobileOpen(false);
                 }}
-                onRetry={() => void refresh()}
+                onRetry={() => void refresh("all", data.page)}
+                  onPage={(page) => void refresh("all", page)}
                 timezone={timezone}
               />
             </ScrollArea>

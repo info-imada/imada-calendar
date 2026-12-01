@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { waitFor, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -36,6 +36,7 @@ describe("WorkLogEvidence", () => {
     const user = userEvent.setup();
     render(<WorkLogEvidence attachments={attachments} source="CONTROL_HORARIO" workLogId="71" />);
     await user.click(screen.getByRole("button", { name: "Ampliar retrato.jpg" }));
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Cerrar" })).toHaveFocus());
     await user.keyboard("{ArrowRight}");
     let dialog = screen.getByRole("dialog", { name: "revision.mp4" });
     expect(dialog.querySelector("video")).toHaveAttribute("controls");

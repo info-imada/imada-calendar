@@ -52,3 +52,17 @@ describe("work log read model scopes", () => {
     });
   });
 });
+
+it("requires the activity scope in the same nested predicate as each activity filter", () => {
+  const activityScope = { countryId: "permitted" };
+  const result = buildWorkLogHistoryWhere("owner", { customerId: "customer", reference: "WORK-1" }, { userId: "owner" }, activityScope);
+  expect(result).toEqual({
+    AND: [
+      { userId: "owner" },
+      { OR: [{ customerId: "customer" }, { recordedActivities: { some: { AND: [activityScope, { customerId: "customer" }] } } }] },
+      { OR: [{ machineReference: { contains: "WORK-1" } }, { recordedActivities: { some: { AND: [activityScope, {
+        OR: [{ partNumber: { contains: "WORK-1" } }, { title: { contains: "WORK-1" } }, { description: { contains: "WORK-1" } }],
+      }] } } }] },
+    ],
+  });
+});

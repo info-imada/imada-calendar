@@ -15,6 +15,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ work
 
   const history = await getWorkLogHistoryModel(user.id, {}, {
     pageSize: 1,
+    excludeLegacy: isCalendar,
     highlightedRecord: { source: isShared ? "CONTROL_HORARIO" : "CALENDAR", id: workLogId },
   });
   const workLog = history.highlightedItem;

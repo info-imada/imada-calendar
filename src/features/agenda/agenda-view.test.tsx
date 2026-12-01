@@ -94,8 +94,10 @@ describe("AgendaView", () => {
     expect(screen.queryByRole("button", { name: /Mis actividades/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Filtros" }));
     const options = screen.getByRole("dialog", { name: "Opciones de Agenda" });
-    await user.click(within(options).getByRole("button", { name: "Por estado" }));
+    expect(within(options).queryByText("Vista de resultados")).not.toBeInTheDocument();
+    expect(within(options).getByRole("button", { name: /Mis actividades/ })).toBeVisible();
     await user.click(within(options).getByRole("button", { name: "Ver resultados" }));
+    await user.click(screen.getByRole("tab", { name: "Por estado" }));
     expect(screen.getByRole("combobox", { name: "Estado a mostrar" })).toBeVisible();
   });
 
@@ -218,7 +220,7 @@ describe("AgendaView", () => {
     expect(screen.queryByRole("combobox", { name: "Todos los técnicos" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /filtros/i }));
-    expect(screen.getByLabelText("Filtros")).toHaveClass("agenda-filter-grid");
+    expect(screen.getByRole("dialog", { name: "Filtros de Agenda" })).toBeVisible();
     expect(screen.getByRole("combobox", { name: "Todos los técnicos" })).toBeVisible();
   });
 

@@ -72,6 +72,7 @@ enum CredentialAuthority {
   UNCLASSIFIED
   NATIVE
   CONTROL_HORARIO
+  IMADA_MIGRATED
 }
 
 model User {
@@ -403,6 +404,9 @@ model Activity {
   comments                  ActivityComment[]
   reminders                 ActivityReminder[]
   workLog                   WorkLog?
+  journeyId                 String?
+  journey                   WorkLog?                   @relation("JourneyActivities", fields: [journeyId], references: [id], onDelete: SetNull)
+  journeyEvidence           WorkLogAttachment[]
   controlHorarioWorkLogLink ControlHorarioWorkLogLink?
   /// Gate persistente para la sincronización automática WorkLog → Activity.
   /// Solo la acción administrativa explícita de resincronización puede limpiarlo.
@@ -416,6 +420,7 @@ model Activity {
   @@index([assignedToId, statusId, startsAt])
   @@index([customerId, startsAt])
   @@index([statusId, startsAt])
+  @@index([journeyId, createdAt])
   @@map("calendar_activities")
 }
 
@@ -449,6 +454,7 @@ model WorkLog {
   location                    String?             @db.VarChar(255)
   description                 String?             @db.Text
   attachments                 WorkLogAttachment[]
+  recordedActivities          Activity[]          @relation("JourneyActivities")
   legacySource                String?
   legacyId                    String?
   createdAt                   DateTime            @default(now())
@@ -470,6 +476,8 @@ model WorkLogAttachment {
   workLog      WorkLog? @relation(fields: [workLogId], references: [id], onDelete: Cascade)
   userId       String
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activityId   String?
+  activity     Activity? @relation(fields: [activityId], references: [id], onDelete: Cascade)
   uploadUuid   String   @unique
   objectKey    String   @unique
   referenceUrl String?
@@ -483,6 +491,7 @@ model WorkLogAttachment {
 
   @@unique([legacySource, legacyId])
   @@index([userId, workLogId])
+  @@index([activityId])
   @@map("calendar_work_log_attachments")
 }
 

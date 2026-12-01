@@ -373,6 +373,28 @@ export async function deleteCustomer(input: CustomerDeleteInput): Promise<Admini
   }
 }
 
+export async function listCustomerLocations(customerId: string, requestedPage: number) {
+  if (!customerDeleteInputSchema.safeParse({ customerId }).success || !Number.isSafeInteger(requestedPage) || requestedPage < 1) {
+    return { success: false } as const;
+  }
+  try {
+    if (!await getAdministrator()) return { success: false } as const;
+    const prisma = getPrisma();
+    const where = { customerId };
+    const total = await prisma.customerLocation.count({ where });
+    const pageSize = 20;
+    const page = Math.min(requestedPage, Math.max(1, Math.ceil(total / pageSize)));
+    const locations = await prisma.customerLocation.findMany({
+      where, skip: (page - 1) * pageSize, take: pageSize,
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }, { id: "asc" }],
+      select: { id: true, name: true, isActive: true },
+    });
+    return { success: true, locations, page, pageSize, total } as const;
+  } catch {
+    return { success: false } as const;
+  }
+}
+
 export async function createCustomerLocation(input: CustomerLocationInput): Promise<AdministrationActionResult> {
   const parsedInput = customerLocationInputSchema.safeParse(input);
   if (!parsedInput.success) return { success: false, errorCode: "VALIDATION" };

@@ -1,5 +1,8 @@
 "use client";
 
+import { useClientReady } from "@/hooks/use-client-ready";
+
+import { format } from "date-fns";
 import { FilterBar } from "@/components/product/page";
 import { Calendar } from "@/components/ui/calendar";
 import { Button } from "@/components/ui/button";
@@ -27,14 +30,20 @@ function formatDate(value: string) {
 }
 
 function DateFilter({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (value: string) => void }) {
-  return <div className="min-w-0 space-y-1.5"><Label htmlFor={id}>{label}</Label><Popover><PopoverTrigger render={<Button aria-label={label} className="w-full justify-between font-normal" id={id} variant="outline" />}><span className={value ? "truncate" : "truncate text-muted-foreground"}>{formatDate(value)}</span><CalendarDaysIcon aria-hidden="true" /></PopoverTrigger><PopoverContent align="start" className="w-auto p-0"><Calendar mode="single" selected={parseDate(value)} onSelect={(date) => onChange(date ? date.toISOString().slice(0, 10) : "")} /></PopoverContent></Popover></div>;
+  return <div className="min-w-0 space-y-1.5"><Label htmlFor={id}>{label}</Label><Popover><PopoverTrigger render={<Button aria-label={label} className="w-full justify-between font-normal" id={id} variant="outline" />}><span className={value ? "truncate" : "truncate text-muted-foreground"}>{formatDate(value)}</span><CalendarDaysIcon aria-hidden="true" /></PopoverTrigger><PopoverContent align="start" className="w-auto p-0"><Calendar mode="single" selected={parseDate(value)} onSelect={(date) => onChange(date ? format(date, "yyyy-MM-dd") : "")} /></PopoverContent></Popover></div>;
 }
 
 const workLogStatuses: WorkLogStatus[] = ["IN_PROGRESS", "COMPLETION_PENDING", "COMPLETED", "CANCELLED"];
 
 export function WorkLogFilters({ value, onChange, showClear = true }: { value: WorkLogFilterState; onChange: (value: WorkLogFilterState) => void; showClear?: boolean }) {
   const isMobile = useIsMobile();
+  const ready = useClientReady();
   const [reference, setReference] = useState(value.reference);
+  const [previousReference, setPreviousReference] = useState(value.reference);
+  if (previousReference !== value.reference) {
+    setPreviousReference(value.reference);
+    setReference(value.reference);
+  }
   const activeCount = [value.dateFrom, value.dateTo, value.status].filter(Boolean).length;
   const hasQuery = Boolean(activeCount || value.reference);
   const secondaryFilters = <>
@@ -58,11 +67,11 @@ export function WorkLogFilters({ value, onChange, showClear = true }: { value: W
     }}>
       <Label htmlFor="history-reference">Modelo o serie</Label>
       <div className="flex min-w-0 gap-2">
-        <Input id="history-reference" onChange={(event) => setReference(event.target.value)} placeholder="Buscar por modelo o serie" value={reference} />
-        <Button aria-label="Buscar en el historial" type="submit" variant="outline"><SearchIcon aria-hidden="true" /></Button>
+        <Input disabled={!ready} id="history-reference" onChange={(event) => setReference(event.target.value)} placeholder="Buscar por modelo o serie" value={reference} />
+        <Button aria-label="Buscar en el historial" disabled={!ready} type="submit" variant="outline"><SearchIcon aria-hidden="true" /></Button>
       </div>
     </form>
-    <FilterBar activeCount={activeCount} progressive triggerClassName="w-auto" label={isMobile ? "Abrir filtros" : "Mostrar filtros"} title="Filtrar historial">{secondaryFilters}</FilterBar>
+    <FilterBar activeCount={activeCount} progressive onReset={() => onChange({ ...emptyFilters, reference: value.reference })} triggerClassName="w-auto" label={isMobile ? "Abrir filtros" : "Mostrar filtros"} title="Filtrar historial">{secondaryFilters}</FilterBar>
     {hasQuery && showClear ? <Button className="min-h-11 self-start sm:self-auto" onClick={() => { setReference(""); onChange(emptyFilters); }} type="button" variant="ghost"><XIcon aria-hidden="true" /> Limpiar filtros</Button> : null}
   </div>;
 }

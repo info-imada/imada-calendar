@@ -1,5 +1,7 @@
 "use client";
 
+import { ActivityEntries } from "./activity-entries";
+import { PagedCollection } from "@/components/product/paged-collection";
 import {
   EllipsisIcon,
   LoaderCircleIcon,
@@ -120,6 +122,7 @@ export function ActivityDetailPanel({
   const [cancelOpen, setCancelOpen] = useState(false);
   const [resynchronizeOpen, setResynchronizeOpen] = useState(false);
   const [commentBody, setCommentBody] = useState("");
+  const [commentRevision, setCommentRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   if (!activity) return null;
@@ -194,10 +197,54 @@ export function ActivityDetailPanel({
         return;
       }
       setCommentBody("");
+      setCommentRevision((revision) => revision + 1);
       toast.success(activityMessages.feedback.commented);
-      router.refresh();
+      if (!activity?.serverPagedEntries) router.refresh();
     });
   }
+
+  const noComments = <Alert>
+    <MessageCircleOffIcon aria-hidden />
+    <AlertTitle>{activityMessages.detail.noComments}</AlertTitle>
+  </Alert>;
+  const noAudit = <Alert>
+    <ShieldCheckIcon aria-hidden />
+    <AlertTitle>{activityMessages.detail.noAudit}</AlertTitle>
+  </Alert>;
+
+  const renderComments = (visible: ActivityPresentation["comments"]) => (
+    <div className="space-y-3">
+      {visible.map((comment) => (
+        <article className="border-b border-border-subtle py-3 last:border-b-0" key={comment.id}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-medium">{comment.author.name || comment.author.email}</p>
+            <time className="whitespace-nowrap text-xs text-muted-foreground" dateTime={comment.createdAt}>
+              {formatActivityDateTime(comment.createdAt)}
+            </time>
+          </div>
+          <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{comment.body}</p>
+        </article>
+      ))}
+    </div>
+  );
+
+  const renderAudit = (visible: ActivityPresentation["audit"]) => (
+    <ol className="space-y-3">
+      {visible.map((entry) => (
+        <li className="flex gap-3 border-b border-border-subtle py-3 last:border-b-0" key={entry.id}>
+          <div className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/12 text-primary">
+            <ShieldCheckIcon aria-hidden className="size-4" />
+          </div>
+          <div>
+            <p className="font-medium">{auditLabels[entry.action] ?? "Cambio registrado"}</p>
+            <time className="whitespace-nowrap text-xs text-muted-foreground" dateTime={entry.createdAt}>
+              {formatActivityDateTime(entry.createdAt)}
+            </time>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
 
   return (
     <>
@@ -544,65 +591,23 @@ export function ActivityDetailPanel({
                     </DetailSection>
                   </form>
                 ) : null}
-                {activity.comments.length ? (
-                  <div className="space-y-3">
-                    {activity.comments.map((comment) => (
-                      <article
-                        className="border-b border-border-subtle py-3 last:border-b-0"
-                        key={comment.id}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="font-medium">
-                            {comment.author.name || comment.author.email}
-                          </p>
-                          <time className="whitespace-nowrap text-xs text-muted-foreground">
-                            {formatActivityDateTime(comment.createdAt)}
-                          </time>
-                        </div>
-                        <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">
-                          {comment.body}
-                        </p>
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  <Alert>
-                    <MessageCircleOffIcon className="size-4" />
-                    <AlertTitle className="italic text-balance text-muted-foreground">
-                      {activityMessages.detail.noComments}
-                    </AlertTitle>
-                  </Alert>
-                )}
+                {activity.serverPagedEntries ? (
+                  <ActivityEntries activityId={activity.id} kind="comments" label="Páginas de comentarios" empty={noComments} key={commentRevision}>
+                    {renderComments}
+                  </ActivityEntries>
+                ) : activity.comments.length ? (
+                  <PagedCollection items={activity.comments} label="Páginas de comentarios">{renderComments}</PagedCollection>
+                ) : noComments}
               </TabsContent>
               {activity.capabilities.canReadAudit ? (
                 <TabsContent className="mt-4" value="audit">
-                  {activity.audit.length ? (
-                    <ol className="space-y-3">
-                      {activity.audit.map((entry) => (
-                        <li
-                          className="flex gap-3 border-b border-border-subtle py-3 last:border-b-0"
-                          key={entry.id}
-                        >
-                          <div className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/12 text-primary">
-                            <ShieldCheckIcon className="size-4" />
-                          </div>
-                          <div>
-                            <p className="font-medium">
-                              {auditLabels[entry.action] ?? "Cambio registrado"}
-                            </p>
-                            <time className="whitespace-nowrap text-xs text-muted-foreground">
-                              {formatActivityDateTime(entry.createdAt)}
-                            </time>
-                          </div>
-                        </li>
-                      ))}
-                    </ol>
-                  ) : (
-                    <Alert>
-                      <ShieldCheckIcon className="size-4" />
-                      <AlertTitle>{activityMessages.detail.noAudit}</AlertTitle>
-                    </Alert>
-                  )}
+                  {activity.serverPagedEntries ? (
+                    <ActivityEntries activityId={activity.id} kind="audit" label="Páginas de auditoría" empty={noAudit} key={`${activity.updatedAt}:${commentRevision}`}>
+                      {renderAudit}
+                    </ActivityEntries>
+                  ) : activity.audit.length ? (
+                    <PagedCollection items={activity.audit} label="Páginas de auditoría">{renderAudit}</PagedCollection>
+                  ) : noAudit}
                 </TabsContent>
               ) : null}
             </Tabs>

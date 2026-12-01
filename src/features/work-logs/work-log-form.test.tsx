@@ -73,6 +73,13 @@ describe("WorkLogForm", () => {
     expect(screen.queryByRole("link", { name: "Ir al calendario" })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Actividad para registrar" })).not.toBeInTheDocument();
   });
+  it("routes a historical account to Control Horario without implying its account is inactive", () => {
+    render(<WorkLogForm workspace={{ ...workspace, activities: [], startsInControlHorario: true, capabilities: { ...workspace.capabilities, canCreate: false } }} />);
+    expect(screen.getByRole("heading", { name: "Inicia la jornada en Control Horario" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Abrir Control Horario" })).toHaveAttribute("href", "https://controlhorario.imadamaq.com");
+    expect(screen.queryByRole("button", { name: "Iniciar jornada" })).not.toBeInTheDocument();
+  });
+
   it("preselects the activity from a deep link and starts it without native selects", async () => {
     const user = userEvent.setup();
     mocks.startWorkLog.mockResolvedValue({ success: true, workLogId: "work-log-1", status: "IN_PROGRESS" });

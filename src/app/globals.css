@@ -539,11 +539,11 @@
   }
 
   .calendar-surface .rbc-off-range-bg {
-    background: color-mix(in srgb, var(--muted) 45%, transparent);
+    background: var(--muted) !important;
   }
 
-  .calendar-surface .rbc-off-range {
-    color: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+  .calendar-surface .rbc-off-range.rbc-date-cell .rbc-button-link {
+    color: var(--foreground) !important;
   }
 
   .calendar-surface .rbc-today {
@@ -553,6 +553,10 @@
   .calendar-surface .rbc-current-time-indicator {
     height: 2px;
     background: var(--primary);
+  }
+
+  .calendar-surface .rbc-time-content > .rbc-time-gutter {
+    background-color: var(--card);
   }
 
   .calendar-surface .rbc-time-gutter,
@@ -624,8 +628,13 @@
   }
 
   .calendar-surface .rbc-show-more {
-    color: var(--primary);
-    font-size: 0.7rem;
+    display: inline-flex;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+    align-items: center;
+    padding-inline: 0.25rem;
+    color: var(--brand-ink);
+    font-size: 0.75rem;
     font-weight: 700;
   }
 

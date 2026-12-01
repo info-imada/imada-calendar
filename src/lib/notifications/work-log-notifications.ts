@@ -6,6 +6,9 @@ import { createInAppNotifications } from "@/lib/notifications/in-app-notificatio
 import { composeEmailRecipients, notificationDedupeKey, resolveWorkLogAdministrators } from "@/lib/notifications/recipients";
 import type { SharedWorkLogNotificationInput } from "@/lib/notifications/types";
 
+import { getEffectivePermissions } from "@/lib/permissions";
+import { asJourneyActivity, journeyActivitySelect, toDocumentActivity } from "@/lib/work-logs/journey-activities";
+
 export type WorkLogNotificationKind = "WORK_LOG_DRAFT" | "WORK_LOG_COMPLETED" | "WORK_LOG_ADMIN_UPDATED";
 
 /**
@@ -67,7 +70,9 @@ export async function queueWorkLogNotification(
       machineReference: true,
       location: true,
       description: true,
-      attachments: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } },
+      activity: { select: { title: true } },
+      recordedActivities: { select: journeyActivitySelect, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+      attachments: { where: { activityId: null }, select: { id: true, originalName: true, mimeType: true, sizeBytes: true } },
       user: { select: { id: true, name: true, email: true } },
       countryId: true,
       country: { select: { name: true } },
@@ -122,13 +127,23 @@ export async function queueWorkLogNotification(
         status: workLog!.status,
         description: workLog!.description,
         attachments: workLog!.attachments,
+        primaryActivityTitle: workLog!.activity?.title,
+        activities: workLog!.recordedActivities?.map(asJourneyActivity).map(toDocumentActivity),
       };
   const directRecipients = shared ? [shared.technician] : [workLog!.user];
 
   const administrators = resource ? await resolveWorkLogAdministrators(transaction, resource) : [];
+  const mayReceive = async (recipient: (typeof directRecipients)[number]) => {
+    if (!workLog?.recordedActivities?.length) return true;
+    const permissions = await getEffectivePermissions(recipient.id, resource, transaction);
+    return permissions.can("activity:read") &&
+      (recipient.id === workLog.userId || permissions.can("worklog:read"));
+  };
+  const permittedDirect = await Promise.all(directRecipients.map(mayReceive));
+  const permittedAdministrators = await Promise.all(administrators.map(mayReceive));
   const recipients = composeEmailRecipients({
-    directRecipients,
-    supervisors: administrators,
+    directRecipients: directRecipients.filter((_, index) => permittedDirect[index]),
+    supervisors: administrators.filter((_, index) => permittedAdministrators[index]),
   });
   const payload = {
     kind: input.kind,

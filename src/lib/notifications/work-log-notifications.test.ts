@@ -145,3 +145,35 @@ describe("queueWorkLogNotification", () => {
     }));
   });
 });
+
+it("omits supervisors without work-log read access when a PDF contains recorded activities", async () => {
+  const workLog = {
+    id: "journey", userId: "owner", user: { id: "owner", name: "Technician", email: "owner@example.invalid" },
+    status: "COMPLETED", workDate: new Date(), startedAt: new Date(), countryId: "pa", country: { name: "Panamá" },
+    recordedActivities: [{ title: "Internal work", journeyEvidence: [], status: { name: "Completada" }, priority: { name: "Media" } }],
+    attachments: [],
+  };
+  const adminRole = { key: "ADMIN", priority: 500, permissions: [{ permission: { key: "activity:read" } }] };
+  const transaction = {
+    workLog: { findUnique: vi.fn().mockResolvedValue(workLog) },
+    user: { findMany: vi.fn().mockResolvedValue([{
+      id: "supervisor", name: "Supervisor", email: "supervisor@example.invalid",
+      roleAssignments: [{ scopeType: "GLOBAL", role: adminRole }], permissionOverrides: [],
+    }]) },
+    userRoleAssignment: { findMany: vi.fn().mockResolvedValue([{ scopeType: "GLOBAL", role: adminRole }]) },
+    userPermissionOverride: { findMany: vi.fn().mockResolvedValue([]) },
+    notification: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    emailNotification: { upsert: vi.fn().mockResolvedValue({ id: "outbox" }) },
+  };
+  await queueWorkLogNotification(transaction as never, {
+    eventId: "completed:journey", kind: "WORK_LOG_COMPLETED", workLogId: "journey",
+  });
+  expect(transaction.emailNotification.upsert).toHaveBeenCalledWith(expect.objectContaining({
+    create: expect.objectContaining({
+      toRecipients: ["owner@example.invalid"], ccRecipients: [],
+      payload: expect.objectContaining({
+        workLog: expect.objectContaining({ activities: [expect.objectContaining({ title: "Internal work" })] }),
+      }),
+    }),
+  }));
+});

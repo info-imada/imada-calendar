@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { SlidersHorizontalIcon, XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import {
   Drawer,
   DrawerClose,
@@ -33,7 +33,7 @@ export function PageContainer({ children, className }: PageContainerProps) {
 
 type PageHeaderProps = {
   actions?: ReactNode;
-  description: string;
+  description?: string;
   density?: "default" | "compact";
   eyebrow?: string;
   meta?: ReactNode;
@@ -80,14 +80,14 @@ export function PageHeader({
           </h1>
           {meta}
         </div>
-        <p
+        {description && <p
           className={cn(
             "mt-1.5 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-[0.9375rem] hidden min-[768px]:block",
             density === "compact" && "mt-1 leading-5 sm:text-sm",
           )}
         >
           {description}
-        </p>
+        </p>}
         {mobileDescription ? (
           <p className="mt-1 text-sm leading-5 text-muted-foreground min-[768px]:hidden" data-testid="page-header-mobile-description">
             {mobileDescription}
@@ -276,6 +276,7 @@ type FilterBarProps = {
   className?: string;
   description?: string;
   label?: string;
+  onReset?: () => void;
   progressive?: boolean;
   title?: string;
   triggerClassName?: string;
@@ -287,21 +288,32 @@ export function FilterBar({
   className,
   description = "",
   label = "Abrir filtros",
+  onReset,
   progressive = false,
   title = "Filtros",
   triggerClassName,
 }: FilterBarProps) {
   const isMobile = useIsMobile();
+  const reset = activeCount > 0 && onReset ? (
+    <Button type="button" onClick={onReset} variant="ghost" size="sm" className="min-h-10 shrink-0">Restablecer</Button>
+  ) : null;
 
   if (!isMobile) {
     if (progressive) return (
-      <Popover>
+      <Popover modal="trap-focus">
         <PopoverTrigger render={<Button aria-label={`${label}${activeCount ? ` (${activeCount})` : ""}`} data-active-count={activeCount} className={triggerClassName} variant="outline" />}>
-          <SlidersHorizontalIcon aria-hidden="true" /> {label}{activeCount ? ` (${activeCount})` : ""}
+          <SlidersHorizontalIcon aria-hidden="true" /> {label}
+          {activeCount > 0 && <span aria-hidden className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{activeCount}</span>}
         </PopoverTrigger>
-        <PopoverContent align="end" aria-label={title} className="grid w-[min(22rem,calc(100vw-2rem))] gap-3 p-4">
-          <p className="text-sm font-semibold">{title}</p>
-          {children}
+        <PopoverContent align="end" aria-label={title} className="flex w-[min(21rem,calc(100vw-2rem))] flex-col gap-0 p-0">
+          <div className="flex min-h-12 items-center justify-between gap-2 border-b border-border-subtle px-4">
+            <PopoverTitle className="text-sm font-semibold">{title}</PopoverTitle>
+            <div className="flex shrink-0 items-center gap-1">
+              {reset}
+              <PopoverClose render={<Button type="button" aria-label="Cerrar filtros" variant="ghost" size="icon-sm" />}><XIcon aria-hidden /></PopoverClose>
+            </div>
+          </div>
+          <div className={cn("grid max-h-[min(27rem,55dvh)] gap-3 overflow-y-auto overscroll-contain px-4 py-3", className)}>{children}</div>
         </PopoverContent>
       </Popover>
     );
@@ -334,11 +346,11 @@ export function FilterBar({
         ) : null}
       </DrawerTrigger>
       <DrawerContent className="max-h-[92dvh]">
-        <DrawerHeader className="text-left">
+        <DrawerHeader className="shrink-0 border-b border-border-subtle py-2 text-left">
           <div className="flex items-start justify-between gap-3">
             <div>
               <DrawerTitle>{title}</DrawerTitle>
-              <DrawerDescription>{description}</DrawerDescription>
+              <DrawerDescription className={description ? undefined : "sr-only"}>{description || "Ajusta los criterios de la lista."}</DrawerDescription>
             </div>
             <DrawerClose
               render={
@@ -353,8 +365,9 @@ export function FilterBar({
             </DrawerClose>
           </div>
         </DrawerHeader>
-        <div className="grid gap-3 overflow-y-auto px-4 pb-4">{children}</div>
-        <DrawerFooter className="border-t border-border pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className={cn("grid min-h-0 gap-3 overflow-y-auto overscroll-contain px-4 py-3", className)}>{children}</div>
+        <DrawerFooter className="shrink-0 flex-row justify-end border-t border-border pb-[max(1rem,env(safe-area-inset-bottom))]">
+          {reset}
           <DrawerClose render={<Button variant="outline" />}>
             Ver resultados
           </DrawerClose>

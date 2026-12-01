@@ -36,3 +36,9 @@ pnpm exec playwright test
 ```
 
 Las pruebas dejan filas y objetos sintéticos para diagnóstico. El contenedor y esquema son desechables, pero no borres ni reinicies servicios antes de verificar su identidad y que ningún otro trabajo los use. El S3 sintético valida presign, PUT, HEAD, confirmación y descarga con la implementación S3; la compatibilidad específica con Cloudflare R2 sigue siendo un preflight externo.
+
+## Galería de correos sin envío
+
+`pnpm exec tsx --conditions=react-server tests/isolated/render-email-fixtures.ts /tmp/imada-email-review`
+
+Renderiza 16 variantes HTML/plain text con identidades `@example.invalid`; no abre conexiones de base ni envía correo. Las imágenes de revisión usan el recurso oficial en data URI; el transporte Resend real usa CID con un adjunto inline del mismo recurso y URL HTTPS como fallback. La aceptación de Resend no demuestra entrega en el buzón.

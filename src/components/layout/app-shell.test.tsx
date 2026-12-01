@@ -7,6 +7,7 @@ const mockUsePathname = vi.fn(() => "/calendar");
 
 vi.mock("next/navigation", () => ({
   usePathname: () => mockUsePathname(),
+  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
 }));
 
 const mockUseViewportMode = vi.fn<() => "mobile" | "tablet" | "desktop">(() => "mobile");

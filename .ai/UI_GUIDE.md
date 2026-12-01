@@ -22,7 +22,7 @@ La fuente de verdad es `src/app/globals.css`. La configuración de tema está en
 
 ### Paleta
 
-- Marca: `#34B27B`.
+- Marca: `#7CBB3B`.
 - Oscuro: superficies neutrales, con fondo base `#171717` y tarjetas cercanas a `#1c1c1c`.
 - Claro: superficies neutrales, con fondo base `#f7f7f7` y tarjetas blancas.
 - El verde de marca se reserva para acciones primarias, foco, navegación activa y estados con significado positivo. No debe teñir los fondos neutrales.

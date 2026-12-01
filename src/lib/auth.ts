@@ -9,7 +9,9 @@ import { getAccessDecision } from "@/lib/access-policy";
 import { assertLoginAllowed, recordLoginAttempt } from "@/lib/login-attempts";
 import { resolveLegacyAuthentication } from "@/lib/legacy-control-horario/credentials";
 import { verifyPassword } from "@/lib/password";
+import { hasImadaCredentialAuthority } from "@/lib/credential-authority/policy";
 import { getPrisma } from "@/lib/prisma";
+import { isNativeSessionBinding, nativeSessionBinding } from "@/lib/security/credential-binding";
 import { credentialsInputSchema } from "@/lib/validations/authentication";
 
 async function findAuthorizedUser(where: { email: string } | { id: string }) {
@@ -33,7 +35,7 @@ function hasActiveAccess(user: Awaited<ReturnType<typeof findAuthorizedUser>>): 
   return Boolean(
     user
     && user.accessStatus === AccessStatus.ACTIVE
-    && (user.roleAssignments.length > 0 || user.legacyIdentity),
+    && (user.roleAssignments.length > 0 || (user.credentialAuthority === "CONTROL_HORARIO" && user.legacyIdentity)),
   );
 }
 
@@ -51,6 +53,7 @@ type AuthenticationStateUser = {
   credential: { mustChangePassword: boolean } | null;
   roleAssignments: { id: string }[];
   legacyIdentity?: { id: string } | null;
+  credentialAuthority?: string;
 };
 
 export function buildAuthenticationState(
@@ -60,7 +63,7 @@ export function buildAuthenticationState(
   return {
     accessDecision: getAccessDecision(
       user.accessStatus,
-      user.roleAssignments.length > 0 || Boolean(user.legacyIdentity),
+      user.roleAssignments.length > 0 || (user.credentialAuthority !== "IMADA_MIGRATED" && Boolean(user.legacyIdentity)),
     ),
     email: user.email ?? fallbackEmail,
     mustChangePassword: user.credential?.mustChangePassword ?? false,
@@ -98,7 +101,7 @@ export function createAuthOptions(): NextAuthOptions {
             : null;
           const valid = user && canEstablishCredentialsSession(user) && (user.credentialAuthority === "CONTROL_HORARIO"
             ? Boolean(legacy)
-            : user.credentialAuthority === "NATIVE" && !user.legacyIdentity &&
+            : hasImadaCredentialAuthority(user) &&
               Boolean(user.credential && await verifyPassword(user.credential.passwordHash, password)));
 
           await recordLoginAttempt(email, Boolean(valid));
@@ -109,7 +112,7 @@ export function createAuthOptions(): NextAuthOptions {
             name: user.name,
             image: user.image,
             mustChangePassword: legacy?.mustChangePassword ?? user.credential?.mustChangePassword ?? false,
-            credentialBinding: legacy?.binding ?? "native-v1",
+            credentialBinding: legacy?.binding ?? nativeSessionBinding(user.id, user.email ?? "", user.credential!.passwordHash, secret),
           };
         },
       }),
@@ -129,7 +132,8 @@ export function createAuthOptions(): NextAuthOptions {
           ? await resolveLegacyAuthentication(account.legacyIdentity, secret)
           : null;
         const binding = account.credentialAuthority === "CONTROL_HORARIO" ? legacy?.binding
-          : account.credentialAuthority === "NATIVE" && !account.legacyIdentity && account.credential ? "native-v1" : null;
+          : hasImadaCredentialAuthority(account) && account.credential
+            ? nativeSessionBinding(account.id, account.email ?? "", account.credential.passwordHash, secret) : null;
         if (!binding || binding !== token.credentialBinding) return token;
 
         token.email = account.email;
@@ -142,7 +146,7 @@ export function createAuthOptions(): NextAuthOptions {
           session.user.id = token.sub ?? "";
           session.user.mustChangePassword = Boolean(token.mustChangePassword);
           session.user.accessDecision = token.accessDecision ?? "DENIED";
-        session.user.passwordManagedExternally = Boolean(token.credentialBinding && token.credentialBinding !== "native-v1");
+          session.user.passwordManagedExternally = Boolean(token.credentialBinding && !isNativeSessionBinding(token.credentialBinding));
         }
         return session;
       },

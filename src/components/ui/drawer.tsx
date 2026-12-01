@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer"
 
+import { labelDialogFocusGuards } from "@/lib/presentation/label-dialog-focus-guards"
 import { cn } from "@/lib/utils"
 
 type DrawerContextProps = {
@@ -100,11 +101,18 @@ function DrawerSwipeHandle({
 function DrawerContent({
   className,
   children,
+  ref,
   ...props
 }: DrawerPrimitive.Popup.Props) {
   const { hasSnapPoints, modal, showSwipeHandle, swipeDirection } = useDrawer()
   const swipeAxis =
     swipeDirection === "down" || swipeDirection === "up" ? "y" : "x"
+
+  const attachPopup = React.useCallback((element: HTMLDivElement | null) => {
+    labelDialogFocusGuards(element)
+    if (typeof ref === "function") return ref(element)
+    if (ref) ref.current = element
+  }, [ref])
 
   return (
     <DrawerPortal data-slot="drawer-portal">
@@ -117,6 +125,7 @@ function DrawerContent({
         className="pointer-events-none fixed inset-0 z-50 select-none data-[modal=true]:pointer-events-auto"
       >
         <DrawerPrimitive.Popup
+          ref={attachPopup}
           data-slot="drawer-popup"
           data-swipe-axis={swipeAxis}
           data-snap-points={hasSnapPoints ? "" : undefined}

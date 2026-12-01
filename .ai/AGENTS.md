@@ -107,7 +107,7 @@ Lee [`API_GUIDE.md`](API_GUIDE.md), la validación Zod y la política del domini
 
 ### UI/UX
 
-Lee [`UI_GUIDE.md`](UI_GUIDE.md), `src/app/globals.css` y componentes compartidos. Mantén superficies neutras, marca `#34B27B` con intención semántica, controles ShadCN/Base UI, estados accesibles, densidad operativa y responsive real. La UI debe reflejar permisos efectivos, pero el servidor sigue siendo la autoridad.
+Lee [`UI_GUIDE.md`](UI_GUIDE.md), `src/app/globals.css` y componentes compartidos. Mantén superficies neutras, marca `#7CBB3B` con intención semántica, controles ShadCN/Base UI, estados accesibles, densidad operativa y responsive real. La UI debe reflejar permisos efectivos, pero el servidor sigue siendo la autoridad.
 
 ## Reglas de repositorio
 

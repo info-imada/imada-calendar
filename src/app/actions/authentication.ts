@@ -1,17 +1,16 @@
 "use server";
 
-import { appendAuditLog } from "@/lib/audit";
+import { hasImadaCredentialAuthority } from "@/lib/credential-authority/policy";
 import { getCurrentUser } from "@/lib/auth";
 import { changeHistoricalPassword, historicalPasswordWritesEnabled } from "@/lib/legacy-control-horario/password-management";
-import { hashPassword } from "@/lib/password";
-import { getPrisma } from "@/lib/prisma";
+import { changeNativePassword } from "@/lib/security/password-recovery";
 import { passwordChangeInputSchema } from "@/lib/validations/authentication";
 
 export type ChangePasswordResult =
   | { success: true }
   | {
       success: false;
-      errorCode?: "LEGACY_PASSWORD_MANAGED_EXTERNALLY";
+      errorCode?: "LEGACY_PASSWORD_MANAGED_EXTERNALLY" | "CURRENT_PASSWORD_REQUIRED" | "CURRENT_PASSWORD_INVALID" | "TOO_MANY_ATTEMPTS";
     };
 
 export async function changePassword(input: {
@@ -37,21 +36,12 @@ export async function changePassword(input: {
     }
   }
 
-  if (user.credentialAuthority !== "NATIVE" || user.legacyIdentity || !user.credential) return { success: false };
+  if (!hasImadaCredentialAuthority(user) || !user.credential) return { success: false };
 
-  await getPrisma().userCredential.update({
-    where: { userId: user.id },
-    data: {
-      passwordHash: await hashPassword(parsedInput.data.password),
-      mustChangePassword: false,
-      changedAt: new Date(),
-    },
-  });
-  await appendAuditLog({
-    actorId: user.id,
-    entityType: "UserCredential",
-    entityId: user.id,
-    action: "CHANGE_PASSWORD",
-  });
-  return { success: true };
+  try {
+    return await changeNativePassword(user.id, user.credential.passwordHash, parsedInput.data.password,
+      typeof input.currentPassword === "string" ? input.currentPassword : undefined);
+  } catch {
+    return { success: false };
+  }
 }

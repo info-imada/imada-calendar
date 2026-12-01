@@ -1,3 +1,4 @@
+import type { WorkLogDocumentActivity } from "@/lib/work-logs/shared-view-model";
 import type { NotificationKind } from "@prisma/client";
 
 export type NotificationRecipient = {
@@ -74,6 +75,8 @@ export type WorkLogNotificationPayload = {
     durationMinutes: number | null;
     status: string;
     description: string | null;
+    activities?: WorkLogDocumentActivity[];
+    primaryActivityTitle?: string | null;
     attachments: { id: string; originalName: string; mimeType: string; sizeBytes?: number | null }[];
   };
   actorId?: string | null;

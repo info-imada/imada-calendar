@@ -209,8 +209,8 @@ test("tablet keeps calendar search and filters aligned and a large directory sta
   await page.keyboard.press("Escape");
 
   const count = await prisma.user.count({ where: { email: { endsWith: "@example.invalid" } } });
-  if (count < 220) {
-    await prisma.user.createMany({ data: Array.from({ length: 220 - count }, (_, index) => ({
+  if (count < 520) {
+    await prisma.user.createMany({ data: Array.from({ length: 520 - count }, (_, index) => ({
       email: `directory-${run}-${index}@example.invalid`,
       name: `Persona sintética ${index} con un nombre extenso para evaluar el directorio`,
       credentialAuthority: "NATIVE" as const,
@@ -222,16 +222,31 @@ test("tablet keeps calendar search and filters aligned and a large directory sta
   const directory = page.getByRole("table", { name: "Personas del equipo" });
   await expect(directory.getByRole("row").nth(1)).toBeVisible();
   const firstPageMs = Date.now() - started;
-  await page.getByRole("button", { name: "Página siguiente" }).click();
-  await expect(page.getByRole("button", { name: "Página anterior" })).toBeEnabled();
+  const pagers = page.getByRole("navigation", { name: "Páginas del equipo" });
+  const currentPages = pagers.locator('[aria-current="page"]');
+  await expect(currentPages).toHaveText(["1", "1"]);
+  const directorySearch = page.getByRole("textbox", { name: "Buscar personas" });
+  await directorySearch.fill("example.invalid");
+
   const sort = page.getByRole("combobox", { name: "Ordenar personas" });
   await sort.click();
   await page.getByRole("option", { name: "Nombre Z–A" }).click();
-  await expect(page.getByRole("button", { name: "Página anterior" })).toBeDisabled();
+  await expect(directorySearch).toHaveValue("example.invalid");
+  await pagers.last().getByRole("button", { name: "Página siguiente" }).click();
+  await expect(currentPages).toHaveText(["2", "2"]);
+  await directory.getByRole("row").nth(1).getByRole("button").first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(currentPages).toHaveText(["2", "2"]);
+  await expect(directorySearch).toHaveValue("example.invalid");
+  await expect(sort).toContainText("Nombre Z–A");
+  await pagers.first().getByRole("button", { name: "Página anterior" }).click();
+  await expect(currentPages).toHaveText(["1", "1"]);
+
   const active = page.getByRole("button", { name: "Activos", exact: true });
   await active.click();
   await expect(active).toHaveAttribute("aria-pressed", "true");
-  const directorySearch = page.getByRole("textbox", { name: "Buscar personas" });
   const searchStarted = Date.now();
   await directorySearch.fill(email("technician"));
   const person = directory.getByRole("button", { name: new RegExp(email("technician").replaceAll(".", "\\.")) });
@@ -242,6 +257,306 @@ test("tablet keeps calendar search and filters aligned and a large directory sta
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(directorySearch).toHaveValue(email("technician"));
-  measurements.push({ name: "directory-query", engine: test.info().project.name, syntheticUsers: Math.max(220, count), firstPageMs, searchMs });
+  measurements.push({ name: "directory-query", engine: test.info().project.name, syntheticUsers: Math.max(520, count), firstPageMs, searchMs });
   await capture(page, "team-directory-return-1280");
+});
+
+test("notification pages share state and the popover restores keyboard focus", async ({ page }) => {
+  const admin = await prisma.user.findUniqueOrThrow({ where: { email: email("admin") } });
+  await prisma.notification.createMany({
+    data: Array.from({ length: 11 }, (_, index) => ({
+      userId: admin.id,
+      title: `Notificación QA ${index + 1}`,
+      body: "Fixture de paginación",
+      createdAt: new Date(Date.now() - index * 1_000),
+    })),
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await login(page, "admin");
+  const trigger = page.getByRole("button", { name: /^Notificaciones/ }).filter({ visible: true });
+  await trigger.hover();
+  await expect(page.locator('[data-slot="tooltip-content"]:visible')).toHaveText("Notificaciones");
+  await expect(trigger).not.toHaveAttribute("title");
+  await capture(page, "notification-tooltip-1440");
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const popup = page.getByRole("dialog", { name: "Notificaciones" });
+  await expect(popup).toBeVisible();
+  const next = popup.getByRole("button", { name: "Página siguiente" });
+  await expect(next).toHaveCount(2);
+  await next.last().click();
+  await expect(popup.getByText("Página 2", { exact: true })).toHaveCount(2);
+  await expect(popup.getByText("Notificación QA 11", { exact: true })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(popup.locator(":focus")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test("shares compact filters and keeps real server pagination in History and Customers", async ({ page }) => {
+  test.setTimeout(90_000);
+  const admin = await prisma.user.findUniqueOrThrow({ where: { email: email("admin") } });
+  const country = await prisma.country.findUniqueOrThrow({ where: { code: "PA" } });
+  const reference = `QA-PAG-${run}`;
+  const customerPrefix = `Cliente paginado ${run}`;
+  await prisma.workLog.createMany({
+    data: Array.from({ length: 22 }, (_, index) => ({
+      userId: admin.id, countryId: country.id, status: "COMPLETED", machineReference: `${reference}-${index}`,
+      workDate: new Date("2026-11-26"), startedAt: new Date("2026-11-26T12:00:00Z"),
+      endedAt: new Date("2026-11-26T13:00:00Z"), durationMinutes: 60,
+    })),
+  });
+  await prisma.customer.createMany({ data: Array.from({ length: 22 }, (_, index) => ({
+    name: `${customerPrefix} ${String(index).padStart(2, "0")}`, code: `PG-${run}-${index}`,
+  })) });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await login(page, "admin");
+
+  await page.goto("/work-logs?tab=history");
+  const search = page.getByRole("textbox", { name: "Modelo o serie" });
+  await search.fill(reference);
+  await search.press("Enter");
+  const history = page.getByRole("navigation", { name: "Páginas del historial" });
+  const rows = page.getByRole("table").getByRole("row");
+  await expect(history.getByText("1–20 de 22 registros")).toHaveCount(2);
+  await expect(rows).toHaveCount(21);
+  await capture(page, "history-first-page-1440");
+  await history.last().getByRole("button", { name: "Página siguiente" }).click();
+  await expect(history.getByText("21–22 de 22 registros")).toHaveCount(2);
+  await expect(rows).toHaveCount(3);
+  await expect(page).toHaveURL(/after=/);
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Historial" })).toHaveAttribute("aria-selected", "true");
+  await expect(search).toHaveValue(reference);
+  await history.first().getByRole("button", { name: "Página anterior" }).click();
+  await expect(rows).toHaveCount(21);
+
+  await page.goto("/settings?tab=customers");
+  const customerSearch = page.getByRole("searchbox", { name: "Buscar clientes" });
+  await customerSearch.fill(customerPrefix);
+  const customers = page.getByRole("navigation", { name: "Páginas de clientes" });
+  await expect(customers.getByText("1–20 de 22 clientes")).toHaveCount(2);
+  await customers.last().getByRole("button", { name: "Página siguiente" }).click();
+  await expect(customers.getByText("21–22 de 22 clientes")).toHaveCount(2);
+  await expect(page.getByText(`${customerPrefix} 21`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`${customerPrefix} 00`, { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Filtrar clientes" })).toBeVisible();
+  await capture(page, "customer-filters-1440");
+  await page.keyboard.press("Escape");
+
+  for (const view of ["month", "week"]) {
+    await page.goto(`/calendar?view=${view}`);
+    const list = page.getByRole("button", { name: "Lista diaria" });
+    await list.click();
+    await expect(list).toHaveAttribute("aria-pressed", "true");
+    if (view === "month") await expect(page.getByLabel("Seleccionar fecha del calendario").first()).toBeVisible();
+    else await expect(page.getByLabel("Seleccionar día de la semana")).toBeVisible();
+    await capture(page, `calendar-${view}-daily-1440`);
+  }
+
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/calendar?view=agenda");
+    const agendaSearch = page.getByRole("textbox", { name: "Buscar agenda" });
+    await agendaSearch.fill("mantenimiento");
+    await expect(page.getByRole("tab", { name: "Por estado" })).toBeVisible();
+    await page.getByRole("button", { name: "Filtros", exact: true }).click();
+    const panel = page.getByRole("dialog", { name: "Opciones de Agenda" });
+    await expect(panel.getByRole("tab", { name: "Por estado" })).toHaveCount(0);
+    await panel.getByRole("combobox", { name: "Todos los países" }).click();
+    await page.getByRole("option", { name: country.name, exact: true }).click();
+    await expect(panel.getByRole("button", { name: "Restablecer" })).toBeVisible();
+    await capture(page, `agenda-filters-${width}`);
+    await panel.getByRole("button", { name: "Restablecer" }).click();
+    await expect(panel.getByRole("button", { name: "Restablecer" })).toHaveCount(0);
+    if (width < 1280) await panel.getByRole("button", { name: "Ver resultados" }).click();
+    else await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(agendaSearch).toHaveValue("mantenimiento");
+  }
+});
+
+test("opens an authorized activity beyond Calendar's 250-item overview", async ({ page }) => {
+  const [admin, country, type, status, priority] = await Promise.all([
+    prisma.user.findUniqueOrThrow({ where: { email: email("admin") } }),
+    prisma.country.findUniqueOrThrow({ where: { code: "PA" } }),
+    prisma.activityType.findFirstOrThrow(),
+    prisma.activityStatus.findUniqueOrThrow({ where: { code: "PLANNED" } }),
+    prisma.priority.findFirstOrThrow(),
+  ]);
+  const dates = { startsAt: new Date("2001-02-01T10:00:00Z"), endsAt: new Date("2001-02-01T11:00:00Z") };
+  const context = { countryId: country.id, typeId: type.id, statusId: status.id, priorityId: priority.id, createdById: admin.id };
+  const newer = await prisma.activity.count({ where: { startsAt: { gt: dates.startsAt } } });
+  if (newer < 250) await prisma.activity.createMany({ data: Array.from({ length: 250 - newer }, (_, index) => ({
+    ...context, title: `Ventana sintética ${run}-${index}`, startsAt: new Date("2002-01-01T10:00:00Z"), endsAt: new Date("2002-01-01T11:00:00Z"),
+  })) });
+  const target = await prisma.activity.create({ data: { ...context, ...dates, title: `Actividad anterior ${run}` } });
+  await login(page, "admin");
+  await page.goto("/calendar?view=agenda");
+  await page.getByRole("textbox", { name: "Buscar agenda" }).fill(target.title);
+  const result = page.getByRole("button", { name: new RegExp(target.title) }).filter({ has: page.getByText(target.title, { exact: true }) });
+  await expect(result).toBeVisible();
+  await result.click();
+  await expect(page.getByRole("dialog")).toContainText(target.title);
+  await page.keyboard.press("Escape");
+  await expect(result).toBeFocused();
+  await page.goto(`/calendar?view=month&date=2001-02-01&search=${encodeURIComponent(target.title)}`);
+  await expect(page.getByRole("button", { name: new RegExp(target.title) })).toBeVisible();
+  await page.goto(`/activities/${target.id}`);
+  await expect(page).toHaveURL(new RegExp(`/calendar\\?view=agenda&activityId=${target.id}`));
+  await expect(page.getByRole("dialog")).toContainText(target.title);
+});
+
+test("Agenda search paginates authorized matches and excludes countries denied to the actor", async ({ page }) => {
+  const [technician, allowed, denied, type, status, priority, permission] = await Promise.all([
+    prisma.user.findUniqueOrThrow({ where: { email: email("technician") } }),
+    prisma.country.findUniqueOrThrow({ where: { code: "PA" } }),
+    prisma.country.findFirstOrThrow({ where: { code: { not: "PA" } } }),
+    prisma.activityType.findFirstOrThrow(),
+    prisma.activityStatus.findUniqueOrThrow({ where: { code: "PLANNED" } }),
+    prisma.priority.findFirstOrThrow(),
+    prisma.permission.findUniqueOrThrow({ where: { key: "activity:read" } }),
+  ]);
+  await prisma.userPermissionOverride.create({ data: {
+    userId: technician.id, permissionId: permission.id, countryId: denied.id, effect: "DENY",
+    createdById: technician.id, scopeKey: `COUNTRY:${denied.id}`,
+  } });
+  const prefix = `Prueba de alcance ${run}`;
+  const common = { startsAt: new Date("2001-03-01T10:00:00Z"), endsAt: new Date("2001-03-01T11:00:00Z"),
+    typeId: type.id, statusId: status.id, priorityId: priority.id, createdById: technician.id };
+  await prisma.activity.createMany({ data: [
+    ...Array.from({ length: 22 }, (_, index) => ({ ...common, title: `${prefix} visible ${index + 1}`, countryId: allowed.id })),
+    { ...common, title: `${prefix} oculta`, countryId: denied.id },
+  ] });
+  await login(page, "technician");
+  await page.goto("/calendar?view=agenda");
+  await page.getByRole("textbox", { name: "Buscar agenda" }).fill(prefix);
+  const pagers = page.getByRole("navigation", { name: "Páginas de búsqueda de actividades" });
+  await expect(pagers.getByText("1–20 de 22 actividades")).toHaveCount(2);
+  await expect(page.getByText(new RegExp(`^${prefix} visible \\d+$`))).toHaveCount(20);
+  await capture(page, "agenda-global-pagination-1440");
+  await pagers.last().getByRole("button", { name: "Página siguiente" }).click();
+  await expect(pagers.getByText("21–22 de 22 actividades")).toHaveCount(2);
+  await expect(page.getByText(`${prefix} oculta`, { exact: true })).toHaveCount(0);
+  await pagers.first().getByRole("button", { name: "Página anterior" }).click();
+  await expect(pagers.getByText("1–20 de 22 actividades")).toHaveCount(2);
+});
+
+test("Calendar events open from the keyboard in Month, Week and technician comparison", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const admin = await prisma.user.findUniqueOrThrow({ where: { email: email("admin") } });
+  const [country, type, status, priority] = await Promise.all([
+    prisma.country.findUniqueOrThrow({ where: { code: "PA" } }),
+    prisma.activityType.findFirstOrThrow(),
+    prisma.activityStatus.findUniqueOrThrow({ where: { code: "PLANNED" } }),
+    prisma.priority.findFirstOrThrow(),
+  ]);
+  const title = `Turno accesible ${run}`;
+  const day = "2030-01-15";
+  const technician = await prisma.user.findUniqueOrThrow({ where: { email: email("technician") } });
+  const categories = { countryId: country.id, typeId: type.id, statusId: status.id, priorityId: priority.id, createdById: admin.id };
+  await prisma.activity.createMany({ data: [
+    { ...categories, title, assignedToId: admin.id, startsAt: new Date(`${day}T13:00:00Z`), endsAt: new Date(`${day}T14:00:00Z`) },
+    { ...categories, title: `${title} · Segundo técnico`, assignedToId: technician.id, startsAt: new Date(`${day}T13:30:00Z`), endsAt: new Date(`${day}T15:00:00Z`) },
+  ] });
+  await login(page, "admin");
+  for (const [view, key] of [["month", "Enter"], ["week", "Space"], ["technician", "Enter"]]) {
+    await page.goto(`/calendar?view=${view}&date=${day}&search=${encodeURIComponent(title)}`);
+    await expect(page.getByRole("searchbox", { name: "Buscar actividades" })).toBeEnabled();
+    if (view === "technician") {
+      const compare = page.getByRole("button", { name: "Comparar horarios" });
+      await compare.press("Enter");
+      await expect(compare).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("button", { name: `${title} · Segundo técnico`, exact: true })).toBeVisible();
+      await expect(page.getByText("1 en paralelo", { exact: true })).toHaveCount(2);
+    }
+    const event = page.getByRole("button", { name: new RegExp(title) }).filter({ visible: true, hasNotText: "Segundo técnico" }).first();
+    await expect(event).toBeVisible();
+    await capture(page, `calendar-keyboard-${view}-1440`);
+    await event.press(key);
+    const detail = page.getByRole("dialog", { name: "Detalle de actividad" });
+    await expect(detail).toContainText(title);
+    await page.keyboard.press("Escape");
+    await expect(detail).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`view=${view}`));
+    await expect(event).toBeFocused();
+  }
+});
+
+test("long location and activity collections request the next page from the server", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const admin = await prisma.user.findUniqueOrThrow({ where: { email: email("admin") } });
+  const [country, type, status, priority] = await Promise.all([
+    prisma.country.findUniqueOrThrow({ where: { code: "PA" } }),
+    prisma.activityType.findFirstOrThrow(),
+    prisma.activityStatus.findUniqueOrThrow({ where: { code: "PLANNED" } }),
+    prisma.priority.findFirstOrThrow(),
+  ]);
+  const customer = await prisma.customer.create({ data: { name: `Cliente ubicaciones ${run}` } });
+  const startsAt = new Date();
+  const activity = await prisma.activity.create({ data: {
+    title: `Actividad con historial ${run}`, startsAt, endsAt: new Date(startsAt.getTime() + 3_600_000),
+    countryId: country.id, typeId: type.id, statusId: status.id, priorityId: priority.id, createdById: admin.id,
+  } });
+  const indices = Array.from({ length: 22 }, (_, index) => index);
+  await Promise.all([
+    prisma.customerLocation.createMany({ data: indices.map(index => ({ customerId: customer.id, name: `Planta ${index + 1}`, sortOrder: index })) }),
+    prisma.activityComment.createMany({ data: indices.map(index => ({ activityId: activity.id, authorId: admin.id, body: `Comentario sintético ${index + 1}`, createdAt: new Date(startsAt.getTime() + index) })) }),
+    prisma.auditLog.createMany({ data: indices.map(index => ({ entityType: "Activity", entityId: activity.id, actorId: admin.id, action: "UPDATE_ACTIVITY", createdAt: new Date(startsAt.getTime() + index) })) }),
+  ]);
+  await login(page, "admin");
+  await page.goto(`/settings?tab=customers&q=${encodeURIComponent(customer.name)}`);
+  await expect(page.getByRole("searchbox", { name: "Buscar clientes" })).toBeEnabled();
+  await page.getByText("Ubicaciones (22)", { exact: true }).click();
+  const locations = page.getByRole("navigation", { name: "Páginas de ubicaciones" });
+  await expect(locations.getByText("1–20 de 22 ubicaciones")).toHaveCount(2);
+  await expect(page.getByRole("textbox", { name: "Nombre de ubicación Planta 22", exact: true })).toHaveCount(0);
+  await locations.last().getByRole("button", { name: "Página siguiente" }).click();
+  await expect(locations.getByText("21–22 de 22 ubicaciones")).toHaveCount(2);
+  await expect(page.getByRole("textbox", { name: "Nombre de ubicación Planta 22", exact: true })).toBeVisible();
+  await capture(page, "customer-locations-pagination-1440");
+
+  await page.goto(`/activities/${activity.id}`);
+  const detail = page.getByRole("dialog", { name: "Detalle de actividad" });
+  await expect(detail).toContainText(activity.title);
+  for (const [tab, label] of [["Comentarios", "Páginas de comentarios"], ["Historial", "Páginas de auditoría"]]) {
+    await detail.getByRole("tab", { name: new RegExp(tab) }).click();
+    const pages = detail.getByRole("navigation", { name: label });
+    await expect(pages.getByText("1–20 de 22 resultados")).toHaveCount(2);
+    await pages.last().getByRole("button", { name: "Página siguiente" }).click();
+    await expect(pages.getByText("21–22 de 22 resultados")).toHaveCount(2);
+    await pages.first().getByRole("button", { name: "Página anterior" }).click();
+    await expect(pages.getByText("1–20 de 22 resultados")).toHaveCount(2);
+  }
+});
+
+test("an authorized technician starts directly from Registro without visiting Calendar", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const technician = await prisma.user.findUniqueOrThrow({ where: { email: email("technician") } });
+  const navigation: string[] = [];
+  page.on("framenavigated", frame => {
+    if (frame === page.mainFrame()) navigation.push(new URL(frame.url()).pathname);
+  });
+  await page.goto("/login?callbackUrl=%2Fwork-logs");
+  const submit = page.getByRole("button", { name: "Iniciar sesión", exact: true });
+  await expect(submit).toBeEnabled();
+  await page.getByLabel("Correo electrónico").fill(email("technician"));
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
+  await submit.click();
+  await expect(page).toHaveURL(/\/work-logs$/);
+  const start = page.getByRole("button", { name: "Iniciar jornada", exact: true });
+  await expect(start).toBeDisabled();
+  await capture(page, "registro-inicio-directo-390");
+  await page.locator("#work-log-territory").click();
+  await page.getByRole("option", { name: "Panamá", exact: true }).click();
+  await start.click();
+  await expect(page.getByRole("heading", { name: "Jornada activa" })).toBeVisible();
+  await expect(page).toHaveURL(/\/work-logs$/);
+  expect(navigation).not.toContain("/calendar");
+  await expect.poll(() => prisma.workLog.count({
+    where: { userId: technician.id, status: "IN_PROGRESS", activityId: null },
+  })).toBe(1);
+  await capture(page, "registro-jornada-directa-390");
 });

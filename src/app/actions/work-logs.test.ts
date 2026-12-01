@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => {
   const transaction = {
     $queryRaw: vi.fn(),
+    user: { findUnique: vi.fn() },
     legacyIdentity: { findUnique: vi.fn() },
     country: { findUnique: vi.fn() },
     team: { findFirst: vi.fn() },
@@ -86,7 +87,7 @@ import {
   unlinkWorkLog,
 } from "@/app/actions/work-logs";
 
-const user = { id: "cmrl0x4sa000980o3h9q67awx", timezone: "America/Panama" };
+const user = { accessStatus: "ACTIVE", credentialAuthority: "NATIVE", legacyIdentity: null, id: "cmrl0x4sa000980o3h9q67awx", timezone: "America/Panama" };
 const countryId = "cmrl0x4sa000280o3h9q67aaa";
 const teamId = "cmrl0x4sa001480o3h9q67aaa";
 const workLogId = "cmrl0x4sa001480o3h9q67aab";
@@ -97,6 +98,7 @@ describe("work log lifecycle actions", () => {
     vi.stubEnv("CONTROL_HORARIO_WORK_LOG_WRITES_ENABLED", "false");
     vi.clearAllMocks();
     mocks.getCurrentUser.mockResolvedValue(user);
+    mocks.transaction.user.findUnique.mockResolvedValue(user);
     mocks.getControlHorarioConfig.mockReturnValue({ writesEnabled: false, databaseUrl: "" });
     mocks.requirePermission.mockResolvedValue(undefined);
     mocks.transaction.legacyIdentity.findUnique.mockResolvedValue(null);
@@ -181,6 +183,9 @@ describe("work log lifecycle actions", () => {
   });
 
   it("never falls back to calendar_work_logs when shared writes are enabled", async () => {
+    const historical = { ...user, accessStatus: "ACTIVE", credentialAuthority: "CONTROL_HORARIO", legacyIdentity: { source: "control_horario" } };
+    mocks.getCurrentUser.mockResolvedValue(historical);
+    mocks.transaction.user.findUnique.mockResolvedValue(historical);
     mocks.getControlHorarioConfig.mockReturnValue({ writesEnabled: true, databaseUrl: "mysql://shared.example/control" });
     mocks.resolveControlHorarioIdentity.mockResolvedValue({ legacyUserId: 42n, legacyEmail: "it1@example.com" });
     mocks.createControlHorarioWorkLog.mockResolvedValue({ workLogId: 901n });
@@ -196,6 +201,16 @@ describe("work log lifecycle actions", () => {
     expect(mocks.transaction.controlHorarioWorkLogLink.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ activityId, workLogId: 901n }),
     });
+  });
+
+  it("starts a migrated account in IMADA even when shared writes are enabled", async () => {
+    const migrated = { ...user, accessStatus: "ACTIVE", credentialAuthority: "IMADA_MIGRATED" };
+    mocks.getCurrentUser.mockResolvedValue(migrated);
+    mocks.transaction.user.findUnique.mockResolvedValue(migrated);
+    mocks.transaction.legacyIdentity.findUnique.mockResolvedValue({ source: "control_horario" });
+    mocks.getControlHorarioConfig.mockReturnValue({ writesEnabled: true });
+    await expect(startWorkLog({ activityId })).resolves.toMatchObject({ success: true, workLogId });
+    expect(mocks.createControlHorarioWorkLog).not.toHaveBeenCalled();
   });
 
   it("allows enough time for an atomic remote start and its outbox write", async () => {
@@ -215,8 +230,9 @@ describe("work log lifecycle actions", () => {
 
   it.each([{ activityId }, { countryId }])("blocks Calendar-only starts for a linked identity, including a newly linked account", async (input) => {
     mocks.transaction.legacyIdentity.findUnique.mockResolvedValue({ source: "control_horario" });
+    mocks.transaction.user.findUnique.mockResolvedValue({ ...user, credentialAuthority: "CONTROL_HORARIO" });
 
-    await expect(startWorkLog(input)).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
+    await expect(startWorkLog(input)).resolves.toMatchObject({ success: false, errorCode: "CONTROL_HORARIO_REQUIRED" });
     expect(mocks.transaction.workLog.create).not.toHaveBeenCalled();
   });
 

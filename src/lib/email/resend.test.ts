@@ -43,6 +43,15 @@ describe("sendEmail", () => {
     );
   });
 
+  it("embeds the official logo instead of requiring a mail client to authenticate to the app", async () => {
+    mocks.send.mockResolvedValue({ data: { id: "logo-mail" }, error: null });
+    await sendEmail({ to: ["native@example.invalid"], subject: "Marca IMADA", text: "Registro de Tarea IMADA", html: '<img src="https://calendar.example.com/imada-logo.jpg" alt="IMADA">' });
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({
+      html: '<img src="cid:imada-corporate-logo" alt="IMADA">',
+      attachments: [expect.objectContaining({ contentId: "imada-corporate-logo", contentType: "image/jpeg", content: expect.any(Buffer) })],
+    }));
+  });
+
   it("enforces the E2E recipient override at the final send boundary", async () => {
     process.env.E2E_EMAIL_RECIPIENT_OVERRIDE = "it1@combilift.es";
     mocks.send.mockResolvedValue({ data: { id: "email-e2e" }, error: null });
@@ -66,6 +75,14 @@ describe("sendEmail", () => {
     await expect(
       sendEmail({ subject: "Aviso", text: "Texto", to: ["tech@example.com"] }),
     ).resolves.toEqual({ success: false, error: "rate limited" });
+  });
+
+  it("never reroutes recovery tokens through the QA override", async () => {
+    process.env.E2E_EMAIL_RECIPIENT_OVERRIDE = "qa@example.invalid";
+    await expect(sendEmail({ to: ["tech@example.com"], subject: "Recovery", text: "secret-link", sensitive: true }))
+      .resolves.toEqual({ success: false, error: "SENSITIVE_EMAIL_RECIPIENTS_FORBIDDEN" });
+    expect(mocks.send).not.toHaveBeenCalled();
+    delete process.env.E2E_EMAIL_RECIPIENT_OVERRIDE;
   });
 
   it("fails safely when Resend is not configured", async () => {

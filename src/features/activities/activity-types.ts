@@ -74,6 +74,7 @@ export type ActivityPresentation = {
       isOutOfSync: boolean;
     };
   } | null;
+  serverPagedEntries?: boolean;
   comments: readonly ActivityCommentPresentation[];
   audit: readonly ActivityAuditPresentation[];
   createdAt: string;
@@ -90,6 +91,7 @@ export type ActivityPresentation = {
 };
 
 export type ActivityWorkspaceModel = {
+  supportsServerSearch?: boolean;
   currentUserId: string;
   canCreate: boolean;
   activities: ActivityPresentation[];

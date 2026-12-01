@@ -257,22 +257,9 @@ describe("CalendarWorkspace", () => {
     );
 
     fireEvent.click(screen.getByRole("tab", { name: "Técnicos" }));
-    expect(screen.getByTestId("big-calendar")).toHaveAttribute(
-      "data-view",
-      "day",
-    );
-    expect(screen.getByTestId("big-calendar")).toHaveAttribute(
-      "data-resource-count",
-      "2",
-    );
-    expect(screen.getByTestId("big-calendar")).toHaveAttribute(
-      "data-resource-accessor",
-      "resourceId",
-    );
-    expect(screen.getByTestId("big-calendar")).toHaveAttribute(
-      "data-resource-id-accessor",
-      "id",
-    );
+    expect(screen.queryByTestId("big-calendar")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Jornada por técnico")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Mantenimiento Panamá" })).toBeVisible();
   });
 
   it("opens creation from a selected slot without losing calendar context", () => {
