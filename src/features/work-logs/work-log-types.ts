@@ -126,9 +126,7 @@ export type WorkLogWorkspaceModel = {
   activeWorkLog: WorkLogPresentation | null;
   customers: WorkLogCustomer[];
   activities: WorkLogActivityOption[];
-  sharedReadOnly?: boolean;
   journeyActivityCatalog?: { types: { id: string; name: string }[]; priorities: { id: string; name: string }[] };
-  startsInControlHorario?: boolean;
   manualTerritories?: { countryId: string; teamId?: string; label: string }[];
   capabilities: {
     canRead: boolean;

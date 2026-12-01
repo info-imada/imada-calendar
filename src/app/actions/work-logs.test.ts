@@ -34,7 +34,6 @@ const mocks = vi.hoisted(() => {
     revalidatePath: vi.fn(),
     getControlHorarioConfig: vi.fn(),
     assertControlHorarioTransactionCompatible: vi.fn(),
-    assertControlHorarioSharedMutationCompatible: vi.fn(),
     assertControlHorarioWriteContract: vi.fn(),
     resolveControlHorarioIdentity: vi.fn(),
     resolveControlHorarioCustomer: vi.fn(),
@@ -60,7 +59,6 @@ vi.mock("@/lib/activities/work-log-activity-sync", () => ({ synchronizeActivityF
 vi.mock("@/lib/control-horario/connection", () => ({
   getControlHorarioConfig: mocks.getControlHorarioConfig,
   assertControlHorarioTransactionCompatible: mocks.assertControlHorarioTransactionCompatible,
-  assertControlHorarioSharedMutationCompatible: mocks.assertControlHorarioSharedMutationCompatible,
 }));
 vi.mock("@/lib/control-horario/schema-guard", () => ({ assertControlHorarioWriteContract: mocks.assertControlHorarioWriteContract }));
 vi.mock("@/lib/control-horario/identity-resolver", () => ({ resolveControlHorarioIdentity: mocks.resolveControlHorarioIdentity }));
@@ -101,6 +99,7 @@ describe("work log lifecycle actions", () => {
     mocks.transaction.user.findUnique.mockResolvedValue(user);
     mocks.getControlHorarioConfig.mockReturnValue({ writesEnabled: false, databaseUrl: "" });
     mocks.requirePermission.mockResolvedValue(undefined);
+    mocks.getEffectivePermissions.mockResolvedValue({ can: (key: string) => key === "worklog:create" });
     mocks.transaction.legacyIdentity.findUnique.mockResolvedValue(null);
     mocks.transaction.country.findUnique.mockResolvedValue({ id: countryId });
     mocks.transaction.team.findFirst.mockResolvedValue({ id: teamId });
@@ -150,7 +149,6 @@ describe("work log lifecycle actions", () => {
   });
 
   it("starts a Calendar-owned journey without inventing an activity", async () => {
-    mocks.getEffectivePermissions.mockResolvedValue({ can: (key: string) => key === "worklog:create" });
     mocks.transaction.workLog.create.mockResolvedValue({ id: workLogId, status: "IN_PROGRESS", activityId: null });
     await expect(startWorkLog({ countryId, teamId })).resolves.toMatchObject({ success: true, activityId: null });
     expect(mocks.transaction.team.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: teamId, countryId } }));
@@ -182,25 +180,15 @@ describe("work log lifecycle actions", () => {
     expect(mocks.transaction.auditLog.create).toHaveBeenCalled();
   });
 
-  it("never falls back to calendar_work_logs when shared writes are enabled", async () => {
-    const historical = { ...user, accessStatus: "ACTIVE", credentialAuthority: "CONTROL_HORARIO", legacyIdentity: { source: "control_horario" } };
+  it.each([true, false])("starts a native journey for a historical user with legacy writes set to %s", async (writesEnabled) => {
+    const historical = { ...user, credentialAuthority: "CONTROL_HORARIO", legacyIdentity: { source: "control_horario" } };
     mocks.getCurrentUser.mockResolvedValue(historical);
     mocks.transaction.user.findUnique.mockResolvedValue(historical);
-    mocks.getControlHorarioConfig.mockReturnValue({ writesEnabled: true, databaseUrl: "mysql://shared.example/control" });
-    mocks.resolveControlHorarioIdentity.mockResolvedValue({ legacyUserId: 42n, legacyEmail: "it1@example.com" });
-    mocks.createControlHorarioWorkLog.mockResolvedValue({ workLogId: 901n });
-
-    await expect(startWorkLog({ activityId })).resolves.toMatchObject({
-      success: true,
-      workLogId: "901",
-      status: "IN_PROGRESS",
-      activityId,
-    });
-
-    expect(mocks.transaction.workLog.create).not.toHaveBeenCalled();
-    expect(mocks.transaction.controlHorarioWorkLogLink.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ activityId, workLogId: 901n }),
-    });
+    mocks.getControlHorarioConfig.mockReturnValue({ writesEnabled });
+    await expect(startWorkLog({ activityId })).resolves.toMatchObject({ success: true, workLogId, activityId });
+    expect(mocks.transaction.workLog.create).toHaveBeenCalled();
+    expect(mocks.createControlHorarioWorkLog).not.toHaveBeenCalled();
+    expect(mocks.transaction.controlHorarioWorkLogLink.create).not.toHaveBeenCalled();
   });
 
   it("starts a migrated account in IMADA even when shared writes are enabled", async () => {
@@ -228,11 +216,9 @@ describe("work log lifecycle actions", () => {
     await expect(startWorkLog({ activityId })).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
   });
 
-  it.each([{ activityId }, { countryId }])("blocks Calendar-only starts for a linked identity, including a newly linked account", async (input) => {
-    mocks.transaction.legacyIdentity.findUnique.mockResolvedValue({ source: "control_horario" });
-    mocks.transaction.user.findUnique.mockResolvedValue({ ...user, credentialAuthority: "CONTROL_HORARIO" });
-
-    await expect(startWorkLog(input)).resolves.toMatchObject({ success: false, errorCode: "CONTROL_HORARIO_REQUIRED" });
+  it.each([{ activityId }, { countryId }])("revalidates a suspended account before starting", async (input) => {
+    mocks.transaction.user.findUnique.mockResolvedValue({ ...user, accessStatus: "SUSPENDED" });
+    await expect(startWorkLog(input)).resolves.toMatchObject({ success: false, errorCode: "FORBIDDEN" });
     expect(mocks.transaction.workLog.create).not.toHaveBeenCalled();
   });
 
@@ -386,7 +372,7 @@ describe("work log lifecycle actions", () => {
       workLogId: sharedId,
     });
 
-    expect(mocks.assertControlHorarioSharedMutationCompatible).toHaveBeenCalled();
+    expect(mocks.assertControlHorarioTransactionCompatible).toHaveBeenCalled();
     expect(mocks.updateControlHorarioWorkLog).toHaveBeenCalledTimes(1);
     expect(mocks.transaction.workLog.findUnique).not.toHaveBeenCalled();
   });
@@ -456,7 +442,7 @@ describe("work log lifecycle actions", () => {
       attachmentIds: [],
     })).resolves.toMatchObject({ success: true, workLogId: sharedId, status: "COMPLETED" });
 
-    expect(mocks.assertControlHorarioSharedMutationCompatible).toHaveBeenCalledTimes(3);
+    expect(mocks.assertControlHorarioTransactionCompatible).toHaveBeenCalledTimes(3);
     expect(mocks.updateControlHorarioWorkLog).toHaveBeenCalledTimes(1);
     expect(mocks.finishControlHorarioWorkLog).toHaveBeenCalledTimes(1);
     expect(mocks.completeControlHorarioWorkLog).toHaveBeenCalledTimes(1);

@@ -27,12 +27,12 @@ describe("changePassword", () => {
     mocks.appendAuditLog.mockResolvedValue(undefined);
   });
 
-  it("does not create a second password for a linked legacy identity", async () => {
+  it("requires verified setup before using a local hash for a historical identity", async () => {
     mocks.getCurrentUser.mockResolvedValue({
       id: "calendar-user-1",
       credential: { mustChangePassword: true, passwordHash: "current-hash" },
       credentialAuthority: "CONTROL_HORARIO",
-      legacyIdentity: { id: "legacy-identity-1" },
+      legacyIdentity: { id: "legacy-identity-1", source: "control_horario" },
     });
 
     await expect(changePassword({
@@ -40,12 +40,22 @@ describe("changePassword", () => {
       confirmPassword: "a-new-password-123",
     })).resolves.toEqual({
       success: false,
-      errorCode: "LEGACY_PASSWORD_MANAGED_EXTERNALLY",
+      errorCode: "IMADA_PASSWORD_SETUP_REQUIRED",
     });
 
     expect(mocks.hashPassword).not.toHaveBeenCalled();
     expect(mocks.updateCredential).not.toHaveBeenCalled();
     expect(mocks.appendAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("updates an enrolled historical user's IMADA credential using its current password", async () => {
+    mocks.getCurrentUser.mockResolvedValue({
+      id: "linked-user", credentialAuthority: "CONTROL_HORARIO", legacyIdentity: { source: "control_horario" },
+      credential: { independentSince: new Date(), mustChangePassword: false, passwordHash: "imada-hash" },
+    });
+    await expect(changePassword({ password: "a-new-password-123", confirmPassword: "a-new-password-123", currentPassword: "previous-imada" }))
+      .resolves.toEqual({ success: true });
+    expect(mocks.changeNative).toHaveBeenCalledWith("linked-user", "imada-hash", "a-new-password-123", "previous-imada");
   });
 
   it("continues changing the local password for a native Calendar account", async () => {

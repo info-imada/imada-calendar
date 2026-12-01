@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authenticationMessages } from "@/messages/common";
 
-export function ChangePasswordForm({ historical = false, mustChange = true }: { historical?: boolean; mustChange?: boolean } = {}) {
+export function ChangePasswordForm({ mustChange = true }: { mustChange?: boolean } = {}) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -28,11 +28,11 @@ export function ChangePasswordForm({ historical = false, mustChange = true }: { 
     try {
       const formData = new FormData(event.currentTarget);
       const result = await changePassword({ password: String(formData.get("password")), confirmPassword: String(formData.get("confirmPassword")),
-        ...((historical || !mustChange) ? { currentPassword: String(formData.get("currentPassword")) } : {}),
+        ...(!mustChange ? { currentPassword: String(formData.get("currentPassword")) } : {}),
       });
       if (!result.success) {
-        setError(result.errorCode === "LEGACY_PASSWORD_MANAGED_EXTERNALLY"
-          ? authenticationMessages.errors.legacyPasswordManagedExternally
+        setError(result.errorCode === "IMADA_PASSWORD_SETUP_REQUIRED"
+          ? "Establece primero tu contraseña de IMADA desde el enlace de recuperación."
           : result.errorCode === "CURRENT_PASSWORD_REQUIRED" || result.errorCode === "CURRENT_PASSWORD_INVALID"
             ? "La contraseña actual no es válida. Revísala e inténtalo de nuevo."
             : result.errorCode === "TOO_MANY_ATTEMPTS"
@@ -57,7 +57,7 @@ export function ChangePasswordForm({ historical = false, mustChange = true }: { 
 
   return (
     <form aria-busy={isSubmitting} className="space-y-4" onSubmit={handleSubmit}>
-      {(historical || !mustChange) && <div className="space-y-2">
+      {!mustChange && <div className="space-y-2">
         <Label htmlFor="current-password">Contraseña actual</Label>
         <Input className="h-12" aria-describedby={error ? "password-error" : undefined} id="current-password" name="currentPassword" autoComplete="current-password" maxLength={128} required type={visible ? "text" : "password"} />
       </div>}
@@ -67,7 +67,7 @@ export function ChangePasswordForm({ historical = false, mustChange = true }: { 
           <Input aria-describedby="password-help" autoComplete="new-password" className="h-11 pr-12" id="password" maxLength={128} minLength={12} name="password" onChange={(event) => { setPassword(event.target.value); setError(null); }} required type={visible ? "text" : "password"} value={password} />
           <Button aria-label={visible ? "Ocultar contraseñas" : "Mostrar contraseñas"} aria-pressed={visible} className="absolute right-0 top-1/2 size-11 -translate-y-1/2" onClick={() => setVisible((value) => !value)} size="icon-lg" type="button" variant="ghost">{visible ? <EyeOffIcon /> : <EyeIcon />}</Button>
         </div>
-        <p className="text-xs text-muted-foreground" id="password-help">{historical ? "Usa al menos 12 caracteres y un máximo de 72 bytes." : "Usa entre 12 y 128 caracteres."}</p>
+        <p className="text-xs text-muted-foreground" id="password-help">Usa entre 12 y 128 caracteres.</p>
       </div>
       <div className="space-y-2">
         <Label htmlFor="confirmPassword">{authenticationMessages.changePassword.confirmPassword}</Label>

@@ -7,7 +7,6 @@ import { AccessStatus, Prisma, ScopeType } from "@prisma/client";
 import type { ActivityWorkspaceModel } from "@/features/activities/activity-types";
 import { getActivityStatusSyncDecision } from "@/lib/activities/work-log-status-sync";
 import { getPermissionContext, type PermissionResource } from "@/lib/permissions";
-import { getControlHorarioConfig } from "@/lib/control-horario/connection";
 import { getPrisma } from "@/lib/prisma";
 import { loadSharedWorkLogSummaries } from "@/lib/activities/shared-work-log-summary";
 
@@ -180,13 +179,11 @@ async function serializeActivities(userId: string, context: ActivityPermissions,
     ? [activity.controlHorarioWorkLogLink.workLogId.toString()]
     : []);
   const sharedSummaries = await loadSharedWorkLogSummaries(sharedIds);
-  const sharedStartsEnabled = getControlHorarioConfig().writesEnabled;
   const user = await getPrisma().user.findUnique({ where: { id: userId }, select: {
-    credentialAuthority: true, legacyIdentity: { select: { source: true, legacyUserId: true } },
+    accessStatus: true, legacyIdentity: { select: { source: true, legacyUserId: true } },
   } });
   const identity = user?.legacyIdentity;
-  const startMode = user ? resolveWorkLogStartMode(user, sharedStartsEnabled) : "BLOCKED";
-  const mayStart = startMode === "IMADA" || startMode === "SHARED_ACTIVITY";
+  const mayStart = user && resolveWorkLogStartMode(user) === "IMADA";
   return activities.map((activity) => {
       const permissions = context.resolve({ countryId: activity.countryId, teamId: activity.teamId });
       const sharedId = activity.controlHorarioWorkLogLink?.workLogId.toString();
@@ -219,9 +216,9 @@ async function serializeActivities(userId: string, context: ActivityPermissions,
         canComment: permissions.can("activity:comment"),
         canReadAudit: permissions.can("audit:read"),
         canUpdate: permissions.can("activity:update"),
-        canCreateWorkLog: mayStart && permissions.can("worklog:create") && !hasWorkLog,
+        canCreateWorkLog: Boolean(mayStart) && permissions.can("worklog:create") && !hasWorkLog,
         canOpenWorkLog,
-        canContinueWorkLog: isOwner && (calendarLog?.status === "IN_PROGRESS" || calendarLog?.status === "COMPLETION_PENDING" || sharedSummary?.status === "IN_PROGRESS" || sharedSummary?.status === "COMPLETION_PENDING"),
+        canContinueWorkLog: isOwner && (calendarLog?.status === "IN_PROGRESS" || calendarLog?.status === "COMPLETION_PENDING"),
         canResynchronizeWorkLog: Boolean(activity.workLog)
           && Boolean(activity.workLogStatusOverrideAt)
           && permissions.roles.includes("ADMIN")

@@ -53,12 +53,12 @@ describe("auth pages", () => {
     await expect(ChangePasswordPage()).rejects.toThrow("REDIRECT:/login");
   });
 
-  it("offers sign-out for historical accounts awaiting migration when legacy changes are disabled", async () => {
+  it("offers email verification to establish an IMADA password for historical accounts", async () => {
     vi.stubEnv("CONTROL_HORARIO_PASSWORD_WRITE_CONTRACT", "");
     mocks.getAuthenticationState.mockResolvedValue({ accessDecision: "ACTIVE", passwordManagedExternally: true, mustChangePassword: true });
     render(await ChangePasswordPage());
-    expect(screen.getByRole("heading", { name: "Contraseña pendiente de migración" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Establece tu contraseña de IMADA" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Solicitar enlace" })).toHaveAttribute("href", "/recover-password");
     expect(screen.queryByRole("link", { name: "Volver a iniciar sesión" })).not.toBeInTheDocument();
     vi.unstubAllEnvs();
   });

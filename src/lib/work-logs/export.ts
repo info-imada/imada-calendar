@@ -6,6 +6,7 @@ import { formatDate, formatDateTime, formatDuration, formatWorkLogStatus, normal
 export const workLogExportColumns = [
   "Estado",
   "ID",
+  "Origen",
   "Técnico",
   "Cliente",
   "Ubicación",
@@ -29,6 +30,7 @@ export async function buildWorkLogExcel(items: WorkLogPresentation[]): Promise<U
   items.forEach((item) => worksheet.addRow({
     Estado: formatWorkLogStatus(item.status),
     ID: item.id,
+    Origen: item.source === "CONTROL_HORARIO" ? "Control Horario" : "IMADA",
     Técnico: item.technician.name ?? item.technician.email ?? "",
     Cliente: normalizeCustomerDisplayName(item.customer?.name) ?? "",
     Ubicación: item.customerLocation?.name ?? item.location ?? "",

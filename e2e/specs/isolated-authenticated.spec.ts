@@ -532,16 +532,22 @@ test("a pending account is redirected and a suspended account is rejected", asyn
   await expect(page.getByText("No pudimos iniciar sesión", { exact: true })).toBeVisible();
 });
 
-test("synthetic email recovery rotates the historical password and revokes the old session", async ({ page, browser }) => {
+test("a historical identity enrolls, changes and recovers an independent IMADA password", async ({ page, browser }) => {
   test.skip(process.env.IMADA_ISOLATED_EMAIL_QA !== "1", "Requires the loopback fake Resend provider.");
   test.setTimeout(90_000);
   const oldContext = await browser.newContext();
   const newPassword = "Browser-recovered-12345";
+  const phpCredential = () => prisma.$queryRaw`SELECT id, password, is_active, updated_at FROM users WHERE email = ${email("recoverable")}`;
+  const before = await phpCredential();
   try {
     const oldPage = await oldContext.newPage();
     await test.step("old historical session", async () => {
       await login(oldPage, "recoverable");
       await expect(oldPage).toHaveURL(/\/calendar/);
+      await oldPage.goto("/change-password");
+      await expect(oldPage.getByRole("heading",{ name: "Establece tu contraseña de IMADA" })).toBeVisible();
+      await oldPage.getByRole("link",{ name: "Solicitar enlace" }).click();
+      await expect(oldPage).toHaveURL(/\/recover-password/);
     });
 
     const messages = () => mailbox.filter((message) => message.subject.includes("Recupera tu acceso") && message.to.includes(email("recoverable")));
@@ -583,6 +589,19 @@ test("synthetic email recovery rotates the historical password and revokes the o
     await submitCredentials(page, "recoverable", newPassword);
     await expect(page).toHaveURL(/\/calendar/);
 
+    const changedPassword = "Browser-imada-changed-123";
+    await page.goto("/change-password");
+    await page.getByLabel("Contraseña actual", { exact: true }).fill(newPassword);
+    await page.getByLabel("Nueva contraseña", { exact: true }).fill(changedPassword);
+    await page.getByLabel("Confirmar contraseña", { exact: true }).fill(changedPassword);
+    await page.getByRole("button", { name: "Guardar y continuar" }).click();
+    await expect(page).toHaveURL(/\/login/);
+    await submitCredentials(page, "recoverable", newPassword);
+    await expect(page.getByText("No pudimos iniciar sesión", { exact: true })).toBeVisible();
+    await page.goto("/login");
+    await submitCredentials(page, "recoverable", changedPassword);
+    await expect(page).toHaveURL(/\/calendar/);
+
     await page.goto("/recover-password");
     await page.getByLabel("Correo electrónico").fill(email("recoverable"));
     await page.getByRole("button", { name: "Enviar enlace" }).click();
@@ -597,6 +616,25 @@ test("synthetic email recovery rotates the historical password and revokes the o
     await expiredPage.getByLabel("Confirma la contraseña").fill("Browser-expired-denied-12345");
     await expiredPage.getByRole("button", { name: "Cambiar contraseña" }).click();
     await expect(expiredPage.locator("p[role=alert]")).toContainText("No se pudo cambiar");
+    await page.getByLabel("Correo electrónico").fill(email("recoverable"));
+    await page.getByRole("button", { name: "Enviar enlace" }).click();
+    await expect.poll(() => messages().length).toBe(3);
+    const refreshed = messages()[2].text.match(/http:\/\/127\.0\.0\.1:39261\/recover-password#[A-Za-z0-9_-]{43}/)?.[0];
+    expect(refreshed).toBeTruthy();
+    await expiredPage.goto(refreshed!);
+    const recoveredPassword = "Browser-imada-recovered-123";
+    await expiredPage.getByLabel("Nueva contraseña").fill(recoveredPassword);
+    await expiredPage.getByLabel("Confirma la contraseña").fill(recoveredPassword);
+    await expiredPage.getByRole("button", { name: "Cambiar contraseña" }).click();
+    await expect(expiredPage.getByRole("status")).toContainText("Contraseña actualizada");
+    await expiredPage.goto("/login");
+    await submitCredentials(expiredPage, "recoverable", recoveredPassword);
+    await expect(expiredPage).toHaveURL(/\/calendar/);
+    await page.goto("/work-logs");
+    await expect(page).toHaveURL(/\/login/);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: account.id }, include: { credential: true } });
+    expect(after).toMatchObject({ credentialAuthority: "CONTROL_HORARIO", credential: { independentSince: expect.any(Date) } });
+    expect(await phpCredential()).toEqual(before);
   } finally {
     await oldContext.close();
   }
@@ -708,84 +746,31 @@ test("an administrator invites a native user and the activation link works once"
   }
 });
 
-test("historical technician completes the same shared row from the activity and another account cannot see it", async ({ page, browser }) => {
+test("a historical journey and its evidence remain private and read-only", async ({ page, browser }) => {
+  const [owner] = await prisma.$queryRaw<{ id: bigint }[]>`SELECT id FROM users WHERE email = ${email("historical")}`;
+  const reference = `PHP-QA-${run}`;
+  await prisma.$executeRaw`INSERT INTO work_logs (user_id,work_date,timezone,started_at,ended_at,status,machine_reference,created_at,updated_at)
+    VALUES (${owner.id},CURRENT_DATE,'America/Panama',NOW(),NOW(),'completed',${reference},NOW(),NOW())`;
+  const [shared] = await prisma.$queryRaw<{ id: bigint }[]>`SELECT id FROM work_logs WHERE user_id = ${owner.id} AND machine_reference = ${reference}`;
+  const workLogId = shared.id.toString();
+  const pdf = `/api/work-logs/${workLogId}/pdf?source=CONTROL_HORARIO`;
   await login(page, "historical");
   await expect(page).toHaveURL(/\/calendar/);
-  await page.goto(`/work-logs?activity=${activityId}`);
-  await page.getByRole("button", { name: "Iniciar jornada" }).click();
-  await expect(page.getByText("Jornada activa", { exact: true })).toBeVisible();
-  const shared = await prisma.controlHorarioWorkLogLink.findUniqueOrThrow({ where: { activityId } });
-  let downloadUrl: string | undefined;
-  if (process.env.IMADA_ISOLATED_STORAGE_QA === "1") {
-    const [owned] = await prisma.$queryRaw<{ user_id: bigint }[]>`SELECT user_id FROM work_logs WHERE id = ${shared.workLogId}`;
-    for (let index = 0; index < 5; index += 1) {
-      const upload = randomUUID();
-      const key = `work-logs/${shared.workLogId}/${upload}/calendar-confirmation-v1/missing.pdf`;
-      await prisma.$executeRaw`INSERT INTO work_log_attachments
-        (work_log_id,user_id,upload_uuid,object_key,original_name,mime_type,size_bytes,created_at,updated_at)
-        VALUES (${shared.workLogId},${owned.user_id},${upload},${key},'missing.pdf','application/pdf',10,'2026-01-01 00:00','2026-01-01 00:00')`;
-    }
-    const evidence = await PDFDocument.create();
-    evidence.addPage().drawText("Synthetic evidence");
-    const bytes = Buffer.from(await evidence.save());
-    const target = { source: "CONTROL_HORARIO", workLogId: shared.workLogId.toString() };
-    const endpoint = "/api/work-logs/attachments/presign";
-    const reserve = await page.request.post(endpoint, { data: { ...target, name: "evidencia-sintetica.pdf", type: "application/pdf", size: bytes.length } });
-    expect(reserve.status(), await reserve.text()).toBe(200);
-    const reservation = await reserve.json() as { attachmentId: string; uploadUrl: string; requiresConfirmation: boolean };
-    expect(new URL(reservation.uploadUrl).origin).toBe("http://127.0.0.1:39317");
-    expect(reservation.requiresConfirmation).toBe(true);
-    downloadUrl = `/api/work-logs/${target.workLogId}/attachments/${reservation.attachmentId}?source=CONTROL_HORARIO`;
-    expect((await page.request.get(downloadUrl)).status()).toBe(404);
-    const confirmation = { ...target, action: "confirm", attachmentId: reservation.attachmentId };
-    expect((await page.request.post(endpoint, { data: confirmation })).status()).toBe(409);
-    const put = await page.request.put(reservation.uploadUrl, { data: bytes, headers: { "Content-Type": "application/pdf" } });
-    expect(put.ok(), await put.text()).toBe(true);
-    const confirm = await page.request.post(endpoint, { data: confirmation });
-    expect(confirm.ok(), await confirm.text()).toBe(true);
-    const download = await page.request.get(downloadUrl);
-    expect(download.ok()).toBe(true);
-    expect(await download.body()).toEqual(bytes);
-    const [count] = await prisma.$queryRaw<{ total: bigint }[]>`SELECT COUNT(*) AS total FROM work_log_attachments WHERE work_log_id = ${shared.workLogId}`;
-    expect(Number(count.total)).toBe(1);
-    await page.reload();
-  }
-  await page.locator("#work-log-reference").fill(`QA-${run}`);
-  await page.locator("#work-log-manual-location").fill("Taller sintético");
-  await page.locator("#work-log-description").fill("Descripción sintética del navegador");
-  await expect(page.getByText("Cambios sin guardar", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Guardar borrador" }).click();
-  await expect(page.getByText("Borrador guardado", { exact: true })).toBeVisible();
-  const draft = await prisma.$queryRaw<{ machine_reference: string | null }[]>`SELECT machine_reference FROM work_logs WHERE id = ${shared.workLogId}`;
-  expect(draft[0].machine_reference).toBe(`QA-${run}`);
-  await page.getByRole("button", { name: "Marcar finalización" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Marcar finalización" }).click();
-  await expect(page.getByText("Jornada pendiente de completar", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Completar registro" }).click();
-  await expect(page.getByText("Registro completado", { exact: true }).first()).toBeVisible();
-  await page.getByRole("tab", { name: "Historial" }).click();
-  await expect(page.getByText(`QA-${run}`, { exact: true }).first()).toBeVisible();
-
-  const link = await prisma.controlHorarioWorkLogLink.findUniqueOrThrow({ where: { activityId } });
-  const pdfUrl = `/api/work-logs/${link.workLogId}/pdf?source=CONTROL_HORARIO`;
-  const pdfResponse = await page.request.get(pdfUrl);
+  await page.goto("/work-logs?tab=history");
+  await expect(page.getByText(reference, { exact: true }).filter({ visible: true })).toHaveCount(1);
+  const pdfResponse = await page.request.get(pdf);
   expect(pdfResponse.ok()).toBe(true);
-  expect(pdfResponse.headers()["content-type"]).toBe("application/pdf");
-  expect((await PDFDocument.load(await pdfResponse.body())).getPageCount()).toBeGreaterThan(0);
-
+  expect(documentText(await PDFDocument.load(await pdfResponse.body())).join(" ")).toContain(reference);
+  expect((await page.request.post("/api/work-logs/attachments/presign", { data: {
+    workLogId, source: "CONTROL_HORARIO", name: "denied.pdf", type: "application/pdf", size: 20,
+  } })).status()).toBe(403);
   const context = await browser.newContext();
   try {
     const other = await context.newPage();
     await login(other, "native");
     await expect(other).toHaveURL(/\/calendar/);
-    await other.goto("/work-logs");
-    await other.getByRole("tab", { name: "Historial" }).click();
-    await expect(other.getByText(`QA-${run}`, { exact: true })).toHaveCount(0);
-    expect((await other.request.get(pdfUrl)).status()).toBe(404);
-    if (downloadUrl) expect((await other.request.get(downloadUrl)).status()).toBe(403);
-  } finally {
-    await context.close();
-  }
+    expect((await other.request.get(pdf)).status()).toBe(404);
+  } finally { await context.close(); }
 });
 
 test("administrator maintains the synthetic catalog and revokes an effective role permission", async ({ page, browser }) => {
@@ -902,10 +887,17 @@ test("administrator maintains the synthetic catalog and revokes an effective rol
   }
 });
 
-test("a technician records three independent activities and finds them in one completed journey", async ({ page, browserName, browser }) => {
+test("a linked technician completes three IMADA activities while a PHP journey stays active", async ({ page, browserName, browser }) => {
   test.setTimeout(90_000);
   page.setDefaultTimeout(12_000);
-  await login(page, "native");
+  const [owner] = await prisma.$queryRaw<{ id: bigint }[]>`SELECT id FROM users WHERE email = ${email("historical")}`;
+  const authority = await prisma.user.findUniqueOrThrow({ where: { email: email("historical") } });
+  expect(authority.credentialAuthority).toBe("CONTROL_HORARIO");
+  await prisma.$executeRaw`INSERT INTO work_logs (user_id, work_date, timezone, started_at, status, active_key, machine_reference, created_at, updated_at)
+    VALUES (${owner.id},CURRENT_DATE,'America/Panama',NOW(),'in_progress',${`user:${owner.id}`},${`PHP-ACTIVE-${run}`},NOW(),NOW())`;
+  const phpSnapshot = () => prisma.$queryRaw`SELECT id, started_at, ended_at, status, active_key, updated_at FROM work_logs WHERE user_id = ${owner.id} ORDER BY id`;
+  const before = await phpSnapshot();
+  await login(page, "historical");
   await expect(page).toHaveURL(/\/calendar/);
   await page.goto("/work-logs");
   const territory = page.locator("#work-log-territory");
@@ -993,10 +985,16 @@ test("a technician records three independent activities and finds them in one co
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Cerrar sesión", exact: true }).filter({ visible: true }).first().click();
   await expect(page).toHaveURL(/\/login/);
-  await submitCredentials(page, "native");
+  await submitCredentials(page, "historical");
   await expect(page).toHaveURL(/\/calendar/);
   await page.goto(`/work-logs?record=calendar:${records[0].journeyId}`);
   for (const title of titles) await expect(detail.getByText(title, { exact: true })).toBeVisible();
+
+  expect(await phpSnapshot()).toEqual(before);
+  const nativeRecord = await prisma.workLog.findUniqueOrThrow({ where: { id: records[0].journeyId! } });
+  expect(nativeRecord).toMatchObject({ userId: authority.id, status: "COMPLETED", legacySource: null, activeKey: null });
+  expect(nativeRecord.endedAt).toBeTruthy();
+  expect(nativeRecord.durationMinutes).not.toBeNull();
 
   const other = await browser.newContext();
   try {

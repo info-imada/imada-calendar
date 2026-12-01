@@ -145,40 +145,33 @@ describe.skipIf(!enabled)("disposable MariaDB with synthetic Laravel contract", 
     await prisma.$executeRaw`UPDATE users SET is_active = 1 WHERE id = ${legacyId}`;
   }, 30_000);
 
-  it("serializes starts, preserves the active key through finish and continues without a bridge after rollback", async () => {
-    vi.stubEnv("CONTROL_HORARIO_WORK_LOG_WRITES_ENABLED", "true");
-    const requests = await Promise.all(activities.slice(0, 2).map((activity) => startWorkLog({ activityId: activity.id })));
-    const [success] = requests.filter((request) => request.success);
-    expect(requests.filter((request) => request.success)).toHaveLength(1);
-    expect(requests).toContainEqual({ success: false, errorCode: "CONFLICT" });
-    const workLogId = success.workLogId;
-    expect(BigInt(workLogId)).toBeGreaterThan(BigInt(Number.MAX_SAFE_INTEGER));
-    expect(await prisma.workLog.count({ where: { userId } })).toBe(0);
-    const [row] = await prisma.$queryRaw<{ count: bigint }[]>`SELECT COUNT(*) AS count FROM work_logs WHERE user_id = ${legacyId} AND active_key IS NOT NULL`;
-    expect(Number(row.count)).toBe(1);
-    const reference = { workLogId, source: "CONTROL_HORARIO" as const };
-
+  it("keeps a historical PHP journey independent while IMADA serializes its own starts", async () => {
+    const instant = new Date();
+    const { workLogId } = await prisma.$transaction(tx => createControlHorarioWorkLog(createPrismaControlHorarioExecutor(tx), {
+      legacyUserId: legacyId, legacyCustomerId: null, legacyLocationId: null, workDate: getWorkDate(instant, "America/Panama"),
+      timezone: "America/Panama", startedAt: instant, machineReference: "PHP-PRESERVED", location: null, description: null,
+    }));
+    const snapshot = () => prisma.$queryRaw`SELECT id, started_at, ended_at, status, machine_reference, active_key FROM work_logs WHERE user_id = ${legacyId}`;
+    const before = await snapshot();
     vi.stubEnv("CONTROL_HORARIO_WORK_LOG_WRITES_ENABLED", "false");
-    await expect(saveWorkLogDraft({ ...reference, description: "Synthetic draft", attachmentIds: [] })).resolves.toMatchObject({ success: true });
-    await expect(resetWorkLogStart(reference)).resolves.toMatchObject({ success: true });
-    await expect(resetWorkLogStart(reference)).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
-    mocked.getServerSession.mockResolvedValueOnce({ user: { id: nativeId, accessDecision: "ACTIVE" } });
-    await expect(finishWorkLog(reference)).resolves.toMatchObject({ success: false });
-    await expect(finishWorkLog(reference)).resolves.toMatchObject({ success: true, status: "COMPLETION_PENDING" });
-    const [pending] = await prisma.$queryRaw<{ active_key: string | null; started_at: Date; ended_at: Date }[]>`
-      SELECT active_key, started_at, ended_at FROM work_logs WHERE id = ${workLogId}
-    `;
-    expect(pending.active_key).toBe(`user:${legacyId}`);
-    expect(pending.ended_at.getTime()).toBeGreaterThanOrEqual(pending.started_at.getTime());
-    await expect(startWorkLog({ activityId: activities[2].id })).resolves.toMatchObject({ success: false, errorCode: "CONTROL_HORARIO_REQUIRED" });
+    const reference = { workLogId: String(workLogId), source: "CONTROL_HORARIO" as const };
+    const denied = { success: false, errorCode: "FORBIDDEN" };
+    await expect(saveWorkLogDraft({ ...reference, description: "Denied", attachmentIds: [] })).resolves.toMatchObject(denied);
+    await expect(resetWorkLogStart(reference)).resolves.toMatchObject(denied);
+    await expect(finishWorkLog(reference)).resolves.toMatchObject(denied);
+    await expect(completeWorkLog({ ...reference, customerId, machineReference: "Denied", location: "Synthetic site", description: "Denied", attachmentIds: [] })).resolves.toMatchObject(denied);
 
-    await prisma.controlHorarioWorkLogLink.delete({ where: { workLogId: BigInt(workLogId) } });
-    const completion = { ...reference, customerId, machineReference: "QA-17", location: "Synthetic", description: "Synthetic complete", attachmentIds: [] };
-    await expect(completeWorkLog(completion)).resolves.toMatchObject({ success: true, status: "COMPLETED", activityId: null });
-    await expect(completeWorkLog(completion)).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
-    const [completed] = await prisma.$queryRaw<{ active_key: string | null }[]>`SELECT active_key FROM work_logs WHERE id = ${workLogId}`;
-    expect(completed.active_key).toBeNull();
-    expect(await prisma.emailNotification.count({ where: { entityId: workLogId, kind: "WORK_LOG_COMPLETED" } })).toBe(1);
+    const requests = await Promise.all(activities.slice(0, 2).map(activity => startWorkLog({ activityId: activity.id })));
+    const successes = requests.filter(request => request.success);
+    expect(successes).toHaveLength(1);
+    expect(requests).toContainEqual({ success: false, errorCode: "CONFLICT" });
+    const native = { workLogId: successes[0].workLogId, source: "CALENDAR" as const };
+    await expect(finishWorkLog(native)).resolves.toMatchObject({ success: true, status: "COMPLETION_PENDING" });
+    await expect(completeWorkLog({ ...native, customerId, machineReference: "QA-17", location: "Synthetic site", description: "Synthetic complete", attachmentIds: [] }))
+      .resolves.toMatchObject({ success: true, status: "COMPLETED" });
+    expect(await prisma.workLog.count({ where: { userId, activeKey: { not: null } } })).toBe(0);
+    expect(await snapshot()).toEqual(before);
+    await prisma.$executeRaw`UPDATE work_logs SET active_key = NULL, ended_at = NOW(), status = 'completed' WHERE id = ${workLogId}`;
   }, 40_000);
 
   it("rolls raw writes back with the Calendar transaction and computes the date in the work timezone", async () => {
@@ -223,6 +216,12 @@ describe.skipIf(!enabled)("disposable MariaDB with synthetic Laravel contract", 
       total: 2, items: expect.arrayContaining([expect.objectContaining({ id: local.id }),
         expect.objectContaining({ id: String(shared.id), source: "CONTROL_HORARIO" })]),
     });
+    await prisma.workLog.update({ where: { id: local.id }, data: {
+      legacySource: "control_horario", legacyId: String(shared.id),
+    } });
+    await expect(getWorkLogHistoryModel(nativeId, filter)).resolves.toMatchObject({
+      total: 1, items: [expect.objectContaining({ id: local.id })],
+    });
     await prisma.userPermissionOverride.create({ data: {
       userId: nativeId, permissionId: permission.id, effect: "DENY", countryId: activity.countryId,
       scopeKey: `COUNTRY:${activity.countryId}`, createdById: nativeId,
@@ -232,7 +231,7 @@ describe.skipIf(!enabled)("disposable MariaDB with synthetic Laravel contract", 
       .resolves.toMatchObject({ success: false });
   });
 
-  it("pages mixed Calendar and 1,150 shared records by cursor and denies an old Calendar password after unlink", async () => {
+  it("pages mixed Calendar and 1,150 shared records and retires a verified local credential on unlink", async () => {
     await prisma.$executeRaw`
       INSERT INTO work_logs (user_id,work_date,timezone,started_at,ended_at,status,created_at,updated_at)
       SELECT ${legacyId}, '2026-01-01', 'America/Panama', '2026-01-01 11:00', '2026-01-01 12:00',
@@ -261,11 +260,19 @@ describe.skipIf(!enabled)("disposable MariaDB with synthetic Laravel contract", 
     expect(new Set(allIds).size).toBe(1151);
     expect(allSources.filter((source) => source === "CALENDAR")).toHaveLength(1);
 
-    const oldCalendarHash = await hashHistoricalPassword("Old Calendar fixture 123!");
+    const oldCalendarPassword = "Old Calendar fixture 123!";
+    const oldCalendarHash = await hashHistoricalPassword(oldCalendarPassword);
     await prisma.userCredential.create({ data: { userId, passwordHash: oldCalendarHash, mustChangePassword: false } });
-    const linked = await authorize()(email, password);
-    await prisma.legacyIdentity.delete({ where: { userId } });
-    await expect(authorize()(email, "Old Calendar fixture 123!")).resolves.toBeNull();
+    await expect(authorize()(email, oldCalendarPassword)).resolves.toBeNull();
+    await prisma.userCredential.update({ where: { userId }, data: { independentSince: new Date() } });
+    const linked = await authorize()(email, oldCalendarPassword);
+    expect(linked?.credentialBinding).toBeTruthy();
+    await prisma.user.update({ where: { id: userId }, data: { accessStatus: "SUSPENDED" } });
+    mocked.getServerSession.mockResolvedValue({ user: { id: nativeId, accessDecision: "ACTIVE" } });
+    await expect(reconcileHistoricalIdentity({ userId, legacyUserId: null })).resolves.toMatchObject({ success: true });
+    expect(await prisma.userCredential.findUnique({ where: { userId } })).toMatchObject({ independentSince: null });
+    await prisma.user.update({ where: { id: userId }, data: { accessStatus: "ACTIVE" } });
+    await expect(authorize()(email, oldCalendarPassword)).resolves.toBeNull();
     const callback = createAuthOptions().callbacks!.jwt!;
     await expect(callback({ token: { sub: userId, credentialBinding: linked?.credentialBinding } } as Parameters<typeof callback>[0]))
       .resolves.toMatchObject({ accessDecision: "DENIED" });

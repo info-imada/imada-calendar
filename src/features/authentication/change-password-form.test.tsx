@@ -44,10 +44,10 @@ describe("ChangePasswordForm", () => {
     await waitFor(() => expect(mocks.signOut).toHaveBeenCalledWith({ redirect: false }));
   });
 
-  it("explains why a linked account cannot change only its Calendar password", async () => {
+  it("explains how to establish a local password when enrollment is still required", async () => {
     mocks.changePassword.mockResolvedValue({
       success: false,
-      errorCode: "LEGACY_PASSWORD_MANAGED_EXTERNALLY",
+      errorCode: "IMADA_PASSWORD_SETUP_REQUIRED",
     });
     render(<ChangePasswordForm />);
     fireEvent.change(screen.getByLabelText("Nueva contraseña"), { target: { value: "long-password-123" } });
@@ -55,7 +55,7 @@ describe("ChangePasswordForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Guardar y continuar" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "El cambio de contraseña está temporalmente bloqueado para evitar desincronizar tus accesos. Contacta con un administrador.",
+      "Establece primero tu contraseña de IMADA desde el enlace de recuperación.",
     );
   });
 });

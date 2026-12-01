@@ -45,19 +45,12 @@ describe("work log policies", () => {
 });
 
 describe("work-log start authority", () => {
-  it("allows native and transferred accounts to start independently without a shared-write flag", () => {
-    expect(resolveWorkLogStartMode({ credentialAuthority: "NATIVE", legacyIdentity: null }, false)).toBe("IMADA");
-    expect(resolveWorkLogStartMode({ credentialAuthority: "IMADA_MIGRATED", legacyIdentity: { source: "control_horario" } }, false)).toBe("IMADA");
+  it.each(["CONTROL_HORARIO", "NATIVE", "IMADA_MIGRATED"])("allows an active session with %s credentials", (credentialAuthority) => {
+    const account = { accessStatus: "ACTIVE", credentialAuthority };
+    expect(resolveWorkLogStartMode(account)).toBe("IMADA");
   });
 
-  it("keeps a PHP identity on the shared side, even if local permissions are global", () => {
-    const historical = { credentialAuthority: "CONTROL_HORARIO", legacyIdentity: { source: "control_horario" } };
-    expect(resolveWorkLogStartMode(historical, false)).toBe("CONTROL_HORARIO");
-    expect(resolveWorkLogStartMode(historical, true)).toBe("SHARED_ACTIVITY");
-  });
-
-  it("blocks incomplete or contradictory authority records", () => {
-    expect(resolveWorkLogStartMode({ credentialAuthority: "IMADA_MIGRATED", legacyIdentity: null }, true)).toBe("BLOCKED");
-    expect(resolveWorkLogStartMode({ credentialAuthority: "NATIVE", legacyIdentity: { source: "control_horario" } }, true)).toBe("BLOCKED");
+  it.each(["PENDING", "SUSPENDED"])("blocks %s accounts", (accessStatus) => {
+    expect(resolveWorkLogStartMode({ accessStatus })).toBe("BLOCKED");
   });
 });

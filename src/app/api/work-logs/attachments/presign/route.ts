@@ -5,8 +5,9 @@ import { NextResponse } from "next/server";
 import { calendarUploadMarker } from "@/lib/control-horario/attachment-confirmation";
 import { getCurrentUser } from "@/lib/auth";
 import {
-  assertControlHorarioSharedMutationCompatible,
+  assertControlHorarioTransactionCompatible,
 } from "@/lib/control-horario/connection";
+import { isControlHorarioDomainError } from "@/lib/control-horario/errors";
 import { resolveControlHorarioIdentity } from "@/lib/control-horario/identity-resolver";
 import { assertControlHorarioWriteContract } from "@/lib/control-horario/schema-guard";
 import {
@@ -77,7 +78,7 @@ export async function POST(request: Request) {
   if (confirmation.success) {
     const { workLogId, attachmentId } = confirmation.data;
     try {
-      assertControlHorarioSharedMutationCompatible();
+      assertControlHorarioTransactionCompatible();
       const identity = await resolveControlHorarioIdentity(user.id);
       const status = await getPrisma().$transaction(async (transaction) => {
         const executor = createPrismaControlHorarioExecutor(transaction);
@@ -108,7 +109,10 @@ export async function POST(request: Request) {
         return confirmed ? 200 : 409;
       });
       return NextResponse.json({ confirmed: status === 200 }, { status });
-    } catch {
+    } catch (error) {
+      if (isControlHorarioDomainError(error) && error.code === "CONTROL_HORARIO_WRITE_DISABLED") {
+        return NextResponse.json({ errorCode: "FORBIDDEN" }, { status: 403 });
+      }
       return NextResponse.json({ errorCode: "UNEXPECTED" }, { status: 500 });
     }
   }
@@ -117,7 +121,7 @@ export async function POST(request: Request) {
 
   if (parsed.data.source === "CONTROL_HORARIO") {
     try {
-      assertControlHorarioSharedMutationCompatible();
+      assertControlHorarioTransactionCompatible();
       await assertControlHorarioWriteContract();
       const uploadUuid = randomUUID();
       const result = await getPrisma().$transaction(async (transaction) => {
@@ -189,6 +193,9 @@ export async function POST(request: Request) {
       const { upload } = result;
       return NextResponse.json({ attachmentId: result.attachmentId, uploadUuid: result.uploadUuid, requiresConfirmation: true, uploadUrl: upload.url, expiresIn: upload.expiresIn, headers: { "Content-Type": parsed.data.type, "Content-Length": String(parsed.data.size) } });
     } catch (error) {
+      if (isControlHorarioDomainError(error) && error.code === "CONTROL_HORARIO_WRITE_DISABLED") {
+        return NextResponse.json({ errorCode: "FORBIDDEN" }, { status: 403 });
+      }
       console.error("Control Horario work log attachment presign failed", { errorCode: error instanceof Error ? error.name : "UNKNOWN" });
       return NextResponse.json({ errorCode: "UNEXPECTED" }, { status: 500 });
     }

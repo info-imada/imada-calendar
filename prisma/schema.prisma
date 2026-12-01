@@ -123,6 +123,7 @@ model UserCredential {
   passwordHash       String    @db.Text
   mustChangePassword Boolean   @default(true)
   changedAt          DateTime?
+  independentSince   DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 

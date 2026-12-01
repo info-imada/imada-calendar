@@ -130,6 +130,7 @@ export type LegacyHistoryInput = {
   fullWindow?: boolean;
   boundary?: HistoryBoundary;
   legacyCustomerId?: string;
+  excludingWorkLogIds?: string[];
   deniedTerritory?: { countries: string[]; teams: string[]; exemptOwner?: string };
 };
 
@@ -333,6 +334,10 @@ function historyWhere(input: LegacyHistoryInput) {
   if (input.legacyCustomerId) {
     clauses.push("wl.client_id = ?");
     values.push(input.legacyCustomerId);
+  }
+  if (input.excludingWorkLogIds?.length) {
+    clauses.push(`wl.id NOT IN (${input.excludingWorkLogIds.map(() => "?").join(", ")})`);
+    values.push(...input.excludingWorkLogIds);
   }
   if (input.workLogId) {
     clauses.push("wl.id = ?");

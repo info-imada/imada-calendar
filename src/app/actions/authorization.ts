@@ -1408,6 +1408,8 @@ export async function reconcileHistoricalIdentity(input: unknown): Promise<Autho
         });
       }
       await tx.user.update({ where: { id: userId }, data: { credentialAuthority: "CONTROL_HORARIO" } });
+      // A local credential attests to the former bridge, even when both profiles use the same email.
+      await tx.userCredential.updateMany({ where: { userId, independentSince: { not: null } }, data: { independentSince: null } });
       await tx.passwordRecovery.deleteMany({ where: { userId } });
       await tx.auditLog.create({
         data: {

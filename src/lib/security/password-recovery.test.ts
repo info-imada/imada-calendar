@@ -4,21 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   findUser: vi.fn(), lock: vi.fn(), findGrant: vi.fn(), saveGrant: vi.fn(),
   deleteGrant: vi.fn(), updateCredential: vi.fn(), audit: vi.fn(), hash: vi.fn(),
-  issueHistorical: vi.fn(), redeemHistorical: vi.fn(), failedAttempts: vi.fn(), attempt: vi.fn(), clearAttempts: vi.fn(), verify: vi.fn(),
+  findLegacy: vi.fn(), upsertCredential: vi.fn(), failedAttempts: vi.fn(), attempt: vi.fn(), clearAttempts: vi.fn(), verify: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({
   user: { findUnique: mocks.findUser }, passwordRecovery: { findUnique: mocks.findGrant },
   $transaction: async (run: (tx: unknown) => Promise<unknown>) => run({
     $queryRaw: mocks.lock, user: { findUnique: mocks.findUser },
     passwordRecovery: { findUnique: mocks.findGrant, upsert: mocks.saveGrant, deleteMany: mocks.deleteGrant },
-    userCredential: { update: mocks.updateCredential }, auditLog: { create: mocks.audit },
+    userCredential: { update: mocks.updateCredential, upsert: mocks.upsertCredential }, auditLog: { create: mocks.audit },
     loginAttempt: { findMany: mocks.failedAttempts, create: mocks.attempt, deleteMany: mocks.clearAttempts },
   }),
 }) }));
 vi.mock("@/lib/password", () => ({ hashPassword: mocks.hash, verifyPassword: mocks.verify }));
-vi.mock("@/lib/legacy-control-horario/password-management", () => ({
-  issueHistoricalRecovery: mocks.issueHistorical, redeemHistoricalRecovery: mocks.redeemHistorical,
-}));
+vi.mock("@/lib/legacy-control-horario/reader", () => ({ findLegacyUserByEmail: mocks.findLegacy }));
 
 import { changeNativePassword, issuePasswordRecovery, redeemPasswordRecovery } from "./password-recovery";
 
@@ -59,7 +57,7 @@ describe("native recovery using the existing PasswordRecovery model", () => {
     expect(saved.expiresAt.getTime() - saved.issuedAt.getTime()).toBe(20 * 60_000);
     expect(JSON.stringify(saved)).not.toContain(recovery.token);
     expect(JSON.stringify(saved)).not.toContain(native.credential.passwordHash);
-    expect(mocks.issueHistorical).not.toHaveBeenCalled();
+    expect(mocks.findLegacy).not.toHaveBeenCalled();
     expect(mocks.lock.mock.calls.every(([sql]) => !sql.join("").includes("FROM users "))).toBe(true);
   });
 
@@ -96,7 +94,7 @@ describe("native recovery using the existing PasswordRecovery model", () => {
       entityId: native.id, action: "RECOVER_PASSWORD" } });
     await expect(redeemPasswordRecovery(recovery.token, password)).resolves.toBe(false);
     expect(mocks.updateCredential).toHaveBeenCalledOnce();
-    expect(mocks.redeemHistorical).not.toHaveBeenCalled();
+    expect(mocks.upsertCredential).not.toHaveBeenCalled();
   });
 
   it.each(["expired", "hash", "email", "authority", "namespace", "digest"])("rejects stale or cross-authority grants: %s", async (change) => {
@@ -119,17 +117,29 @@ describe("native recovery using the existing PasswordRecovery model", () => {
     mocks.findGrant.mockResolvedValue(mocks.saveGrant.mock.calls[0][0].create);
     mocks.findUser.mockResolvedValue({ ...native, credentialAuthority: "CONTROL_HORARIO" });
     await expect(redeemPasswordRecovery(recovery.token, password)).resolves.toBe(false);
-    expect(mocks.redeemHistorical).not.toHaveBeenCalled();
+    expect(mocks.upsertCredential).not.toHaveBeenCalled();
   });
 
-  it("delegates historical issuance and redemption to their original flag-guarded implementation", async () => {
-    mocks.findUser.mockResolvedValue({ ...native, credentialAuthority: "CONTROL_HORARIO" });
-    mocks.issueHistorical.mockResolvedValue({ token: "h".repeat(43), email: native.email });
-    await expect(issuePasswordRecovery(native.email)).resolves.toMatchObject({ token: "h".repeat(43) });
+  it("enrolls a matched historical identity into IMADA using an expiring single-use grant", async () => {
+    mocks.findUser.mockResolvedValue({ ...native, credentialAuthority: "CONTROL_HORARIO", legacyIdentity: {
+      id: "bridge", source: "control_horario", legacyUserId: "42", legacyEmail: native.email,
+    } });
+    mocks.findLegacy.mockResolvedValue({ id: "42", isActive: true, passwordHash: "php-hash" });
+    const recovery = await issue();
+    mocks.findGrant.mockResolvedValue(mocks.saveGrant.mock.calls[0][0].create);
+    await expect(redeemPasswordRecovery(recovery.token, password)).resolves.toBe(true);
+    expect(mocks.upsertCredential).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ independentSince: expect.any(Date), passwordHash: "rotated-hash" }),
+    }));
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "ESTABLISH_IMADA_PASSWORD" }) }));
+  });
+
+  it("ignores a PHP-targeted grant even when the legacy password write flag is on", async () => {
+    vi.stubEnv("CONTROL_HORARIO_PASSWORD_WRITE_CONTRACT", "laravel-bcrypt-2y-cost12");
     mocks.findGrant.mockResolvedValue({ userId: native.id, legacyUserId: "42" });
-    mocks.redeemHistorical.mockResolvedValue(true);
-    await expect(redeemPasswordRecovery("h".repeat(43), password)).resolves.toBe(true);
-    expect(mocks.redeemHistorical).toHaveBeenCalledWith("h".repeat(43), password);
+    await expect(redeemPasswordRecovery("h".repeat(43), password)).resolves.toBe(false);
+    expect(mocks.upsertCredential).not.toHaveBeenCalled();
+    expect(mocks.updateCredential).not.toHaveBeenCalled();
   });
 
   it("rejects malformed input before touching storage", async () => {

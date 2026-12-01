@@ -25,7 +25,7 @@ Para la prueba bidireccional de hash se instala `illuminate/hashing:12.19.3` en 
 bash tests/isolated/laravel-bcrypt.sh
 ```
 
-Para E2E, comprueba primero que el bucket sintético existe y que el servidor local apunta solo al esquema anterior. Arranca Next con `CONTROL_HORARIO_WORK_LOG_WRITES_ENABLED=true`, `CONTROL_HORARIO_PASSWORD_WRITE_CONTRACT=laravel-bcrypt-2y-cost12`, `R2_ENDPOINT=http://127.0.0.1:39317`, `RESEND_API_KEY=synthetic-qa-key`, `RESEND_FROM_EMAIL=calendar@example.invalid`, `RESEND_TEST_BASE_URL=http://127.0.0.1:39318` e `IMADA_ISOLATED_EMAIL_QA=1` únicamente en ese proceso, después de cargar `environment.sh`. El transporte rechaza cualquier URL, host, puerto o base de datos distintos de los fijados para QA; no recurre a Resend real.
+Para E2E, comprueba primero que el bucket sintético existe y que el servidor local apunta solo al esquema anterior. Arranca Next con `CONTROL_HORARIO_WORK_LOG_WRITES_ENABLED=false`, `R2_ENDPOINT=http://127.0.0.1:39317`, `RESEND_API_KEY=synthetic-qa-key`, `RESEND_FROM_EMAIL=calendar@example.invalid`, `RESEND_TEST_BASE_URL=http://127.0.0.1:39318` e `IMADA_ISOLATED_EMAIL_QA=1` únicamente en ese proceso, después de cargar `environment.sh`. Deja el contrato de escritura de contraseñas PHP deshabilitado. El transporte rechaza cualquier URL, host, puerto o base de datos distintos de los fijados para QA y nunca recurre a Resend real.
 
 ```bash
 source tests/isolated/environment.sh

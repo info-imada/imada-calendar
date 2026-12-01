@@ -7,9 +7,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { synchronizeActivityFromWorkLog } from "@/lib/activities/work-log-activity-sync";
 import { getActivityStatusRestoreDecision } from "@/lib/activities/work-log-status-sync";
 import {
-  assertControlHorarioSharedMutationCompatible,
   assertControlHorarioTransactionCompatible,
-  getControlHorarioConfig,
 } from "@/lib/control-horario/connection";
 import {
   resolveControlHorarioCustomer,
@@ -20,7 +18,6 @@ import { resolveControlHorarioIdentity } from "@/lib/control-horario/identity-re
 import { assertControlHorarioWriteContract } from "@/lib/control-horario/schema-guard";
 import {
   completeControlHorarioWorkLog,
-  createControlHorarioWorkLog,
   createPrismaControlHorarioExecutor,
   findControlHorarioWorkLogAttachment,
   finishControlHorarioWorkLog,
@@ -61,7 +58,6 @@ import { resolveWorkLogStartMode } from "@/lib/work-logs/policy";
 import { getWorkDate, isStartResetAllowed } from "@/lib/work-logs/time";
 
 type WorkLogErrorCode =
-  | "CONTROL_HORARIO_REQUIRED"
   | "UNAUTHORIZED"
   | "FORBIDDEN"
   | "VALIDATION"
@@ -121,6 +117,7 @@ function toActionFailure(error: unknown): WorkLogActionResult {
     }
     if (
       error.code === "LEGACY_IDENTITY_REQUIRED" ||
+      error.code === "CONTROL_HORARIO_WRITE_DISABLED" ||
       error.code === "LEGACY_USER_NOT_FOUND" ||
       error.code === "CUSTOMER_MAPPING_REQUIRED" ||
       error.code === "LOCATION_MAPPING_REQUIRED"
@@ -412,126 +409,6 @@ async function assertOwnerPermission(
   );
 }
 
-async function startSharedControlHorarioWorkLog(
-  user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
-  activityId: string,
-  now: Date,
-) {
-  // The external probe is deliberately performed before writes. The transaction
-  // below still owns both the raw `work_logs` insert and Calendar metadata.
-  assertControlHorarioTransactionCompatible();
-  await assertControlHorarioWriteContract();
-
-  return getPrisma().$transaction(async (transaction) => {
-    await transaction.$queryRaw`SELECT id FROM calendar_users WHERE id = ${user.id} FOR UPDATE`;
-    const current = await transaction.user.findUnique({ where: { id: user.id }, select: { credentialAuthority: true, accessStatus: true } });
-    if (current?.credentialAuthority !== "CONTROL_HORARIO" || current.accessStatus !== "ACTIVE") {
-      throw new WorkLogDomainError("FORBIDDEN");
-    }
-    await transaction.$queryRaw`SELECT id FROM calendar_activities WHERE id = ${activityId} FOR UPDATE`;
-    if (
-      await transaction.workLog.findFirst({
-        where: { userId: user.id, activeKey: { not: null } },
-        select: { id: true },
-      })
-    ) {
-      throw new WorkLogDomainError("CONFLICT");
-    }
-    const activity = await transaction.activity.findUnique({
-      where: { id: activityId },
-      select: {
-        id: true,
-        countryId: true,
-        teamId: true,
-        customerId: true,
-        partNumber: true,
-        createdById: true,
-        statusId: true,
-        status: { select: { code: true } },
-        journeyId: true,
-        workLog: { select: { id: true } },
-        controlHorarioWorkLogLink: { select: { id: true } },
-      },
-    });
-    if (!activity) throw new WorkLogDomainError("NOT_FOUND");
-    if (activity.journeyId || activity.workLog || activity.controlHorarioWorkLogLink) {
-      throw new WorkLogDomainError("CONFLICT");
-    }
-    if (["COMPLETED", "CANCELLED", "BLOCKED"].includes(activity.status.code)) {
-      throw new WorkLogDomainError("CONFLICT");
-    }
-    await requirePermission(
-      user.id,
-      "worklog:create",
-      resource(activity.countryId, activity.teamId),
-    );
-
-    const identity = await resolveControlHorarioIdentity(user.id);
-    const customer = activity.customerId
-      ? await resolveControlHorarioCustomer(activity.customerId)
-      : null;
-    const created = await createControlHorarioWorkLog(
-      createPrismaControlHorarioExecutor(transaction),
-      {
-        legacyUserId: identity.legacyUserId,
-        legacyCustomerId: customer?.legacyCustomerId ?? null,
-        legacyLocationId: null,
-        workDate: getWorkDate(now, user.timezone ?? "America/Panama"),
-        timezone: user.timezone ?? "America/Panama",
-        startedAt: now,
-        machineReference: activity.partNumber,
-        location: null,
-        description: null,
-      },
-    );
-    await transaction.controlHorarioWorkLogLink.create({
-      data: {
-        activityId: activity.id,
-        workLogId: created.workLogId,
-        previousActivityStatusId: activity.statusId,
-      },
-    });
-    const sharedWorkLogId = created.workLogId.toString();
-    await transaction.auditLog.create({
-      data: {
-        actorId: user.id,
-        entityType: "ControlHorarioWorkLog",
-        entityId: sharedWorkLogId,
-        action: "CREATE_SHARED_WORK_LOG",
-        metadata: {
-          activityId: activity.id,
-          countryId: activity.countryId,
-          teamId: activity.teamId,
-        },
-      },
-    });
-    const synchronization = await synchronizeActivityFromWorkLog({
-      transaction,
-      activityId: activity.id,
-      workLogId: sharedWorkLogId,
-      actorId: user.id,
-      workLogStatus: WorkLogStatus.IN_PROGRESS,
-      queueActivityNotification,
-    });
-    await createWorkLogInAppNotification(transaction, {
-      eventId: `started:control_horario:${sharedWorkLogId}`,
-      kind: "WORK_LOG_STARTED",
-      workLogId: sharedWorkLogId,
-      source: "CONTROL_HORARIO",
-      actorId: user.id,
-      recipients: [activity.createdById],
-      title: "Registro de tarea iniciado",
-      body: "Se inició un registro de tarea para una actividad asignada.",
-    });
-    return {
-      id: sharedWorkLogId,
-      status: WorkLogStatus.IN_PROGRESS,
-      activityId: activity.id,
-      notificationIds: synchronization?.notificationIds ?? [],
-    };
-  }, workLogTransactionOptions);
-}
-
 export async function startWorkLog(
   input: StartWorkLogInput,
 ): Promise<WorkLogActionResult> {
@@ -545,33 +422,10 @@ export async function startWorkLog(
   const territorySelection = "countryId" in parsed.data ? parsed.data : null;
   const now = new Date();
   try {
-    const sharedWritesEnabled = getControlHorarioConfig().writesEnabled;
-    if (activitySelection && resolveWorkLogStartMode(user, sharedWritesEnabled) === "SHARED_ACTIVITY") {
-      const created = await startSharedControlHorarioWorkLog(
-        user,
-        activitySelection.activityId,
-        now,
-      );
-      await dispatchBestEffort(created.notificationIds);
-      revalidateWorkLogRoutes();
-      return {
-        success: true,
-        workLogId: created.id,
-        status: created.status,
-        activityId: created.activityId,
-      };
-    }
     const result = await getPrisma().$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT id FROM calendar_users WHERE id = ${user.id} FOR UPDATE`;
-      const [identity, current] = await Promise.all([
-        transaction.legacyIdentity.findUnique({ where: { userId: user.id }, select: { source: true } }),
-        transaction.user.findUnique({ where: { id: user.id }, select: { accessStatus: true, credentialAuthority: true } }),
-      ]);
-      if (current?.accessStatus !== "ACTIVE") throw new WorkLogDomainError("FORBIDDEN");
-      // A historical account may still start a PHP journey after any read.
-      const mode = resolveWorkLogStartMode({ ...current, legacyIdentity: identity }, sharedWritesEnabled);
-      if (mode === "CONTROL_HORARIO" || mode === "SHARED_ACTIVITY") throw new WorkLogDomainError("CONTROL_HORARIO_REQUIRED");
-      if (mode !== "IMADA" || current.credentialAuthority !== user.credentialAuthority) throw new WorkLogDomainError("FORBIDDEN");
+      const current = await transaction.user.findUnique({ where: { id: user.id }, select: { accessStatus: true } });
+      if (!current || resolveWorkLogStartMode(current) !== "IMADA") throw new WorkLogDomainError("FORBIDDEN");
 
       if (activitySelection) await transaction.$queryRaw`SELECT id FROM calendar_activities WHERE id = ${activitySelection.activityId} FOR UPDATE`;
       const activity = activitySelection ? await transaction.activity.findUnique({
@@ -605,11 +459,9 @@ export async function startWorkLog(
           ? await transaction.team.findFirst({ where: { id: teamId, countryId }, select: { id: true } })
           : await transaction.country.findUnique({ where: { id: countryId }, select: { id: true } });
         if (!territory) throw new WorkLogDomainError("NOT_FOUND");
-        const permissions = await getEffectivePermissions(user.id, resource(countryId, teamId), transaction);
-        if (!permissions.can("worklog:create")) throw new WorkLogDomainError("FORBIDDEN");
-      } else {
-        await requirePermission(user.id, "worklog:create", resource(countryId, teamId));
       }
+      const permissions = await getEffectivePermissions(user.id, resource(countryId, teamId), transaction);
+      if (!permissions.can("worklog:create")) throw new WorkLogDomainError("FORBIDDEN");
       const active = await transaction.workLog.findFirst({
         where: { userId: user.id, activeKey: { not: null } },
         select: { id: true },
@@ -697,7 +549,7 @@ export async function saveWorkLogDraft(
   }
   try {
     if (isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
-      assertControlHorarioSharedMutationCompatible();
+      assertControlHorarioTransactionCompatible();
       await assertControlHorarioWriteContract();
       const result = await getPrisma().$transaction(async (transaction) => {
         const existing = await getSharedControlHorarioWorkLogForMutation(
@@ -856,7 +708,7 @@ export async function resetWorkLogStart(
   }
   try {
     if (isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
-      assertControlHorarioSharedMutationCompatible();
+      assertControlHorarioTransactionCompatible();
       await assertControlHorarioWriteContract();
       const activityId = await getPrisma().$transaction(async (transaction) => {
         const existing = await getSharedControlHorarioWorkLogForMutation(
@@ -964,7 +816,7 @@ export async function finishWorkLog(
   }
   try {
     if (isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
-      assertControlHorarioSharedMutationCompatible();
+      assertControlHorarioTransactionCompatible();
       await assertControlHorarioWriteContract();
       const result = await getPrisma().$transaction(async (transaction) => {
         const existing = await getSharedControlHorarioWorkLogForMutation(
@@ -1121,7 +973,7 @@ export async function completeWorkLog(
   try {
     if (isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
       if (useActivities || !details.success) throw new WorkLogDomainError("FORBIDDEN");
-      assertControlHorarioSharedMutationCompatible();
+      assertControlHorarioTransactionCompatible();
       await assertControlHorarioWriteContract();
       const result = await getPrisma().$transaction(async (transaction) => {
         const existing = await getSharedControlHorarioWorkLogForMutation(

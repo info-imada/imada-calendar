@@ -9,7 +9,7 @@ import { getAccessDecision } from "@/lib/access-policy";
 import { assertLoginAllowed, recordLoginAttempt } from "@/lib/login-attempts";
 import { resolveLegacyAuthentication } from "@/lib/legacy-control-horario/credentials";
 import { verifyPassword } from "@/lib/password";
-import { hasImadaCredentialAuthority } from "@/lib/credential-authority/policy";
+import { hasControlHorarioCredentialAuthority, hasIndependentImadaCredential } from "@/lib/credential-authority/policy";
 import { getPrisma } from "@/lib/prisma";
 import { isNativeSessionBinding, nativeSessionBinding } from "@/lib/security/credential-binding";
 import { credentialsInputSchema } from "@/lib/validations/authentication";
@@ -96,13 +96,12 @@ export function createAuthOptions(): NextAuthOptions {
           if ((await assertLoginAllowed(email)).locked) return null;
 
           const user = await findAuthorizedUser({ email });
-          const legacy = user?.credentialAuthority === "CONTROL_HORARIO" && user.legacyIdentity && canEstablishCredentialsSession(user)
+          const local = user && hasIndependentImadaCredential(user) ? user.credential : null;
+          const eligible = canEstablishCredentialsSession(user);
+          const legacy = !local && eligible && user && hasControlHorarioCredentialAuthority(user) && user.legacyIdentity
             ? await resolveLegacyAuthentication(user.legacyIdentity, secret, password)
             : null;
-          const valid = user && canEstablishCredentialsSession(user) && (user.credentialAuthority === "CONTROL_HORARIO"
-            ? Boolean(legacy)
-            : hasImadaCredentialAuthority(user) &&
-              Boolean(user.credential && await verifyPassword(user.credential.passwordHash, password)));
+          const valid = eligible && (local ? await verifyPassword(local.passwordHash, password) : Boolean(legacy));
 
           await recordLoginAttempt(email, Boolean(valid));
           if (!user || !valid) return null;
@@ -112,7 +111,7 @@ export function createAuthOptions(): NextAuthOptions {
             name: user.name,
             image: user.image,
             mustChangePassword: legacy?.mustChangePassword ?? user.credential?.mustChangePassword ?? false,
-            credentialBinding: legacy?.binding ?? nativeSessionBinding(user.id, user.email ?? "", user.credential!.passwordHash, secret),
+            credentialBinding: legacy?.binding ?? nativeSessionBinding(user.id, user.email ?? "", local!.passwordHash, secret),
           };
         },
       }),
@@ -128,12 +127,13 @@ export function createAuthOptions(): NextAuthOptions {
         const account = token.sub && token.credentialBinding ? await findSessionUser(token.sub) : null;
         if (!account || account.accessStatus === AccessStatus.SUSPENDED) return token;
 
-        const legacy = account.credentialAuthority === "CONTROL_HORARIO" && account.legacyIdentity
+        const local = hasIndependentImadaCredential(account) ? account.credential : null;
+        const legacy = !local && hasControlHorarioCredentialAuthority(account) && account.legacyIdentity
           ? await resolveLegacyAuthentication(account.legacyIdentity, secret)
           : null;
-        const binding = account.credentialAuthority === "CONTROL_HORARIO" ? legacy?.binding
-          : hasImadaCredentialAuthority(account) && account.credential
-            ? nativeSessionBinding(account.id, account.email ?? "", account.credential.passwordHash, secret) : null;
+        const binding = local
+          ? nativeSessionBinding(account.id, account.email ?? "", local.passwordHash, secret)
+          : legacy?.binding;
         if (!binding || binding !== token.credentialBinding) return token;
 
         token.email = account.email;

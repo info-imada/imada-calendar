@@ -163,7 +163,7 @@ No cambies estos rechazos por fallos silenciosos ni errores 500 genéricos.
 ## Registro de tarea
 
 - Estados: `IN_PROGRESS`, `COMPLETION_PENDING`, `COMPLETED`, `CANCELLED`.
-- Un técnico solo puede tener una jornada activa; el reinicio de inicio ocurre una sola vez dentro de dos minutos.
+- Un técnico solo puede tener una jornada activa en IMADA. Una jornada activa en Control Horario es independiente. El reinicio de inicio en IMADA ocurre una sola vez dentro de dos minutos.
 - El propietario es siempre el usuario autenticado. Un administrador puede editar únicamente un borrador ya notificado y eliminar registros solo con administración global.
 - Completar exige cliente, modelo/serie, ubicación (catálogo o manual) y descripción. Al finalizar se congelan las horas.
 - Una actividad enlazada pasa automáticamente a `IN_PROGRESS` al iniciar o finalizar la jornada y a `COMPLETED` al completarla. La transición ocurre dentro de la misma transacción que el cambio de jornada.

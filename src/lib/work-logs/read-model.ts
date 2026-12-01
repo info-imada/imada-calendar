@@ -13,12 +13,10 @@ import type {
 import { canDeleteWorkLog, resolveWorkLogStartMode } from "@/lib/work-logs/policy";
 import { compareHistoryRows, decodeHistoryCursor, encodeHistoryCursor, type HistoryBoundary } from "@/lib/work-logs/history-cursor";
 import { getEffectivePermissions, getPermissionContext } from "@/lib/permissions";
-import { getControlHorarioConfig } from "@/lib/control-horario/connection";
 import { getPrisma } from "@/lib/prisma";
 import {
   CONTROL_HORARIO_SOURCE,
   isLegacySchemaUnavailableError,
-  readLegacyActiveWorkLog,
   readLegacyHistory,
   type LegacyWorkLog,
 } from "@/lib/legacy-control-horario/reader";
@@ -202,48 +200,6 @@ function serializeLegacyWorkLog(workLog: LegacyWorkLog): WorkLogPresentation {
   };
 }
 
-async function serializeLinkedSharedActiveWorkLog(
-  userId: string,
-  workLog: LegacyWorkLog,
-  link: {
-    activityId: string;
-    activity: {
-      id: string;
-      title: string;
-      country: { id: string; code: string; name: string };
-      team: { id: string; name: string } | null;
-      customer: { id: string; name: string; code: string | null; isActive: boolean } | null;
-    };
-  },
-): Promise<WorkLogPresentation> {
-  const permissions = await getEffectivePermissions(userId, {
-    countryId: link.activity.country.id,
-    teamId: link.activity.team?.id,
-  });
-  const status = workLog.status;
-  const isInProgress = status === "IN_PROGRESS";
-  const isCompletionPending = status === "COMPLETION_PENDING";
-  return {
-    ...serializeLegacyWorkLog(workLog),
-    activityId: link.activityId,
-    activity: { id: link.activity.id, title: link.activity.title },
-    country: link.activity.country,
-    team: link.activity.team,
-    customer: link.activity.customer,
-    capabilities: {
-      canUpdate: permissions.can("worklog:update") && (isInProgress || isCompletionPending),
-      canFinish: permissions.can("worklog:finish") && isInProgress,
-      canComplete: permissions.can("worklog:complete") && isCompletionPending,
-      canAdminUpdate: false,
-      canDelete: false,
-      // The Laravel work_logs cancellation contract has not been confirmed;
-      // do not expose a Calendar-only cancellation for a shared row.
-      canCancel: false,
-      canUnlink: false,
-    },
-  };
-}
-
 const workLogInclude = {
   user: { select: { id: true, name: true, email: true } },
   activity: { select: { id: true, title: true } },
@@ -310,17 +266,15 @@ export async function getWorkLogWorkspaceModel(
   options: { initialActivityId?: string } = {},
 ): Promise<WorkLogWorkspaceModel> {
   const prisma = getPrisma();
-  const [user, activeWorkLog, legacyIdentity] = await Promise.all([
-    prisma.user.findUnique({ select: { id: true, name: true, email: true, timezone: true, credentialAuthority: true }, where: { id: userId } }),
+  const [user, activeWorkLog] = await Promise.all([
+    prisma.user.findUnique({ select: { id: true, name: true, email: true, timezone: true, accessStatus: true }, where: { id: userId } }),
     prisma.workLog.findFirst({ where: { userId, activeKey: { not: null } }, include: workLogInclude, orderBy: { startedAt: "desc" } }),
-    prisma.legacyIdentity.findUnique({ where: { userId }, select: { legacyUserId: true, source: true } }),
   ]);
   if (!user) throw new Error("NOT_FOUND");
 
   const context = await getPermissionContext(userId);
   const globalPermissions = context.resolve();
-  const { writesEnabled } = getControlHorarioConfig();
-  const startMode = resolveWorkLogStartMode({ ...user, legacyIdentity }, writesEnabled);
+  const startMode = resolveWorkLogStartMode(user);
 
   const now = new Date();
   const [customers, activities] = await Promise.all([
@@ -419,58 +373,9 @@ export async function getWorkLogWorkspaceModel(
       Math.abs(new Date(left.startsAt).getTime() - now.getTime()) -
       Math.abs(new Date(right.startsAt).getTime() - now.getTime()),
   );
-  let activePresentation = activeWorkLog ? await serializeWorkLogRecord(userId, activeWorkLog) : null;
-  const linkedToControlHorario = legacyIdentity?.source === CONTROL_HORARIO_SOURCE && user.credentialAuthority !== "IMADA_MIGRATED";
-  if (!activePresentation && linkedToControlHorario && legacyIdentity.legacyUserId && /^\d+$/.test(legacyIdentity.legacyUserId)) {
-    const legacyActive = await readLegacyActiveWorkLog(legacyIdentity.legacyUserId).catch((error: unknown) => {
-      if (isLegacySchemaUnavailableError(error)) return null;
-      throw error;
-    });
-    if (legacyActive) {
-      const link = await prisma.controlHorarioWorkLogLink.findUnique({
-        where: { workLogId: BigInt(legacyActive.id) },
-        select: {
-          activityId: true,
-          activity: {
-            select: {
-              id: true,
-              title: true,
-              country: { select: { id: true, code: true, name: true } },
-              team: { select: { id: true, name: true } },
-              customer: { select: { id: true, name: true, code: true, isActive: true } },
-            },
-          },
-        },
-      });
-      const customer = customers.find((item) => item.legacySource === CONTROL_HORARIO_SOURCE && item.legacyId === legacyActive.customer?.id);
-      const location = customer?.locations.find((item) => item.legacySource === CONTROL_HORARIO_SOURCE && item.legacyId === legacyActive.customerLocation?.id);
-      const record = link
-        ? await serializeLinkedSharedActiveWorkLog(userId, legacyActive, link)
-        : serializeLegacyWorkLog(legacyActive);
-      activePresentation = {
-        ...record,
-        customer: customer ? { id: customer.id, name: customer.name, code: customer.code, isActive: customer.isActive } : link?.activity.customer ?? null,
-        customerLocation: location ? { id: location.id, name: location.name, isActive: location.isActive } : null,
-        capabilities: link ? record.capabilities : {
-          ...record.capabilities,
-          canUpdate: globalPermissions.can("worklog:update") && legacyActive.status !== "COMPLETED",
-          canFinish: globalPermissions.can("worklog:finish") && legacyActive.status === "IN_PROGRESS",
-          canComplete: globalPermissions.can("worklog:complete") && legacyActive.status === "COMPLETION_PENDING",
-        },
-      };
-    }
-  }
-
-  const sharedReadOnly = activePresentation?.source === "CONTROL_HORARIO" && !writesEnabled;
-  if (activePresentation && sharedReadOnly) {
-    activePresentation.capabilities = {
-      ...activePresentation.capabilities,
-      canUpdate: false, canFinish: false, canComplete: false, canCancel: false, canUnlink: false,
-    };
-  }
+  const activePresentation = activeWorkLog ? await serializeWorkLogRecord(userId, activeWorkLog) : null;
   const manualTerritories: NonNullable<WorkLogWorkspaceModel["manualTerritories"]> = [];
-  const canStartFromActivity = startMode === "IMADA" || startMode === "SHARED_ACTIVITY";
-  const startsInControlHorario = startMode === "CONTROL_HORARIO" || startMode === "SHARED_ACTIVITY";
+  const canStartFromActivity = startMode === "IMADA";
   if (!activePresentation && startMode === "IMADA") {
     const countries = await prisma.country.findMany({
       select: { id: true, name: true, teams: { select: { id: true, name: true }, orderBy: { name: "asc" } } },
@@ -510,9 +415,7 @@ export async function getWorkLogWorkspaceModel(
       locations: locations.map((location) => ({ id: location.id, name: location.name, isActive: location.isActive })),
     })),
     activities: canStartFromActivity ? permittedActivities : [],
-    startsInControlHorario,
     manualTerritories,
-    sharedReadOnly,
     capabilities: {
       canRead: globalPermissions.can("worklog:read"),
       canCreate: (canStartFromActivity && permittedActivities.length > 0) || manualTerritories.length > 0,
@@ -615,6 +518,10 @@ export async function getWorkLogHistoryModel(
     if (!options.allowUnavailableLegacyHistory && !isLegacySchemaUnavailableError(error)) throw error;
     return { items: [], total: 0, unavailable: true } as const;
   }
+  const mirrors = includeLegacy ? await prisma.workLog.findMany({
+    where: { AND: [where, { legacySource: CONTROL_HORARIO_SOURCE, legacyId: { not: null } }] },
+    select: { legacyId: true },
+  }) : [];
   const [records, highlightedRecord, legacyResult, highlightedLegacyResult] = await Promise.all([
     totalCalendar ? prisma.workLog.findMany({
       where: { AND: [where, calendarBoundaryWhere(boundary)] },
@@ -632,6 +539,7 @@ export async function getWorkLogHistoryModel(
       ? readLegacyHistory({
           legacyUserId: isAdministrator ? mappedOwner : legacyIdentity?.legacyUserId,
           legacyCustomerId: mappedClient ?? undefined,
+          excludingWorkLogIds: mirrors.flatMap(({ legacyId }) => legacyId && /^\d+$/.test(legacyId) ? [legacyId] : []),
           deniedTerritory: sharedTerritory,
           boundary,
           dateFrom: filters.dateFrom?.toISOString().slice(0, 10),

@@ -13,11 +13,21 @@ test("retries the initial security check without reloading or clearing input", a
   await page.route("**/api/auth/csrf", (route) => route.fulfill({
     status: 503, contentType: "application/json", body: "{}",
   }), { times: 1 });
-  await page.goto("/login");
+  let allowHydration: () => void = () => {};
+  const hydration = new Promise<void>((resolve) => { allowHydration = resolve; });
+  await page.route("**/_next/static/chunks/*.js", async (route) => {
+    await hydration;
+    await route.continue();
+  });
+  await page.goto("/login", { waitUntil: "commit" });
   const email = page.getByLabel("Correo electrónico");
   const password = page.getByLabel("Contraseña", { exact: true });
-  await email.fill("synthetic@example.invalid");
-  await password.fill("e2e-only-credentials");
+  try {
+    await email.fill("synthetic@example.invalid");
+    await password.fill("e2e-only-credentials");
+  } finally {
+    allowHydration();
+  }
   const retry = page.getByRole("button", { name: "Reintentar conexión" });
   await expect(retry).toBeVisible();
   await expect(page.getByRole("button", { name: "Iniciar sesión", exact: true })).toBeDisabled();

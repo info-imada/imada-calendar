@@ -1,6 +1,5 @@
 "use client";
 
-import { controlHorarioPortal } from "@/lib/control-horario/portal";
 import { useClientReady } from "@/hooks/use-client-ready";
 
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -34,7 +33,7 @@ import {
 } from "@/components/product/forms";
 import { StatusBadge } from "@/components/product/badges";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -227,9 +226,7 @@ export function WorkLogForm({
         return;
       }
       toast.error(
-        result.errorCode === "CONTROL_HORARIO_REQUIRED"
-          ? "Inicia la jornada en Control Horario. Tu historial sigue disponible en IMADA."
-          : result.errorCode === "FORBIDDEN"
+        result.errorCode === "FORBIDDEN"
           ? "No tienes permisos para esta operación."
           : result.errorCode === "CONFLICT"
             ? "El registro cambió o ya fue procesado."
@@ -368,13 +365,8 @@ export function WorkLogForm({
     return <div className="space-y-4">
       {completionNotice}
       <section className="max-w-xl space-y-2 rounded-xl bg-muted px-4 py-4 sm:px-5">
-        <h2 className="font-display text-base font-semibold">{workspace.startsInControlHorario ? "Inicia la jornada en Control Horario" : "Inicio de jornada no disponible"}</h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">{workspace.startsInControlHorario ? "Esta cuenta todavía registra jornadas en Control Horario. En IMADA puedes consultar tu historial y documentos." : "Solicita a Administración acceso a un país o equipo para registrar trabajo."}</p>
-        {workspace.startsInControlHorario && (
-          <a className={buttonVariants({ variant: "outline", className: "mt-3" })} href={controlHorarioPortal}>
-            Abrir Control Horario
-          </a>
-        )}
+        <h2 className="font-display text-base font-semibold">Inicio de jornada no disponible</h2>
+        <p className="text-sm leading-relaxed text-muted-foreground">Solicita a Administración acceso a un país o equipo para registrar trabajo.</p>
       </section>
     </div>;
 
@@ -391,9 +383,6 @@ export function WorkLogForm({
       }}
       aria-label="Registro de jornada"
     >
-      {workspace.sharedReadOnly && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border-subtle pb-3 text-sm xl:col-span-2">
-        <p role="status">Esta jornada histórica está abierta. Puedes consultarla en IMADA en modo de lectura.</p>
-      </div>}
       {completionNotice ? <div className="xl:col-span-2">{completionNotice}</div> : null}
       <FormSection
         className={!active && !contextual ? "max-w-4xl py-2 sm:py-4" : contextual ? "border-b border-border-subtle pb-4" : "rounded-xl bg-muted/55 px-4 py-4 sm:px-5 xl:sticky xl:top-6 xl:col-start-1 xl:self-start"}
