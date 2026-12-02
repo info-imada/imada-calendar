@@ -60,7 +60,7 @@ describe("AppShell", () => {
     render(<AppShell canAccessAdministration canAccessTeam user={user}><p>Calendario</p></AppShell>);
 
     const mobileNavigation = screen.getByRole("navigation", { name: "Navegación móvil" });
-    expect(mobileNavigation).toHaveTextContent("Calendario");
+    expect(mobileNavigation).toHaveTextContent("Agenda");
     expect(mobileNavigation).toHaveTextContent("Equipo");
     expect(mobileNavigation).toHaveTextContent("Más");
     expect(screen.getByTestId("app-shell")).toHaveAttribute("data-viewport-mode", "mobile");

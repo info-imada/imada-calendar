@@ -1,3 +1,7 @@
+import { civilDateAt, effectiveTimezone, formatCivilDate, formatUtcOffset, timezoneLabel } from "@/lib/dates/timezone";
+
+import { formatDateTime, formatDuration } from "@/lib/presentation/formatters";
+
 const RESET_WINDOW_MS = 2 * 60 * 1000;
 
 const MONTHS = [
@@ -28,7 +32,7 @@ function toDate(value: DateInput): Date {
 function getParts(value: DateInput, timezone: string) {
   const date = toDate(value);
   const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
+    timeZone: effectiveTimezone(timezone),
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -41,8 +45,7 @@ function getParts(value: DateInput, timezone: string) {
 }
 
 export function getWorkDate(value: DateInput, timezone: string): string {
-  const parts = getParts(value, timezone);
-  return `${parts.year}-${parts.month}-${parts.day}`;
+  return civilDateAt(value, timezone);
 }
 
 export function formatWorkLogDateTime(value: DateInput, timezone: string): string {
@@ -62,3 +65,25 @@ export function isStartResetAllowed(startedAt: DateInput, now: DateInput = new D
 }
 
 export const workLogResetWindowMs = RESET_WINDOW_MS;
+
+export function workLogTemporalDisplay(log: {
+  workDate: string | Date;
+  timezone: string;
+  startedAt: string | Date;
+  endedAt?: string | Date | null;
+  completedAt?: string | Date | null;
+  durationMinutes?: number | null;
+}) {
+  const timezone = effectiveTimezone(log.timezone);
+  const stamp = (value: string | Date | null | undefined) => value
+    ? `${formatDateTime(value, timezone)} (${formatUtcOffset(value, timezone)})`
+    : null;
+  return {
+    date: formatCivilDate(log.workDate),
+    timezone: `${timezoneLabel(timezone)} · ${timezone}`,
+    start: stamp(log.startedAt),
+    end: stamp(log.endedAt),
+    completed: stamp(log.completedAt),
+    duration: formatDuration(log.durationMinutes),
+  };
+}

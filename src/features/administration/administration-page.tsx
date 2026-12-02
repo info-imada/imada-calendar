@@ -1,5 +1,7 @@
 "use client";
 
+import { useIsMobile } from "@/hooks/use-mobile";
+
 import { useClientReady } from "@/hooks/use-client-ready";
 
 import { PagedCollection } from "@/components/product/paged-collection";
@@ -11,6 +13,7 @@ import {
   EllipsisIcon,
   ChevronDownIcon,
   LockKeyholeIcon,
+  LoaderCircleIcon,
   PencilIcon,
   PlusIcon,
   SearchIcon,
@@ -249,7 +252,7 @@ function CountrySheet() {
               disabled={pending || !code.trim() || !name.trim()}
               type="submit"
             >
-              {pending ? "Guardando…" : administrationMessages.forms.save}
+              {pending ? <><LoaderCircleIcon aria-hidden="true" className="animate-spin" /> Guardando…</> : administrationMessages.forms.save}
             </Button>
           </FormActions>
         </form>
@@ -396,7 +399,7 @@ function TeamSheet({
               type="submit"
             >
               {pending
-                ? "Guardando…"
+                ? <><LoaderCircleIcon aria-hidden="true" className="animate-spin" /> Guardando…</>
                 : isEditing
                   ? "Guardar cambios"
                   : administrationMessages.forms.save}
@@ -554,7 +557,7 @@ function CustomerSheet({
         className={
           customer
             ? "min-h-11 xl:min-h-0"
-            : "min-h-11 w-full xl:min-h-0 md:w-auto"
+            : "min-h-11 shrink-0 px-3 xl:min-h-9"
         }
         onClick={() => setOpen(true)}
         variant={customer ? "outline" : "default"}
@@ -617,7 +620,7 @@ function CustomerSheet({
           <FormActions>
             <Button onClick={() => setOpen(false)} type="button" variant="outline">Cancelar</Button>
             <Button disabled={pending || !name.trim()} type="submit">
-              {pending ? "Guardando…" : "Guardar cliente"}
+              {pending ? <><LoaderCircleIcon aria-hidden="true" className="animate-spin" /> Guardando…</> : "Guardar cliente"}
             </Button>
           </FormActions>
         </form>
@@ -626,14 +629,32 @@ function CustomerSheet({
   );
 }
 
-function CustomerDeleteButton({
+function CustomerActions({
   customer,
 }: {
   customer: NonNullable<AdministrationModel["customers"]>[number];
 }) {
   const router = useRouter();
+  const mobile = useIsMobile();
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [statusPending, setStatusPending] = useState(false);
+
+  async function toggleStatus() {
+    setStatusPending(true);
+    try {
+      const result = await setCustomerStatus({ customerId: customer.id, isActive: !customer.isActive });
+      if (result.success) {
+        toast.success(customer.isActive ? "Cliente desactivado" : "Cliente activado");
+        router.refresh();
+      } else toast.error("No fue posible actualizar el cliente");
+    } catch {
+      toast.error("No fue posible actualizar el cliente");
+    } finally {
+      setStatusPending(false);
+    }
+  }
 
   function confirmDelete() {
     setOpen(false);
@@ -656,15 +677,30 @@ function CustomerDeleteButton({
 
   return (
     <>
-      <Tooltip>
-        <TooltipTrigger render={<Button
-        aria-label={`Eliminar cliente ${normalizeCustomerDisplayName(customer.name)}`}
-        disabled={pending}
-        onClick={() => setOpen(true)}
-        size="sm"
-        variant="ghost" />}><Trash2Icon aria-hidden="true" /></TooltipTrigger>
-        <TooltipContent>Eliminar cliente</TooltipContent>
-      </Tooltip>
+      {mobile ? <>
+        <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" disabled={pending || statusPending} onClick={() => setActionsOpen(true)} aria-label={`Más acciones de ${normalizeCustomerDisplayName(customer.name)}`}>
+          {statusPending ? <LoaderCircleIcon aria-hidden="true" className="size-4 animate-spin" /> : <EllipsisIcon aria-hidden="true" className="size-4" />} Más
+        </Button>
+        <ResponsiveSheet presentation="compact" title={`Acciones de ${normalizeCustomerDisplayName(customer.name)}`} open={actionsOpen} onOpenChange={setActionsOpen}>
+          <div className="grid gap-2 p-4">
+            <Button variant="outline" onClick={() => { setActionsOpen(false); void toggleStatus(); }}>{customer.isActive ? "Desactivar cliente" : "Activar cliente"}</Button>
+            <Button variant="destructive" onClick={() => { setActionsOpen(false); setOpen(true); }}><Trash2Icon aria-hidden="true" />Eliminar cliente</Button>
+          </div>
+        </ResponsiveSheet>
+      </> : <DropdownMenu>
+        <DropdownMenuTrigger render={<Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" disabled={pending || statusPending} aria-label={`Más acciones de ${normalizeCustomerDisplayName(customer.name)}`} />}>
+          {statusPending ? <LoaderCircleIcon aria-hidden="true" className="size-4 animate-spin" /> : <EllipsisIcon aria-hidden="true" className="size-4" />}
+          <span>Más</span>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-44">
+          <DropdownMenuItem onClick={() => void toggleStatus()} className="min-h-11">
+            {customer.isActive ? "Desactivar cliente" : "Activar cliente"}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setOpen(true)} variant="destructive" className="min-h-11">
+            <Trash2Icon aria-hidden="true" />Eliminar cliente
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>}
       <ConfirmActionDialog
         confirmLabel="Eliminar cliente"
         description={`Se eliminará “${normalizeCustomerDisplayName(customer.name)}” y se quitará su referencia de las actividades existentes. Esta acción no se puede deshacer.`}
@@ -750,7 +786,7 @@ function CustomerLocationsEditor({
   }
 
   return (
-    <details className="group/locations mt-2 min-w-0 border-t border-border-subtle pt-2 lg:mt-0 lg:border-t-0 lg:pt-0">
+    <details className="group/locations mt-1 min-w-0 border-t border-border-subtle pt-1 lg:mt-0 lg:border-t-0 lg:pt-0">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-muted-foreground focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
         Ubicaciones ({total})
         <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 transition-transform group-open/locations:rotate-180" />
@@ -866,8 +902,6 @@ function CustomerCatalog({
   customers = [],
   customerDirectory: directory,
 }: Pick<AdministrationModel, "customers" | "customerDirectory">) {
-  const router = useRouter();
-  const [pendingId, setPendingId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [localStatus, setStatus] = useState<CustomerDirectory["status"]>("all");
   const status = directory?.status ?? localStatus;
@@ -899,20 +933,18 @@ function CustomerCatalog({
     else { setStatus(status); setPage(1); }
   }
 
-  const pagination = pageCount > 1 ? <CollectionPagination label="Páginas de clientes" page={currentPage} pageCount={pageCount} total={total} pageSize={pageSize} noun="clientes" pending={pending}
+  const pagination = pageCount > 1 ? <CollectionPagination compact label="Páginas de clientes" page={currentPage} pageCount={pageCount} total={total} pageSize={pageSize} noun="clientes" pending={pending}
     canNext={currentPage < pageCount} onPrevious={() => goToPage(currentPage - 1)} onNext={() => goToPage(currentPage + 1)} onPage={goToPage} /> : null;
   return (
     <section aria-busy={pending} className="min-w-0">
-      <header className="flex min-w-0 flex-col gap-3 border-b border-border pb-4 md:flex-row md:items-start md:justify-between">
+      <header className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-2">
         <div>
-          <h2 className="text-base font-semibold">Clientes <span className="ml-2 text-sm font-normal tabular-nums text-muted-foreground">{overallTotal}</span></h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Catálogo usado para asociar actividades.
-          </p>
+          <h2 className="text-base font-semibold">Clientes</h2>
+          <p className="text-xs tabular-nums text-muted-foreground">{new Intl.NumberFormat("es-ES", { useGrouping: true }).format(overallTotal)} en el catálogo</p>
         </div>
         <CustomerSheet onSaved={name => updateFilters(name, "all")} />
       </header>
-      <div className="flex min-w-0 flex-wrap items-center gap-2 py-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 py-2">
         <div className="relative min-w-0 flex-1 basis-48">
           <SearchIcon aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input disabled={!ready} aria-label="Buscar clientes" type="search" className="pl-9" placeholder="Nombre, código o ubicación" maxLength={160} value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
@@ -939,57 +971,24 @@ function CustomerCatalog({
           <div className="divide-y divide-border-subtle">
             {visibleCustomers.map((customer) => (
               <div
-                className="min-w-0 space-y-2 py-4 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(13rem,2fr)] lg:items-start lg:gap-x-8 lg:space-y-0"
+                className="min-w-0 space-y-1 py-2.5 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(13rem,2fr)] lg:items-start lg:gap-x-8 lg:space-y-0"
                 key={customer.id}
               >
-                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between lg:flex-col lg:items-start xl:flex-row xl:items-center">
+                <div className="flex min-w-0 items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="wrap-break-word font-medium">
                       {normalizeCustomerDisplayName(customer.name)}
                     </p>
-                    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
-                      <span className="wrap-break-word text-xs text-muted-foreground">{customer.code || "Sin código"}</span>
+                    <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-2">
+                      {customer.code ? <span className="wrap-break-word text-xs text-muted-foreground">{customer.code}</span> : null}
                       <Badge variant="outline" className={customer.isActive ? "status-success" : undefined}>
                         {customer.isActive ? "Activo" : "Inactivo"}
                       </Badge>
                     </div>
                   </div>
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-1">
                     <CustomerSheet customer={customer} onSaved={name => updateFilters(name, "all")} />
-                    <Button
-                      className="min-h-11 xl:min-h-0"
-                      disabled={pendingId === customer.id}
-                      onClick={() => {
-                        setPendingId(customer.id);
-                        void setCustomerStatus({
-                          customerId: customer.id,
-                          isActive: !customer.isActive,
-                        })
-                          .then((result) => {
-                            setPendingId(null);
-                            if (result.success) {
-                              toast.success(
-                                customer.isActive
-                                  ? "Cliente desactivado"
-                                  : "Cliente activado",
-                              );
-                              router.refresh();
-                            } else
-                              toast.error(
-                                "No fue posible actualizar el cliente",
-                              );
-                          })
-                          .catch(() => {
-                            setPendingId(null);
-                            toast.error("No fue posible actualizar el cliente");
-                          });
-                      }}
-                      size="sm"
-                      variant="ghost"
-                    >
-                      {customer.isActive ? "Desactivar" : "Activar"}
-                    </Button>
-                    <CustomerDeleteButton customer={customer} />
+                    <CustomerActions customer={customer} />
                   </div>
                 </div>
                 <CustomerLocationsEditor customer={customer} />
@@ -1153,7 +1152,7 @@ function CreateRoleSheet({ actorPriority }: { actorPriority: number }) {
               }
               type="submit"
             >
-              {pending ? "Creando…" : "Crear rol"}
+              {pending ? <><LoaderCircleIcon aria-hidden="true" className="animate-spin" /> Creando…</> : "Crear rol"}
             </Button>
           </FormActions>
         </form>
@@ -1170,6 +1169,7 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
   );
   const [mobileRoleId, setMobileRoleId] = useState(model.roles[0]?.id ?? "");
   const [permissionView, setPermissionView] = useState("all");
+  const [permissionQuery, setPermissionQuery] = useState("");
   const [confirmation, setConfirmation] =
     useState<PermissionConfirmation | null>(null);
   const [savingChange, setSavingChange] =
@@ -1188,7 +1188,10 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
   const mobileRole =
     model.roles.find((role) => role.id === mobileRoleId) ?? model.roles[0];
   const visibleGroups = [...grouped.entries()].map(([category, items]) => [category,
-    items.filter(({ id }) => permissionView === "all" || Boolean(mobileRole?.permissionIds?.includes(id)) === (permissionView === "allowed")),
+    items.filter(({ id, label }) =>
+      (permissionView === "all" || Boolean(mobileRole?.permissionIds?.includes(id)) === (permissionView === "allowed")) &&
+      label.toLocaleLowerCase("es").includes(permissionQuery.trim().toLocaleLowerCase("es")),
+    ),
   ] as const).filter(([, items]) => items.length);
   const canEditRole = (role: AdministrationModel["roles"][number]) =>
     !role.isSystem && (role.priority ?? 0) < (model.actorPriority ?? 0);
@@ -1245,7 +1248,7 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
   return (
     <>
       <div className="space-y-4">
-        <div className="grid min-w-0 gap-3 border-b border-border-subtle pb-4 md:grid-cols-[minmax(0,20rem)_minmax(0,14rem)_1fr] md:items-end">
+        <div className="grid min-w-0 gap-3 border-b border-border-subtle pb-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,20rem)_minmax(0,14rem)_1fr] lg:items-end">
           <div className="min-w-0 space-y-2">
             <Label htmlFor="matrix-role">Rol visible</Label>
             <Select
@@ -1276,7 +1279,7 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
             </Select>
           </div>
           {mobileRole ? (
-            <div className="min-w-0 space-y-1 text-xs text-muted-foreground">
+            <div className="min-w-0 space-y-1 text-xs text-muted-foreground sm:col-span-2 lg:col-span-1">
               <p className="flex items-center gap-1.5">
                 {!canEditRole(mobileRole) ? <LockKeyholeIcon aria-hidden="true" className="size-3" /> : null}
                 {canEditRole(mobileRole)
@@ -1290,11 +1293,22 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
             </div>
           ) : null}
         </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-1 sm:max-w-sm">
+            <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input aria-label="Buscar permisos" className="min-h-11 pl-9 lg:min-h-9" onChange={(event) => setPermissionQuery(event.target.value)} placeholder="Buscar permiso" type="search" value={permissionQuery} />
+          </div>
+          {permissionQuery ? <Button onClick={() => setPermissionQuery("")} variant="ghost">Limpiar</Button> : null}
+        </div>
         {!visibleGroups.length && <p className="py-5 text-sm text-muted-foreground" role="status">No hay permisos en este estado para el rol seleccionado.</p>}
         <div className="grid min-w-0 items-start gap-x-10 gap-y-5 xl:grid-cols-2">
         {mobileRole
           ? visibleGroups.map(([category, categoryPermissions]) => (
-            <FormSection density="compact" surface="plain" className="border-t-2 border-border-subtle pt-3" key={category} title={category}>
+            <details className="group/permission min-w-0 border-b border-border-subtle pb-1" key={`${mobileRole.id}:${category}:${permissionQuery}:${permissionView}`} open>
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md py-2 text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+                <span>{category} <span className="ml-1 font-normal tabular-nums text-muted-foreground">{categoryPermissions.length}</span></span>
+                <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open/permission:rotate-180" />
+              </summary>
               <div className="divide-y divide-border-subtle">
                 {categoryPermissions.map((permission) => {
                   const enabled =
@@ -1305,25 +1319,23 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
                   const changing = change?.roleId === mobileRole.id && change.permissionId === permission.id;
                   const state = changing
                     ? `Cambio pendiente · ${change.enabled ? "Permitir" : "Retirar"}`
-                    : `${enabled ? "Permitido" : "No permitido"}${editable ? "" : " · No editable"}`;
+                    : enabled ? "Permitido" : "No permitido";
                   const controlId = `permission-${mobileRole.id}-${permission.id}`;
                   return (
                     <div
-                      className="grid min-h-14 min-w-0 grid-cols-[minmax(0,1fr)_2.75rem] items-center gap-x-3 gap-y-1 py-2 md:grid-cols-[minmax(0,1fr)_auto_2.75rem] xl:min-h-11 xl:grid-cols-[minmax(0,1fr)_auto_2rem]"
+                      className="grid min-w-0 grid-cols-[minmax(0,1fr)_2.75rem] items-center gap-3 py-3"
                       key={permission.id}
                     >
-                      <span className="min-w-0 flex-1 wrap-break-word text-sm font-medium">
-                        {permission.label}
-                      </span>
-                      <span id={`${controlId}-state`} className="col-start-1 row-start-2 flex items-center gap-1.5 text-xs text-muted-foreground md:col-start-2 md:row-start-1">
-                        {changing ? state : <>{enabled ? "Permitido" : "No permitido"}{!editable ? <> <span className="sr-only">· No editable</span></> : null}</>}
-                      </span>
-                      <div className="col-start-2 row-span-2 row-start-1 grid size-11 place-items-center md:col-start-3 md:row-span-1 xl:size-8">
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="wrap-break-word text-sm font-medium">{permission.label}</p>
+                        <p id={`${controlId}-state`} className="wrap-break-word text-xs text-muted-foreground">{state}{!editable ? <> <span className="sr-only">· No editable</span></> : null}</p>
+                      </div>
+                      <div className="grid size-11 place-items-center">
                         <Checkbox
                           aria-describedby={`${controlId}-state`}
                           aria-label={`${permission.label} para ${mobileRole.name ?? mobileRole.key}`}
                           checked={enabled}
-                          className="size-4 after:-inset-3.5 xl:after:-inset-2"
+                          className="size-4 after:-inset-3.5"
                           disabled={pending || !editable}
                           id={controlId}
                           onCheckedChange={(checked) =>
@@ -1339,7 +1351,7 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
                   );
                 })}
               </div>
-            </FormSection>
+            </details>
           ))
           : null}
         </div>

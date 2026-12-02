@@ -170,6 +170,7 @@ export default async function TeamPage({ searchParams }: {
           name: true,
           email: true,
           accessStatus: true,
+          timezone: true,
           credential: { select: { userId: true } },
           _count: { select: { assignedActivities: { where: { startsAt: { gte: now } } } } },
           availability: {
@@ -308,6 +309,7 @@ export default async function TeamPage({ searchParams }: {
     return {
       id: user.id,
       name: user.name ?? "Sin nombre",
+      timezone: user.timezone,
       email: user.email ?? "Sin correo",
       accessStatus: user.accessStatus,
       hasLocalCredential: Boolean(user.credential),

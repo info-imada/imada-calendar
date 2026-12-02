@@ -54,7 +54,7 @@ type AppShellProps = {
 
 const primaryItems = [
   { href: "/work-logs", icon: ClipboardCheckIcon, label: "Registro de tarea", mobileLabel: "Registro" },
-  { href: "/calendar", icon: CalendarDaysIcon, label: "Calendario" },
+  { href: "/calendar", icon: CalendarDaysIcon, label: "Calendario", mobileLabel: "Agenda" },
   { href: "/team", icon: UsersIcon, label: "Equipo" },
   { href: "/settings", icon: SettingsIcon, label: "Administración", mobileLabel: "Admin." },
 ] as const;
@@ -203,13 +203,13 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
         </aside>
 
         <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0 has-[.workspace-page]:bg-card">
-          {!sidebarTools && <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between border-b border-border-subtle bg-card px-4 pt-[env(safe-area-inset-top)] md:px-6">
+          {!sidebarTools && <header className="sticky top-0 z-30 flex min-h-12 items-center justify-between border-b border-border-subtle bg-card px-4 pt-[env(safe-area-inset-top)] md:px-6">
             <div className="flex items-center gap-2.5" data-testid="mobile-brand">
               <ImadaLogo size="mobile" />
             </div>
             <div className="flex items-center gap-1">{!currentIsWorkLog && <QuickWorkLogButton labeled />}{inbox}</div>
           </header>}
-          <div className="content-container w-full min-w-0 px-3.5 py-4 md:px-4 xl:px-6 xl:py-5 has-[.workspace-page]:px-4 md:has-[.workspace-page]:px-6 md:has-[.workspace-page]:py-6 xl:has-[.workspace-page]:px-8 xl:has-[.workspace-page]:py-7">{children}</div>
+          <div className="content-container w-full min-w-0 px-4 py-3 md:px-5 md:py-4 xl:px-6 xl:py-5 has-[.workspace-page]:px-4 md:has-[.workspace-page]:px-6 md:has-[.workspace-page]:py-5 xl:has-[.workspace-page]:px-8 xl:has-[.workspace-page]:py-6">{children}</div>
         </main>
 
         <Drawer onOpenChange={setMoreOpen} open={moreOpen && viewportMode === "mobile"}>

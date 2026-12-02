@@ -1,3 +1,4 @@
+import { civilDateAt, effectiveTimezone, formatCivilDate, formatUtcOffset, timezoneLabel } from "@/lib/dates/timezone";
 import type { ActivityNotificationPayload } from "@/lib/notifications/types";
 import { buildBaseEmail, type EmailContent } from "@/lib/email/templates/base-email";
 import { formatActivityStatus, formatDateTime, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
@@ -16,6 +17,8 @@ export function buildActivityEmail(
   payload: ActivityNotificationPayload,
   appUrl: string,
 ): EmailContent {
+  const zone = effectiveTimezone(payload.activity.schedulingTimezone);
+  const start = payload.activity.startsAt;
   const [title, intro] = copy[payload.kind];
   const url = new URL(`/activities/${encodeURIComponent(payload.activity.id)}`, appUrl);
   const base = buildBaseEmail({
@@ -23,7 +26,8 @@ export function buildActivityEmail(
     intro,
     details: [
       { label: "Actividad", value: payload.activity.title },
-      { label: "Inicio", value: formatDateTime(payload.activity.startsAt, "America/Panama") },
+      { label: "Inicio", value: payload.activity.allDay ? formatCivilDate(civilDateAt(start, zone)) + " · Todo el día" : `${formatDateTime(start, zone)} (${formatUtcOffset(start, zone)})` },
+      { label: "Zona horaria", value: `${timezoneLabel(zone)} · ${zone}` },
       { label: "Responsable", value: payload.activity.assignedToName },
       { label: "Estado", value: formatActivityStatus(payload.activity.status) },
       { label: "Prioridad", value: payload.activity.priority },

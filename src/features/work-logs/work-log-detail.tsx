@@ -12,9 +12,10 @@ import { buttonVariants } from "@/components/ui/button";
 import type { WorkLogPresentation } from "@/features/work-logs/work-log-types";
 import { formatDuration, formatWorkLogStatus, normalizeActivityTitle, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 import { cn } from "@/lib/utils";
-import { formatWorkLogDateTime } from "@/lib/work-logs/time";
+import { workLogTemporalDisplay } from "@/lib/work-logs/time";
 
 export function WorkLogDetail({ workLog }: { workLog: WorkLogPresentation }) {
+  const temporal = workLogTemporalDisplay(workLog);
   const recordedCount = workLog.recordedActivities?.length ?? 0;
   return (
     <article className="min-w-0 space-y-4">
@@ -47,8 +48,11 @@ export function WorkLogDetail({ workLog }: { workLog: WorkLogPresentation }) {
         <MetadataRow
           className="text-sm"
           items={[
-            { label: "Fecha e inicio", value: formatWorkLogDateTime(workLog.startedAt, workLog.timezone) },
-            { label: "Finalización", value: workLog.endedAt ? formatWorkLogDateTime(workLog.endedAt, workLog.timezone) : "En curso" },
+            { label: "Fecha laboral", value: temporal.date },
+            { label: "Inicio", value: temporal.start },
+            { label: "Zona horaria", value: temporal.timezone },
+            { label: "Finalización", value: temporal.end ?? "En curso" },
+            { label: "Completado", value: temporal.completed },
             { label: "Técnico", value: workLog.technician.name ?? workLog.technician.email },
             { label: "Ubicación", value: workLog.customerLocation?.name ?? workLog.location ?? "No indicada" },
           ]}

@@ -1,5 +1,8 @@
 "use client";
 
+import { activityCivilDay, calendarCivilDay, pickerCivilDay } from "@/lib/dates/activity-time";
+import { addCivilDays, civilDateAt, effectiveTimezone, zonedTime } from "@/lib/dates/timezone";
+
 import { useClientReady } from "@/hooks/use-client-ready";
 
 import { PagedCollection } from "@/components/product/paged-collection";
@@ -250,11 +253,13 @@ function ActivityCard({
   onMove,
   onOpen,
   statuses,
+  timezone,
 }: {
   activity: ActivityPresentation;
   onMove: (activityId: string, status: ActivityCatalogItem) => void;
   onOpen: (activity: ActivityPresentation) => void;
   statuses: ActivityCatalogItem[];
+  timezone: string;
 }) {
   const isMobile = useIsMobile();
   const { attributes, isDragging, listeners, setNodeRef, transform } =
@@ -314,7 +319,7 @@ function ActivityCard({
             {normalizeActivityTitle(activity.title)}
           </span>
           <span className="mt-1 block text-xs text-muted-foreground">
-            {formatActivityDateTime(activity.startsAt)} ·{" "}
+            {activity.allDay ? activityCivilDay(activity, timezone) + " · Todo el día" : formatActivityDateTime(activity.startsAt, timezone)} ·{" "}
             {formatDuration(activity)}
           </span>
         </Button>
@@ -338,12 +343,14 @@ function StatusColumn({
   onOpen,
   status,
   statuses,
+  timezone,
 }: {
   activities: ActivityPresentation[];
   onMove: (activityId: string, status: ActivityCatalogItem) => void;
   onOpen: (activity: ActivityPresentation) => void;
   status: ActivityCatalogItem;
   statuses: ActivityCatalogItem[];
+  timezone: string;
 }) {
   const { isOver, setNodeRef } = useDroppable({
     id: `status:${status.id}`,
@@ -378,6 +385,7 @@ function StatusColumn({
       <div className="space-y-3">
         {activities.map((activity) => (
           <ActivityCard
+            timezone={timezone}
             activity={activity}
             key={activity.id}
             onMove={onMove}
@@ -400,11 +408,13 @@ function ActivityKanban({
   onMove,
   onOpen,
   statuses,
+  timezone,
 }: {
   activities: ActivityPresentation[];
   onMove: (activityId: string, status: ActivityCatalogItem) => void;
   onOpen: (activity: ActivityPresentation) => void;
   statuses: ActivityCatalogItem[];
+  timezone: string;
 }) {
   const isMobile = useIsMobile();
   const [mobileStatusId, setMobileStatusId] = useState(() =>
@@ -441,7 +451,7 @@ function ActivityKanban({
           </SelectContent>
         </Select>
         <section aria-label={`Actividades ${selectedStatus?.name ?? "por estado"}`} className="space-y-2">
-          {selectedActivities.map((activity) => <ActivityCard activity={activity} key={activity.id} onMove={onMove} onOpen={onOpen} statuses={statuses} />)}
+          {selectedActivities.map((activity) => <ActivityCard timezone={timezone} activity={activity} key={activity.id} onMove={onMove} onOpen={onOpen} statuses={statuses} />)}
           {!selectedActivities.length ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No hay actividades en este estado.</p> : null}
         </section>
       </div>
@@ -459,6 +469,7 @@ function ActivityKanban({
         {statuses.map((status) => (
           <div className="snap-start" key={status.id}>
             <StatusColumn
+              timezone={timezone}
               activities={activities.filter(
                 (activity) => activity.status.id === status.id,
               )}
@@ -480,18 +491,20 @@ function ActivityList({
   onMove,
   onOpen,
   statuses,
+  timezone,
 }: {
   activities: ActivityPresentation[];
   newestFirst?: boolean;
   onMove: (activityId: string, status: ActivityCatalogItem) => void;
   onOpen: (activity: ActivityPresentation) => void;
   statuses: ActivityCatalogItem[];
+  timezone: string;
 }) {
   const groups = activities
     .slice()
     .sort((left, right) => left.startsAt.localeCompare(right.startsAt))
     .reduce<Map<string, ActivityPresentation[]>>((result, activity) => {
-      const key = agendaDayFormatter.format(new Date(activity.startsAt));
+      const key = activityCivilDay(activity, timezone);
       result.set(key, [...(result.get(key) ?? []), activity]);
       return result;
     }, new Map());
@@ -515,8 +528,8 @@ function ActivityList({
                 <Button className="h-auto min-h-11 min-w-0 flex-1 items-start justify-start gap-3 whitespace-normal p-0 text-left hover:bg-transparent" onClick={() => onOpen(activity)} type="button" variant="ghost">
                   <span className="w-12 shrink-0 pt-0.5 text-xs leading-5 tabular-nums md:w-16">
                     {activity.allDay ? "Todo el día" : <>
-                      <time className="block font-semibold" dateTime={activity.startsAt}>{agendaTimeFormatter.format(new Date(activity.startsAt))}</time>
-                      <time className="block text-muted-foreground" dateTime={activity.endsAt}>{agendaTimeFormatter.format(new Date(activity.endsAt))}</time>
+                      <time className="block font-semibold" dateTime={activity.startsAt}>{zonedTime(activity.startsAt, timezone)}</time>
+                      <time className="block text-muted-foreground" dateTime={activity.endsAt}>{zonedTime(activity.endsAt, timezone)}</time>
                     </>}
                   </span>
                   <span className="min-w-0 flex-1">
@@ -546,13 +559,6 @@ function ActivityList({
 const agendaDateFormatter = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const agendaWeekdayFormatter = new Intl.DateTimeFormat("es-ES", { weekday: "long", timeZone: "UTC" });
 const agendaMonthFormatter = new Intl.DateTimeFormat("es-ES", { month: "long", timeZone: "UTC" });
-const agendaDayFormatter = new Intl.DateTimeFormat("en-CA", {
-  day: "2-digit", month: "2-digit", year: "numeric", timeZone: "America/Panama",
-});
-const agendaTimeFormatter = new Intl.DateTimeFormat("es-PA", {
-  hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Panama",
-});
-
 function FilterSelect({
   allLabel,
   className,
@@ -618,6 +624,7 @@ function readAgendaFilters() {
 function serverAgendaFilters() { return undefined; }
 
 export function AgendaView({ embedded = false, initialActivityId, leadingContent, model }: AgendaViewProps) {
+  const timezone = effectiveTimezone(model.viewerTimezone);
   const router = useRouter();
   const [isPersisting, startPersisting] = useTransition();
   const searchReady = useClientReady();
@@ -648,10 +655,8 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
   useEffect(() => {
     if (!globalSearch) return;
     let cancelled = false;
-    const start = dateRange?.from ? new Date(dateRange.from) : undefined;
-    const end = dateRange?.to ? new Date(dateRange.to) : undefined;
-    start?.setHours(0, 0, 0, 0);
-    end?.setHours(23, 59, 59, 999);
+    const start = dateRange?.from ? calendarCivilDay(pickerCivilDay(dateRange.from), timezone) : undefined;
+    const end = dateRange?.to ? calendarCivilDay(addCivilDays(pickerCivilDay(dateRange.to), 1), timezone) : undefined;
     const settle = (result: Awaited<ReturnType<typeof findAgendaActivities>>) => {
       if (!cancelled) setSearch({ key: searchKey, page: searchPage, revision: searchRevision, overview: model.activities, result });
     };
@@ -660,11 +665,11 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
         query: query.trim(), country: country === "ALL" ? undefined : country,
         technician: technician === "ALL" ? undefined : technician, status: status === "ALL" ? undefined : status,
         priority: priority === "ALL" ? undefined : priority, quickFilter,
-        from: start?.getTime(), to: end?.getTime(), page: searchPage,
+        from: start?.getTime(), to: end ? end.getTime() - 1 : undefined, page: searchPage,
       }).then(settle, () => settle({ success: false }));
     }, 250);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [country, dateRange, globalSearch, model.activities, priority, query, quickFilter, searchKey, searchPage, searchRevision, status, technician]);
+  }, [country, dateRange, globalSearch, model.activities, priority, query, quickFilter, searchKey, searchPage, searchRevision, status, technician, timezone]);
 
   const [activities, applyOptimisticStatus] = useOptimistic(
     globalSearch ? searchResults?.activities ?? [] : model.activities,
@@ -699,13 +704,11 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
   const filteredActivities = useMemo(() => {
     if (globalSearch) return operationalActivities;
     const normalized = query.trim().toLocaleLowerCase();
-    const from = dateRange?.from ? new Date(dateRange.from) : null;
-    const to = dateRange?.to ? new Date(dateRange.to) : null;
-    from?.setHours(0, 0, 0, 0);
-    to?.setHours(23, 59, 59, 999);
+    const from = dateRange?.from ? pickerCivilDay(dateRange.from) : null;
+    const to = dateRange?.to ? pickerCivilDay(dateRange.to) : null;
 
     return operationalActivities.filter((activity) => {
-      const startsAt = new Date(activity.startsAt);
+      const startsAt = activityCivilDay(activity, timezone);
       const matchesQuery =
         !normalized ||
         [
@@ -721,25 +724,18 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
         (technician === "ALL" || activity.assignedTo?.id === technician) &&
         (status === "ALL" || activity.status.id === status) &&
         (priority === "ALL" || activity.priority.id === priority) &&
-        matchesAgendaQuickFilter(activity, quickFilter, model.currentUserId, new Date()) &&
+        matchesAgendaQuickFilter(activity, quickFilter, model.currentUserId, new Date(), timezone) &&
         (!from || startsAt >= from) &&
         (!to || startsAt <= to)
       );
     });
-  }, [country, dateRange, globalSearch, model.currentUserId, operationalActivities, priority, query, quickFilter, status, technician]);
+  }, [country, dateRange, globalSearch, model.currentUserId, operationalActivities, priority, query, quickFilter, status, technician, timezone]);
 
   const selectedActivity =
     activities.find((activity) => activity.id === selectedId) ??
       model.activities.find((activity) => activity.id === selectedId) ?? null;
-  const now = new Date();
-  const todayStart = new Date(now);
-  const todayEnd = new Date(now);
-  todayStart.setHours(0, 0, 0, 0);
-  todayEnd.setHours(23, 59, 59, 999);
-  const todayCount = operationalActivities.filter((activity) => {
-    const start = new Date(activity.startsAt);
-    return start >= todayStart && start <= todayEnd;
-  }).length;
+  const today = civilDateAt(new Date(), timezone);
+  const todayCount = operationalActivities.filter(activity => activityCivilDay(activity, timezone) === today).length;
   const quickFilters: { count: number; label: string; value: AgendaQuickFilter }[] = [
     { count: todayCount, label: "Hoy", value: "today" },
     {
@@ -999,13 +995,14 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
           <>
             {searchPager}
             <TabsContent value="list">
-              {globalSearch ? <ActivityList activities={filteredActivities} newestFirst onMove={moveActivity} onOpen={openDetail} statuses={operationalStatuses} /> : <PagedCollection key={searchKey} items={filteredActivities} label="Páginas de actividades" pageSize={20}>
-                {visible => <ActivityList activities={[...visible]} onMove={moveActivity} onOpen={openDetail} statuses={operationalStatuses} />}
+              {globalSearch ? <ActivityList timezone={timezone} activities={filteredActivities} newestFirst onMove={moveActivity} onOpen={openDetail} statuses={operationalStatuses} /> : <PagedCollection key={searchKey} items={filteredActivities} label="Páginas de actividades" pageSize={20}>
+                {visible => <ActivityList timezone={timezone} activities={[...visible]} onMove={moveActivity} onOpen={openDetail} statuses={operationalStatuses} />}
               </PagedCollection>}
             </TabsContent>
             {searchPager}
             <TabsContent value="kanban">
               <ActivityKanban
+                timezone={timezone}
                 activities={filteredActivities}
                 onMove={moveActivity}
                 onOpen={openDetail}

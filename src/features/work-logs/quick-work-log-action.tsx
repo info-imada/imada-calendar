@@ -72,7 +72,7 @@ export function QuickWorkLogProvider({ children, enabled }: { children: ReactNod
       if (workspace?.activeWorkLog) setConfirmClose(true);
       else setIsOpen(false);
     }}>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+      <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:p-6 sm:pb-28">
         {status === "loading" ? <p role="status">Cargando jornada…</p>
           : status === "error" ? <p role="alert">No se pudo consultar la jornada.</p>
           : workspace ? <WorkLogForm contextual workspace={workspace} initialActivityId={request.activityId} onRefresh={() => refresh(request.activityId)} />

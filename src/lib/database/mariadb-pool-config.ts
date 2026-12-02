@@ -50,6 +50,7 @@ export function withCalendarMariaDbPoolOptions(
 ) {
   const url = new URL(normalizeCalendarMariaDbConnectionUrl(connectionUrl));
   const { connectionLimit, minimumIdle } = getCalendarMariaDbPoolConfig(values);
+  url.searchParams.set("timezone", "+00:00");
   url.searchParams.set("connectionLimit", String(connectionLimit));
   url.searchParams.set("minimumIdle", String(minimumIdle));
   return url.toString();

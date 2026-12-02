@@ -1,8 +1,9 @@
+import { workLogTemporalDisplay } from "@/lib/work-logs/time";
 import { buildBaseEmail, type EmailContent } from "@/lib/email/templates/base-email";
 import type { WorkLogNotificationPayload } from "@/lib/notifications/types";
 import { escapeHtml } from "@/lib/email/escape-html";
 import { buildEmailAttachmentUrl } from "@/lib/storage/email-attachment-capability";
-import { formatDate, formatDateTime, formatDuration, formatWorkLogStatus, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
+import { formatWorkLogStatus, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 
 const copy = {
   WORK_LOG_DRAFT: ["Registro de tarea iniciado", "Se inició un registro de tarea."],
@@ -13,6 +14,7 @@ const copy = {
 export function buildWorkLogEmail(payload: WorkLogNotificationPayload, appUrl: string): EmailContent {
   const [title, intro] = copy[payload.kind];
   const workLog = payload.workLog;
+  const temporal = workLogTemporalDisplay(workLog);
   const sourceKey = workLog.source === "CONTROL_HORARIO" ? "control_horario" : "calendar";
   const workLogUrl = new URL(`/work-logs?record=${encodeURIComponent(`${sourceKey}:${workLog.id}`)}`, appUrl).toString();
   const gallery = workLog.attachments.map((attachment) => {
@@ -33,16 +35,17 @@ export function buildWorkLogEmail(payload: WorkLogNotificationPayload, appUrl: s
       { label: "Cliente", value: normalizeCustomerDisplayName(workLog.customer) },
       { label: "Ubicación", value: [workLog.location, workLog.country, workLog.team].filter(Boolean).join(" · ") },
       { label: "Referencia", value: workLog.reference },
-      { label: "Fecha", value: formatDate(workLog.workDate, workLog.timezone) },
-      { label: "Inicio", value: formatDateTime(workLog.startedAt, workLog.timezone) },
-      { label: "Fin", value: workLog.endedAt ? formatDateTime(workLog.endedAt, workLog.timezone) : null },
-      { label: "Duración", value: formatDuration(workLog.durationMinutes) },
+      { label: "Fecha", value: temporal.date },
+      { label: "Inicio", value: temporal.start },
+      { label: "Fin", value: temporal.end },
+      { label: "Completado", value: temporal.completed },
+      { label: "Duración", value: temporal.duration },
       { label: "Estado", value: formatWorkLogStatus(workLog.status) },
       { label: "Descripción", value: workLog.description },
     ],
     actionLabel: "Ver registro",
     actionUrl: workLogUrl,
-    note: `Zona horaria: ${workLog.timezone}`,
+    note: `Zona horaria: ${temporal.timezone}`,
     contentHtml: gallery ? `<h2 style="margin:24px 0 0;font-size:15px;color:#212121">Archivos</h2><div>${gallery}</div>` : undefined,
   });
   return { subject: `${title}: ${workLog.customer ?? "Trabajo"}`, ...base };

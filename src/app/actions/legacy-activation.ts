@@ -95,6 +95,7 @@ export async function activateLegacyAccount(input: {
             legacyUserId: legacy.id,
             legacyRoleKey: role.legacyRoleKey,
             requestedRoleKey: role.requestedRoleKey,
+            timezone: legacy.timezone,
           },
         },
       });

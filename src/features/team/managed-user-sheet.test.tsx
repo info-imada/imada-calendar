@@ -64,7 +64,7 @@ describe("ManagedUserSheet", () => {
     await user.type(screen.getByLabelText("Nombre completo"), "Ana Torres");
     await user.type(screen.getByLabelText("Correo electrónico"), "ana@example.com");
     await user.click(screen.getByRole("button", { name: "Crear usuario" }));
-    await waitFor(() => expect(mocks.createManagedUser).toHaveBeenCalledWith({ accessStatus: "ACTIVE", email: "ana@example.com", name: "Ana Torres", roleId: "role-tech", scopeType: "GLOBAL" }));
+    await waitFor(() => expect(mocks.createManagedUser).toHaveBeenCalledWith({ timezone: "America/Panama", accessStatus: "ACTIVE", email: "ana@example.com", name: "Ana Torres", roleId: "role-tech", scopeType: "GLOBAL" }));
     expect(await screen.findByText("Temporal9!")).toBeVisible();
   });
 
@@ -83,7 +83,7 @@ describe("ManagedUserSheet", () => {
     if (label === "Equipo") expect(screen.getByRole("combobox", { name: "Equipo inicial" })).toHaveTextContent("Soporte Panamá");
     await user.click(screen.getByRole("button", { name: "Crear usuario" }));
     await waitFor(() => expect(mocks.createManagedUser).toHaveBeenCalledWith({
-      accessStatus: "ACTIVE", email: "ana@example.com", name: "Ana Torres", roleId: "role-tech", ...scope,
+      timezone: "America/Panama",      accessStatus: "ACTIVE", email: "ana@example.com", name: "Ana Torres", roleId: "role-tech", ...scope,
     }));
   });
 

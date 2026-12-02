@@ -1,4 +1,4 @@
-const DEFAULT_OPERATION_TIMEZONE = "America/Panama";
+import { defaultTimezone as DEFAULT_OPERATION_TIMEZONE, effectiveTimezone } from "./timezone";
 const MONTHS = [
   "ene",
   "feb",
@@ -31,7 +31,7 @@ export function formatActivityDateTime(
     hourCycle: "h23",
     minute: "2-digit",
     month: "2-digit",
-    timeZone,
+    timeZone: effectiveTimezone(timeZone),
     year: "numeric",
   }).formatToParts(new Date(value));
   const hour24 = Number(getPart(parts, "hour"));
@@ -49,7 +49,7 @@ export function formatActivityDate(
   const parts = new Intl.DateTimeFormat("en-CA", {
     day: "2-digit",
     month: "2-digit",
-    timeZone,
+    timeZone: effectiveTimezone(timeZone),
     year: "numeric",
   }).formatToParts(new Date(value));
   const month = MONTHS[Number(getPart(parts, "month")) - 1];

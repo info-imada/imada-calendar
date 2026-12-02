@@ -37,6 +37,6 @@ export async function lockJourney(transaction: Prisma.TransactionClient, id: str
   await transaction.$queryRaw`SELECT id FROM calendar_work_logs WHERE id = ${id} FOR UPDATE`;
   return transaction.workLog.findUnique({
     where: { id },
-    select: { id: true, userId: true, activeKey: true, status: true, startedAt: true, legacySource: true, countryId: true, teamId: true },
+    select: { id: true, userId: true, activeKey: true, status: true, startedAt: true, timezone: true, legacySource: true, countryId: true, teamId: true },
   });
 }

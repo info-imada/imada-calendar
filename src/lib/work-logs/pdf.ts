@@ -1,10 +1,11 @@
+import { workLogTemporalDisplay } from "@/lib/work-logs/time";
 import { PDFDocument, PDFPage, PDFString, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { IMADA_LOGOS } from "@/lib/brand/imada";
 import type { WorkLogPresentation } from "@/features/work-logs/work-log-types";
-import { formatDate, formatDateTime, formatDuration, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
+import { normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 import { toDocumentActivity } from "./journey-activities";
 import type { WorkLogDocumentView } from "@/lib/work-logs/shared-view-model";
 import type { PreviewIssue } from "./document";
@@ -78,6 +79,7 @@ function canEmbedPng(bytes: Uint8Array) {
 }
 
 export async function buildWorkLogPdf(workLog: WorkLogPresentation | WorkLogDocumentView, attachments: PdfAttachment[] = []): Promise<Uint8Array> {
+  const temporal = workLogTemporalDisplay(workLog);
   if (workLog.status !== "COMPLETED") throw new Error("PDF_REQUIRES_COMPLETED_WORK_LOG");
   const document = await PDFDocument.create();
   document.setTitle("Informe de trabajo · IMADA");
@@ -98,7 +100,7 @@ export async function buildWorkLogPdf(workLog: WorkLogPresentation | WorkLogDocu
       page.drawImage(logo, { x: PAGE.margin, y: y - (70 + size.height) / 2, ...size });
     }
     page.drawText(continuation ? "Informe de trabajo · continuación" : "Informe de trabajo", { x: titleX, y: y - 18, size: 20, font: bold, color: COLORS.ink });
-    page.drawText(`${formatDate(workLog.workDate, workLog.timezone)}  ·  Completado`, { x: titleX, y: y - 37, size: 9.5, font: regular, color: COLORS.brand });
+    page.drawText(`${temporal.date}  ·  Completado`, { x: titleX, y: y - 37, size: 9.5, font: regular, color: COLORS.brand });
     page.drawText(`Documento ${workLog.id.slice(0, 18)}`, { x: titleX, y: y - 53, size: 8, font: regular, color: COLORS.muted });
     page.drawLine({ start: { x: PAGE.margin, y: y - 75 }, end: { x: PAGE.width - PAGE.margin, y: y - 75 }, thickness: 1.5, color: COLORS.accent });
     y -= 98;
@@ -146,8 +148,9 @@ export async function buildWorkLogPdf(workLog: WorkLogPresentation | WorkLogDocu
   drawSection("RESUMEN DE LA JORNADA");
   drawPair(["Técnico", technicianName], activities?.length && !customer
     ? ["Actividades registradas", String(activities.length)] : ["Cliente", customer]);
-  drawPair(["Inicio", formatDateTime(workLog.startedAt, workLog.timezone)], ["Finalización", workLog.endedAt ? formatDateTime(workLog.endedAt, workLog.timezone) : null]);
-  drawPair(["Duración", formatDuration(workLog.durationMinutes)], ["Territorio", [presentation ? workLog.country.name : workLog.country, presentation ? workLog.team?.name : workLog.team].filter(Boolean).join(" · ")]);
+  drawPair(["Inicio", temporal.start], ["Finalización", temporal.end]);
+  drawPair(["Zona horaria", temporal.timezone], ["Completado", temporal.completed]);
+  drawPair(["Duración", temporal.duration], ["Territorio", [presentation ? workLog.country.name : workLog.country, presentation ? workLog.team?.name : workLog.team].filter(Boolean).join(" · ")]);
   y -= 3;
   const primaryTitle = presentation ? workLog.activity?.title : workLog.primaryActivityTitle;
   if (!activities?.length || primaryTitle || location || reference || workLog.description) {

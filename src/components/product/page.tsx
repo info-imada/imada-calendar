@@ -53,7 +53,7 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        "flex min-w-0 flex-col gap-4 md:flex-row md:items-start md:justify-between",
+        "flex min-w-0 flex-col gap-2 sm:gap-3 md:flex-row md:items-start md:justify-between",
         density === "compact" && "page-header-compact",
       )}
     >
@@ -95,7 +95,7 @@ export function PageHeader({
         ) : null}
       </div>
       {actions ? (
-        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto md:shrink-0 md:justify-end *:w-full sm:*:w-auto" data-primary-action="true" data-slot="page-header-actions" data-testid="page-header-actions">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto md:shrink-0 md:justify-end *:min-h-11 *:flex-1 sm:*:flex-none" data-primary-action="true" data-slot="page-header-actions" data-testid="page-header-actions">
           {actions}
         </div>
       ) : null}

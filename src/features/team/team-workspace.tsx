@@ -65,6 +65,7 @@ export type TeamMember = {
   id: string;
   name: string;
   email: string;
+  timezone?: string;
   accessStatus?: AccessStatus;
   hasLocalCredential?: boolean;
   activities: number;
@@ -1066,7 +1067,7 @@ export function TeamWorkspace({
               <tr key={member.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 px-3 py-3.5 transition-colors hover:bg-muted/35 md:table-row md:p-0">
                 <td className="min-w-0 md:px-3 md:py-2 md:pl-2">
                   <button
-                    className="flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg text-left hover:text-primary"
+                    className="flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg text-left hover:text-[var(--brand-ink)]"
                     onClick={() => setSelectedId(member.id)}
                     type="button"
                   >
@@ -1153,6 +1154,7 @@ export function TeamWorkspace({
               ? {
                 assignments: managedEditor.member.assignments,
                 email: managedEditor.member.email,
+                timezone: managedEditor.member.timezone,
                 id: managedEditor.member.id,
                 name: managedEditor.member.name,
               }

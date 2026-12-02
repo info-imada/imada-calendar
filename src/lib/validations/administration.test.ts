@@ -29,6 +29,7 @@ describe("administration catalog identifiers", () => {
   it("accepts seeded IDs in user, team and permission administration", () => {
     expect(teamInputSchema.safeParse({ countryId: "country_calendar_cr_2026", name: "Equipo QA" }).success).toBe(true);
     expect(managedUserCreateInputSchema.safeParse({
+      timezone: "America/Panama",
       name: "Synthetic User", email: "synthetic@example.invalid", accessStatus: "ACTIVE",
       roleId: "role_calendar_tech_2026", scopeType: "GLOBAL",
     }).success).toBe(true);

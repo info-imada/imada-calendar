@@ -1,3 +1,4 @@
+import { normalizeTimezone } from "@/lib/dates/timezone";
 import { z } from "zod";
 
 const cuid = z.string().cuid();
@@ -125,7 +126,15 @@ export const userRoleAssignmentDeleteInputSchema = z.object({
 
 export const temporaryPasswordResetInputSchema = z.object({ userId: cuid });
 
+const timezoneInput = z.string().trim().max(64).transform((value, ctx) => {
+  const timezone = normalizeTimezone(value);
+  if (timezone) return timezone;
+  ctx.addIssue({ code: "custom", message: "Selecciona una zona horaria válida." });
+  return z.NEVER;
+});
+
 const managedUserCreateBase = {
+  timezone: timezoneInput,
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().toLowerCase().email().max(254),
   accessStatus: z.enum(["PENDING", "ACTIVE"]),
@@ -149,6 +158,7 @@ export const managedUserCreateInputSchema = z.discriminatedUnion("scopeType", [
 export const managedUserUpdateInputSchema = z
   .object({
     userId: cuid,
+    timezone: timezoneInput,
     name: z.string().trim().min(2).max(120),
     email: z.string().trim().toLowerCase().email().max(254),
     assignmentId: cuid.optional(),

@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import type { ActivityAuditPresentation, ActivityCommentPresentation } from "@/features/activities/activity-types";
 import { getCurrentUser } from "@/lib/auth";
+import { civilDateAt, effectiveTimezone } from "@/lib/dates/timezone";
 import { readCalendarPeriod, searchAgendaActivities } from "@/lib/activities/read-model";
 import { synchronizeActivityFromWorkLog } from "@/lib/activities/work-log-activity-sync";
 import {
@@ -97,6 +98,8 @@ function toActionFailure(error: unknown): ActivityActionResult {
     return { success: false, errorCode: error.code };
   if (error instanceof Error && error.message === "FORBIDDEN")
     return { success: false, errorCode: "FORBIDDEN" };
+  if (error instanceof RangeError && /CIVIL_TIME/.test(error.message))
+    return validationFailure({ startsAt: ["La serie cruza una hora local inexistente o un intervalo inválido. Elige otro horario."] });
   if (error instanceof Error && error.message === "RECURRENCE_LIMIT")
     return { success: false, errorCode: "RECURRENCE_LIMIT" };
   if (
@@ -218,7 +221,8 @@ export async function createActivity(
     await requirePermission(user.id, "activity:create", parsedInput.data);
     if (parsedInput.data.assignedToId)
       await requirePermission(user.id, "activity:assign", parsedInput.data);
-    const windows = buildOccurrenceWindows(parsedInput.data);
+    const zone = effectiveTimezone(parsedInput.data.schedulingTimezone ?? parsedInput.data.recurrence?.timezone ?? user.timezone);
+    const windows = buildOccurrenceWindows({ ...parsedInput.data, schedulingTimezone: zone });
     if (hasInternalScheduleOverlap(windows))
       throw new ActivityDomainError("CONFLICT");
 
@@ -237,9 +241,9 @@ export async function createActivity(
                 create: {
                   frequency: recurrence.frequency,
                   interval: recurrence.interval,
-                  daysOfWeek: [activityData.startsAt.getUTCDay()],
+                  daysOfWeek: [new Date(civilDateAt(activityData.startsAt, zone) + "T00:00:00Z").getUTCDay()],
                   endsAt: recurrence.endsAt,
-                  timezone: recurrence.timezone,
+                  timezone: zone,
                 },
               },
             },
@@ -251,6 +255,7 @@ export async function createActivity(
         const activity = await transaction.activity.create({
           data: {
             ...activityData,
+            schedulingTimezone: zone,
             description: activityData.description || null,
             teamId: activityData.teamId || null,
             customerId: activityData.customerId || null,

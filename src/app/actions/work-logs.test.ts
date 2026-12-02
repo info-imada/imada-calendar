@@ -146,6 +146,7 @@ describe("work log lifecycle actions", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.useRealTimers();
   });
 
   it("starts a Calendar-owned journey without inventing an activity", async () => {
@@ -156,6 +157,20 @@ describe("work log lifecycle actions", () => {
       data: expect.objectContaining({ activityId: null, countryId, teamId, activeKey: user.id }),
     }));
     expect(mocks.synchronizeActivityFromWorkLog).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["America/Panama", "2026-12-01"],
+    ["Europe/Madrid", "2026-12-02"],
+  ])("uses the stored %s profile, the server clock and the local civil date", async (timezone, workDate) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const instant = new Date("2026-12-02T02:30:00Z");
+    vi.setSystemTime(instant);
+    mocks.transaction.user.findUnique.mockResolvedValue({ ...user, timezone });
+    await expect(startWorkLog({ countryId })).resolves.toMatchObject({ success: true });
+    expect(mocks.transaction.workLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ timezone, startedAt: instant, workDate: new Date(workDate) }),
+    }));
   });
 
   it("rejects an independent start outside the actor's effective territory", async () => {
@@ -277,6 +292,23 @@ describe("work log lifecycle actions", () => {
     expect(mocks.transaction.workLog.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: "COMPLETION_PENDING", activeKey: user.id }),
     }));
+  });
+
+  it.each(["2026-03-29", "2026-10-25"])("finishes by elapsed UTC time across the Madrid transition on %s", async (day) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const endedAt = new Date(`${day}T01:30:00Z`);
+    vi.setSystemTime(endedAt);
+    mocks.transaction.workLog.findUnique.mockResolvedValue({
+      id: workLogId, userId: user.id, countryId, teamId, activeKey: user.id,
+      status: "IN_PROGRESS", timezone: "Europe/Madrid", activityId: null,
+      startedAt: new Date(`${day}T00:30:00Z`),
+    });
+    mocks.transaction.workLog.update.mockResolvedValue({ id: workLogId, status: "COMPLETION_PENDING", durationMinutes: 60, activityId: null });
+    await expect(finishWorkLog({ workLogId })).resolves.toMatchObject({ success: true, durationMinutes: 60 });
+    expect(mocks.transaction.workLog.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ endedAt, durationMinutes: 60 }),
+    }));
+    expect(mocks.transaction.workLog.update.mock.calls[0][0].data).not.toHaveProperty("timezone");
   });
 
   it("uses one linked Control Horario row for save, finish, and complete when shared writes are enabled", async () => {

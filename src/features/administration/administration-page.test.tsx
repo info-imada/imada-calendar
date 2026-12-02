@@ -165,7 +165,7 @@ describe("AdministrationPage", () => {
 
     expect(screen.getByText("IMADA", { selector: "p" })).toBeVisible();
     expect(screen.queryByText("IMADA — Control Horario")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Eliminar cliente IMADA" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Más acciones de IMADA" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Editar" }));
     expect(screen.getByRole("textbox", { name: "Nombre" })).toHaveValue("IMADA — Control Horario");
     await user.click(screen.getByRole("button", { name: "Guardar cliente" }));
@@ -208,6 +208,46 @@ describe("AdministrationPage", () => {
     expect(mocks.setRolePermission).not.toHaveBeenCalled();
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Volver" }));
     expect(control).toHaveAccessibleDescription("No permitido");
+    expect(mocks.setRolePermission).not.toHaveBeenCalled();
+  });
+
+  it("finds permissions directly without changing the selected role or granting access", async () => {
+    const user = userEvent.setup();
+    render(<AdministrationPage model={{
+      actorPriority: 500, countries: [],
+      permissions: [
+        { category: "Actividades", id: "read", key: "activity:read", label: "Consultar actividades" },
+        { category: "Actividades", id: "create", key: "activity:create", label: "Crear actividades" },
+      ],
+      roles: [{ id: "role-custom", key: "CAMPO", name: "Campo", priority: 200, permissionIds: ["read"] }],
+    }} />);
+    await user.click(screen.getByRole("tab", { name: "Roles y permisos" }));
+    const search = screen.getByRole("searchbox", { name: "Buscar permisos" });
+    await user.type(search, "crear");
+    expect(screen.getByRole("checkbox", { name: "Crear actividades para Campo" })).toBeVisible();
+    expect(screen.queryByRole("checkbox", { name: "Consultar actividades para Campo" })).not.toBeInTheDocument();
+    expect(mocks.setRolePermission).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Limpiar" }));
+    expect(screen.getByRole("checkbox", { name: "Consultar actividades para Campo" })).toBeVisible();
+  });
+
+  it("keeps permission categories open initially and lets administrators fold them without changing permissions", async () => {
+    const user = userEvent.setup();
+    render(<AdministrationPage model={{
+      actorPriority: 500, countries: [],
+      permissions: [
+        { category: "Actividades", id: "read", key: "activity:read", label: "Consultar actividades" },
+        { category: "Jornadas", id: "work", key: "work:create", label: "Crear jornadas" },
+      ],
+      roles: [{ id: "role-custom", key: "CAMPO", name: "Campo", priority: 200, permissionIds: ["read"] }],
+    }} />);
+    await user.click(screen.getByRole("tab", { name: "Roles y permisos" }));
+    const category = screen.getByText("Actividades", { selector: "summary span" });
+    expect(screen.getByRole("checkbox", { name: "Consultar actividades para Campo" })).toBeVisible();
+    await user.click(category);
+    expect(category.closest("details")).not.toHaveAttribute("open");
+    await user.type(screen.getByRole("searchbox", { name: "Buscar permisos" }), "consultar");
+    expect(screen.getByRole("checkbox", { name: "Consultar actividades para Campo" })).toBeVisible();
     expect(mocks.setRolePermission).not.toHaveBeenCalled();
   });
 
@@ -327,7 +367,8 @@ describe("AdministrationPage", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Clientes" }));
     expect(screen.getByRole("button", { name: "Editar" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar cliente Cliente Uno" }));
+    fireEvent.click(screen.getByRole("button", { name: "Más acciones de Cliente Uno" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Eliminar cliente" }));
     expect(screen.getByRole("alertdialog", { name: "Eliminar cliente" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Eliminar cliente" }));
 

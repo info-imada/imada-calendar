@@ -246,6 +246,12 @@
     min-width: 320px;
   }
 
+  html:has([data-slot="sticky-form-actions"]),
+  form:has([data-slot="sticky-form-actions"]),
+  [data-scroll-surface="responsive"]:has([data-slot="sticky-form-actions"]) {
+    scroll-padding-bottom: calc(12rem + env(safe-area-inset-bottom));
+  }
+
   body {
     @apply min-h-svh bg-background text-foreground antialiased;
     min-width: 0;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition, type FormEvent } from "react";
-import { CopyIcon, KeyRoundIcon } from "lucide-react";
+import { CopyIcon, KeyRoundIcon, LoaderCircleIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -27,6 +27,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+import { effectiveTimezone, timezoneLabel, timezoneOptions } from "@/lib/dates/timezone";
+
 type ScopeType = "GLOBAL" | "COUNTRY" | "TEAM";
 
 export type ManagedUserFormModel = {
@@ -44,6 +46,7 @@ export type EditableManagedUser = {
   id: string;
   name: string;
   email: string;
+  timezone?: string;
   assignments?: {
     id: string;
     roleId: string;
@@ -122,6 +125,7 @@ export function ManagedUserSheet({
   const [teamId, setTeamId] = useState(
     currentAssignment?.teamId ?? model.countries[0]?.teams[0]?.id ?? "",
   );
+  const [timezone, setTimezone] = useState(() => effectiveTimezone(member?.timezone));
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(
     null,
   );
@@ -137,8 +141,8 @@ export function ManagedUserSheet({
     (country) => country.id === countryId,
   );
 
-  const [initialValues] = useState(() => JSON.stringify([name, email, accessStatus, roleId, scopeType, countryId, teamId]));
-  const dirty = JSON.stringify([name, email, accessStatus, roleId, scopeType, countryId, teamId]) !== initialValues;
+  const [initialValues] = useState(() => JSON.stringify([name, email, timezone, accessStatus, roleId, scopeType, countryId, teamId]));
+  const dirty = JSON.stringify([name, email, timezone, accessStatus, roleId, scopeType, countryId, teamId]) !== initialValues;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   function requestClose() {
     if (pending) return;
@@ -159,6 +163,7 @@ export function ManagedUserSheet({
       const result = await createManagedUser({
         accessStatus,
         email,
+        timezone,
         name,
         roleId,
         ...scopeInput(),
@@ -192,6 +197,7 @@ export function ManagedUserSheet({
       const result = await updateManagedUser({
         assignmentId: currentAssignment?.id,
         email,
+        timezone,
         name,
         roleId,
         userId: member.id,
@@ -243,6 +249,7 @@ export function ManagedUserSheet({
         open={open}
         title={isEditing ? "Editar usuario" : "Nuevo usuario"}
         mobileMode="fullscreen"
+        presentation={isEditing ? undefined : "compact"}
       >
         {temporaryPassword ? (
           <div className="mx-auto flex min-h-0 w-full min-w-0 max-w-2xl flex-1 flex-col gap-4 overflow-y-auto px-4 py-5 md:px-6">
@@ -328,6 +335,18 @@ export function ManagedUserSheet({
                     value={email}
                   />
                   <FieldError error={fieldErrors.email} />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="managed-user-timezone">Zona horaria</Label>
+                  <Select value={timezone} onValueChange={(value) => { if (value) setTimezone(value); }}>
+                    <SelectTrigger aria-label="Zona horaria" aria-required="true" id="managed-user-timezone" className="min-h-11 w-full">
+                      <SelectValue>{timezoneLabel(timezone)}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {!timezoneOptions.some(option => option.value === timezone) && <SelectItem value={timezone}>{timezone}</SelectItem>}
+                      {timezoneOptions.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
             </FormSection>
@@ -520,7 +539,7 @@ export function ManagedUserSheet({
                 type="submit"
               >
                 {pending
-                  ? "Guardando…"
+                  ? <><LoaderCircleIcon aria-hidden="true" className="animate-spin" /> Guardando…</>
                   : isEditing
                     ? "Guardar cambios"
                     : "Crear usuario"}

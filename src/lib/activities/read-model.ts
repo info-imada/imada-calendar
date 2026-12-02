@@ -1,3 +1,5 @@
+import { calendarCivilDay } from "@/lib/dates/activity-time";
+import { addCivilDays, civilDateAt, effectiveTimezone } from "@/lib/dates/timezone";
 import "server-only";
 
 import { resolveWorkLogStartMode } from "@/lib/work-logs/policy";
@@ -107,7 +109,7 @@ export async function getActivityWorkspaceModel(userId: string, requestedActivit
         },
       };
 
-  const [activities, countries, technicians, types, statuses, priorities, customers] = await Promise.all([
+  const [activities, countries, technicians, types, statuses, priorities, customers, viewer] = await Promise.all([
     prisma.activity.findMany({
       where: activityWhere,
       include: activityInclude,
@@ -128,6 +130,7 @@ export async function getActivityWorkspaceModel(userId: string, requestedActivit
     prisma.activityStatus.findMany({ where: { isActive: true }, select: { id: true, code: true, name: true, color: true }, orderBy: { sortOrder: "asc" } }),
     prisma.priority.findMany({ where: { isActive: true }, select: { id: true, code: true, name: true, color: true, level: true }, orderBy: { sortOrder: "asc" } }),
     prisma.customer.findMany({ where: { isActive: true }, select: { id: true, name: true, code: true, isActive: true }, orderBy: { name: "asc" } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } }),
   ]);
   // Calendar's bounded overview must never prevent an authorized deep link.
   if (requestedActivityId && !activities.some(({ id }) => id === requestedActivityId)) {
@@ -161,6 +164,7 @@ export async function getActivityWorkspaceModel(userId: string, requestedActivit
       });
   return {
     currentUserId: userId,
+    viewerTimezone: effectiveTimezone(viewer?.timezone),
     supportsServerSearch: true,
     canCreate: createResources.some((resource) => context.resolve(resource).can("activity:create")),
     countries,
@@ -268,18 +272,37 @@ export async function searchAgendaActivities(userId: string, filters: AgendaSear
     pending: { status: { code: { notIn: ["COMPLETED", "CANCELLED"] } } },
     today: {},
   }[quickFilter];
-  if (quickFilter === "today") {
-    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Panama", year: "numeric", month: "2-digit", day: "2-digit" })
-      .format(new Date());
-    const start = new Date(day + "T00:00:00-05:00");
-    quickWhere.startsAt = { gte: start, lt: new Date(start.getTime() + 86_400_000) };
+  const dateFilters: Prisma.ActivityWhereInput[] = [];
+  if (quickFilter === "today" || from !== undefined || to !== undefined) {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } });
+    const viewerZone = effectiveTimezone(user?.timezone);
+    const today = civilDateAt(new Date(), viewerZone);
+    const firstDay = from === undefined ? undefined : civilDateAt(from, viewerZone);
+    const lastDay = to === undefined ? undefined : civilDateAt(to, viewerZone);
+    const lower = quickFilter === "today" && (!firstDay || firstDay < today) ? today : firstDay;
+    const upper = quickFilter === "today" && (!lastDay || lastDay > today) ? today : lastDay;
+    const range = (zone: string) => ({
+      gte: lower ? calendarCivilDay(lower, zone) : undefined,
+      lt: upper ? calendarCivilDay(addCivilDays(upper, 1), zone) : undefined,
+    });
+    const allDayZones = await prisma.activity.findMany({
+      where: { AND: [authorizedActivityWhere(userId, context), { allDay: true, schedulingTimezone: { not: null } }] },
+      distinct: ["schedulingTimezone"],
+      select: { schedulingTimezone: true },
+    });
+    dateFilters.push({ OR: [
+      { OR: [{ allDay: false }, { schedulingTimezone: null }], startsAt: range(viewerZone) },
+      ...allDayZones.map(({ schedulingTimezone }) => ({
+        allDay: true, schedulingTimezone, startsAt: range(effectiveTimezone(schedulingTimezone)),
+      })),
+    ] });
   }
   const match = { contains: query.replace(/[\\%_]/g, "\\$&") };
   const where: Prisma.ActivityWhereInput = { AND: [
     authorizedActivityWhere(userId, context),
     quickWhere,
+    ...dateFilters,
     { countryId: country, assignedToId: technician, statusId: status, priorityId: priority,
-      startsAt: { gte: from === undefined ? undefined : new Date(from), lte: to === undefined ? undefined : new Date(to) },
     },
     { OR: [
       { title: match }, { description: match }, { partNumber: match },
@@ -301,7 +324,10 @@ export async function readCalendarPeriod(userId: string, start: Date, end: Date)
   const prisma = getPrisma();
   const context = await getPermissionContext(userId, prisma);
   const rows = await prisma.activity.findMany({
-    where: { AND: [authorizedActivityWhere(userId, context), { startsAt: { lt: end }, endsAt: { gt: start } }] },
+    where: { AND: [authorizedActivityWhere(userId, context), { OR: [
+      { startsAt: { lt: end }, endsAt: { gt: start } },
+      { allDay: true, schedulingTimezone: { not: null }, startsAt: { lt: new Date(end.getTime() + 2 * 86_400_000) }, endsAt: { gt: new Date(start.getTime() - 2 * 86_400_000) } },
+    ] }] },
     include: activityInclude,
     orderBy: activityOrder,
   });

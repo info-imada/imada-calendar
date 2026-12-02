@@ -14,6 +14,7 @@ type CollectionPaginationProps = {
   canPrevious?: boolean;
   canNext: boolean;
   pending?: boolean;
+  compact?: boolean;
   onPrevious: () => void;
   onNext: () => void;
   onPage?: (page: number) => void;
@@ -23,7 +24,7 @@ const number = new Intl.NumberFormat("es");
 
 export function CollectionPagination({
   label, page, pageCount, pageSize, total, visibleCount, noun = "resultados",
-  canPrevious = page > 1, canNext, pending = false, onPrevious, onNext, onPage,
+  canPrevious = page > 1, canNext, pending = false, compact = false, onPrevious, onNext, onPage,
 }: CollectionPaginationProps) {
   const pages = pageCount && onPage
     ? [...new Set([1, page - 1, page, page + 1, pageCount].filter(value => value >= 1 && value <= pageCount))]
@@ -35,7 +36,7 @@ export function CollectionPagination({
     : "";
 
   return (
-    <nav aria-label={label} aria-busy={pending} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
+    <nav aria-label={label} aria-busy={pending} className={`flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 ${compact ? "py-1.5" : "py-3"}`}>
       {total !== undefined && (
         <span className="text-sm tabular-nums text-muted-foreground">{range}{number.format(total)} {noun}</span>
       )}

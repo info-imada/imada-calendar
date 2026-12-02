@@ -1,3 +1,5 @@
+import { activityCivilDay } from "@/lib/dates/activity-time";
+import { civilDateAt, defaultTimezone } from "@/lib/dates/timezone";
 import type {
   ActivityCatalogItem,
   ActivityPresentation,
@@ -28,6 +30,7 @@ export function matchesAgendaQuickFilter(
   filter: AgendaQuickFilter,
   currentUserId: string,
   now: Date,
+  timezone = defaultTimezone,
 ) {
   if (filter === "all") return true;
   if (filter === "mine") return activity.assignedTo?.id === currentUserId;
@@ -36,8 +39,5 @@ export function matchesAgendaQuickFilter(
     return activity.status.code !== "COMPLETED" && activity.status.code !== "CANCELLED";
   }
 
-  const startsAt = new Date(activity.startsAt);
-  return startsAt.getFullYear() === now.getFullYear()
-    && startsAt.getMonth() === now.getMonth()
-    && startsAt.getDate() === now.getDate();
+  return activityCivilDay(activity, timezone) === civilDateAt(now, timezone);
 }

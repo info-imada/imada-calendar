@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { effectiveTimezone } from "@/lib/dates/timezone";
 import { getCurrentUser } from "@/lib/auth";
 import { getEffectivePermissions } from "@/lib/permissions";
 import { getPrisma } from "@/lib/prisma";
@@ -45,6 +46,7 @@ export async function saveJourneyActivity(input: unknown) {
             data: {
               id: activityId, ...fields, journeyId: journey.id, countryId: journey.countryId, teamId: journey.teamId,
               assignedToId: user.id, createdById: user.id, statusId: status!.id,
+              schedulingTimezone: effectiveTimezone(journey.timezone),
               startsAt: journey.startedAt, endsAt: new Date(Math.max(Date.now(), journey.startedAt.getTime() + 1)),
             },
             select: journeyActivitySelect,

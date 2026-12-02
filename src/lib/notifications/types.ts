@@ -22,6 +22,7 @@ export type ActivityNotificationPayload = {
     startsAt: string;
     endsAt: string;
     allDay: boolean;
+    schedulingTimezone?: string | null;
     country: string;
     team?: string | null;
     customer?: string | null;

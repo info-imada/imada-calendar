@@ -123,7 +123,7 @@ describe("ActivityFormPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "Guardar actividad" }));
     expect(updateActivity).toHaveBeenCalledWith(expect.objectContaining({ activityId: "activity-1", title: "Visita existente" }));
-    expect(screen.getByRole("button", { name: "Guardar actividad" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Guardando actividad…" })).toBeDisabled();
     resolveUpdate({ success: true, activityId: "activity-1" });
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });

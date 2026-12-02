@@ -1,3 +1,5 @@
+import { addDays, startOfDay } from "date-fns";
+import { activityCalendarWindow, calendarCivilDay } from "@/lib/dates/activity-time";
 import type {
   ActivityPresentation,
   ActivityWorkspaceModel,
@@ -22,12 +24,12 @@ export type CalendarNavigationState = {
   mode: CalendarMode;
 };
 
-export function parseCalendarNavigation(search: string, fallbackDate: Date, fallbackMode: CalendarMode): CalendarNavigationState {
+export function parseCalendarNavigation(search: string, fallbackDate: Date, fallbackMode: CalendarMode, zone?: string): CalendarNavigationState {
   const params = new URLSearchParams(search);
   const rawDate = params.get("date") ?? "";
   let date = fallbackDate;
   if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
-    const candidate = new Date(`${rawDate}T12:00:00`);
+    const candidate = zone ? calendarCivilDay(rawDate, zone, 12) : new Date(`${rawDate}T12:00:00`);
     if (!Number.isNaN(candidate.getTime()) && calendarDateKey(candidate) === rawDate) date = candidate;
   }
   const rawMode = params.get("view");
@@ -104,10 +106,8 @@ export type TechnicianResource = {
 
 /** Calendar intervals are half-open: an event ending at midnight does not occupy the next day. */
 export function calendarEventsOnDay(events: CalendarEvent[], date: Date): CalendarEvent[] {
-  const start = new Date(date);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
+  const start = startOfDay(date);
+  const end = addDays(start, 1);
   return events
     .filter((event) => event.start < end && event.end > start)
     .sort((left, right) => left.start.getTime() - right.start.getTime());
@@ -115,9 +115,9 @@ export function calendarEventsOnDay(events: CalendarEvent[], date: Date): Calend
 
 export function isOutsideOperatingHours(event: CalendarEvent): boolean {
   if (event.allDay) return false;
-  const start = new Date(event.start);
+  const start = startOfDay(event.start);
   start.setHours(7, 0, 0, 0);
-  const end = new Date(event.start);
+  const end = startOfDay(event.start);
   end.setHours(20, 0, 0, 0);
   return event.start < start || event.end > end;
 }
@@ -139,10 +139,9 @@ export function buildCalendarEvents(
     .map((activity) => ({
       activity,
       allDay: activity.allDay,
-      end: new Date(activity.endsAt),
+      ...(model.viewerTimezone ? activityCalendarWindow(activity, model.viewerTimezone) : { start: new Date(activity.startsAt), end: new Date(activity.endsAt) }),
       id: activity.id,
       resourceId: activity.assignedTo?.id ?? UNASSIGNED_RESOURCE_ID,
-      start: new Date(activity.startsAt),
       title: activity.title,
     }));
 }

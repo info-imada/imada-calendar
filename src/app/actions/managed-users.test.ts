@@ -54,6 +54,7 @@ function createManagedUserHarness({
     id: userId,
     name: "Ana María Torres",
     email: "ana.nueva@example.com",
+    timezone: "Europe/Madrid",
   });
   const assignmentUpdate = vi.fn().mockResolvedValue({ id: "cmrl0x4sa001480o3h9q67aac" });
   const transaction = {
@@ -73,6 +74,7 @@ function createManagedUserHarness({
         id: userId,
         name: "Ana Torres",
         email: "ana@example.com",
+        timezone: "America/Panama",
         accessStatus: "ACTIVE",
         roleAssignments: [{
           id: "cmrl0x4sa001480o3h9q67aac",
@@ -149,6 +151,7 @@ describe("managed user mutations", () => {
     const harness = createManagedUserHarness();
 
     const result = await createManagedUser({
+      timezone: "Europe/Madrid",
       accessStatus: "ACTIVE",
       email: "ana@example.com",
       name: "Ana Torres",
@@ -189,6 +192,7 @@ describe("managed user mutations", () => {
     const harness = createManagedUserHarness();
 
     await expect(createManagedUser({
+      timezone: "Europe/Madrid",
       accessStatus: "PENDING",
       email: "tecnico@example.com",
       name: "Usuario técnico",
@@ -203,6 +207,7 @@ describe("managed user mutations", () => {
     const harness = createManagedUserHarness({ actorPriority: 500, rolePriority: 500 });
 
     await expect(createManagedUser({
+      timezone: "Europe/Madrid",
       accessStatus: "ACTIVE",
       email: "peer@example.com",
       name: "Peer Admin",
@@ -228,6 +233,7 @@ describe("managed user mutations", () => {
     });
 
     await expect(createManagedUser({
+      timezone: "Europe/Madrid",
       accessStatus: "ACTIVE",
       email: "peer@example.com",
       name: "Peer Admin",
@@ -243,6 +249,7 @@ describe("managed user mutations", () => {
     harness.userCreate.mockRejectedValue({ code: "P2002" });
 
     await expect(createManagedUser({
+      timezone: "Europe/Madrid",
       accessStatus: "ACTIVE",
       email: "existing@example.com",
       name: "Existing User",
@@ -255,6 +262,7 @@ describe("managed user mutations", () => {
     const harness = createManagedUserHarness();
 
     await expect(updateManagedUser({
+      timezone: "Europe/Madrid",
       email: "ana.nueva@example.com",
       name: "Ana María Torres",
       userId,
@@ -262,8 +270,8 @@ describe("managed user mutations", () => {
 
     expect(harness.userUpdate).toHaveBeenCalledWith({
       where: { id: userId },
-      data: { email: "ana.nueva@example.com", name: "Ana María Torres" },
-      select: { email: true, id: true, name: true },
+      data: { timezone: "Europe/Madrid", email: "ana.nueva@example.com", name: "Ana María Torres" },
+      select: { email: true, id: true, name: true, timezone: true },
     });
     expect(harness.auditCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -271,8 +279,8 @@ describe("managed user mutations", () => {
         actorId,
         entityId: userId,
         metadata: {
-          before: { email: "ana@example.com", name: "Ana Torres" },
-          after: { email: "ana.nueva@example.com", name: "Ana María Torres" },
+          before: { email: "ana@example.com", name: "Ana Torres", timezone: "America/Panama" },
+          after: { email: "ana.nueva@example.com", name: "Ana María Torres", timezone: "Europe/Madrid" },
         },
       }),
     });
@@ -283,6 +291,7 @@ describe("managed user mutations", () => {
     mocks.getCurrentUser.mockResolvedValue({ id: userId });
 
     await expect(updateManagedUser({
+      timezone: "Europe/Madrid",
       email: "ana@example.com",
       name: "Ana Torres",
       userId,
@@ -297,6 +306,7 @@ describe("managed user mutations", () => {
     });
 
     const result = await updateManagedUser({
+      timezone: "Europe/Madrid",
       assignmentId: "cmrl0x4sa001480o3h9q67aac",
       email: "ana@example.com",
       name: "Ana Torres",
@@ -332,6 +342,7 @@ describe("managed user mutations", () => {
     });
 
     await expect(updateManagedUser({
+      timezone: "Europe/Madrid",
       assignmentId: "cmrl0x4sa001480o3h9q67aac",
       email: "ana@example.com",
       name: "Ana Torres",

@@ -9,7 +9,7 @@ describe("Control Horario import", () => {
   it("normalizes identities and legacy states without overtime fields", () => {
     expect(normalizeImportEmail(" ANA@EXAMPLE.COM ")).toBe("ana@example.com");
     expect(mapLegacyStatus("completada")).toBe("COMPLETED");
-    expect(mapLegacyTimezone("unknown")).toBe("America/Panama");
+    expect(() => mapLegacyTimezone("unknown")).toThrow("UNKNOWN_HISTORICAL_TIMEZONE");
   });
 
   it("reports unmapped scopes and does not mutate on dry-run", async () => {

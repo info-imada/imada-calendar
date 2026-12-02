@@ -1,5 +1,7 @@
 "use server";
 
+import { effectiveTimezone } from "@/lib/dates/timezone";
+
 import { Prisma, WorkLogStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
@@ -424,8 +426,9 @@ export async function startWorkLog(
   try {
     const result = await getPrisma().$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT id FROM calendar_users WHERE id = ${user.id} FOR UPDATE`;
-      const current = await transaction.user.findUnique({ where: { id: user.id }, select: { accessStatus: true } });
+      const current = await transaction.user.findUnique({ where: { id: user.id }, select: { accessStatus: true, timezone: true } });
       if (!current || resolveWorkLogStartMode(current) !== "IMADA") throw new WorkLogDomainError("FORBIDDEN");
+      const timezone = effectiveTimezone(current.timezone);
 
       if (activitySelection) await transaction.$queryRaw`SELECT id FROM calendar_activities WHERE id = ${activitySelection.activityId} FOR UPDATE`;
       const activity = activitySelection ? await transaction.activity.findUnique({
@@ -477,9 +480,9 @@ export async function startWorkLog(
           machineReference: activity?.partNumber ?? null,
           activityStatusBeforeStartId: activity?.statusId ?? null,
           workDate: dateOnlyUtc(
-            getWorkDate(now, user.timezone ?? "America/Panama"),
+            getWorkDate(now, timezone),
           ),
-          timezone: user.timezone ?? "America/Panama",
+          timezone,
           startedAt: now,
           status: WorkLogStatus.IN_PROGRESS,
           activeKey: user.id,

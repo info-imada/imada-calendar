@@ -36,11 +36,8 @@ import type {
   ActivityPresentation,
   ActivityWorkspaceModel,
 } from "@/features/activities/activity-types";
-import {
-  combineLocalDateAndTime,
-  endOfSelectedDay,
-  getLocalTimeValue,
-} from "@/lib/dates/form-date-time";
+import { calendarCivilDay } from "@/lib/dates/activity-time";
+import { addCivilDays, civilDateAt, effectiveTimezone, resolveCivilTime, timezoneLabel, timezoneOptions, zonedTime } from "@/lib/dates/timezone";
 import { validateActivityTimeRange } from "@/lib/dates/validate-activity-time-range";
 import { normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 import { activityMessages } from "@/messages/common";
@@ -58,15 +55,20 @@ type SelectOption = { label: string; value: string };
 
 const NONE = "NONE";
 
-function newActivityDates() {
-  const startsAt = new Date();
-  startsAt.setMinutes(0, 0, 0);
-  startsAt.setHours(startsAt.getHours() + 1);
-  const endsAt = new Date(startsAt.getTime() + 2 * 60 * 60 * 1000);
-  const recurrenceEndsAt = new Date(
-    startsAt.getTime() + 7 * 24 * 60 * 60 * 1000,
-  );
-  return { startsAt, endsAt, recurrenceEndsAt };
+function pickerDate(day: string) {
+  return new Date(`${day}T12:00:00`);
+}
+
+function pickerDay(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function newActivityDates(zone: string) {
+  const now = new Date();
+  const nextHour = new Date(now.getTime() + 3_600_000);
+  const start = new Date(nextHour.getTime() - Number(zonedTime(nextHour, zone).slice(3)) * 60_000);
+  start.setUTCSeconds(0, 0);
+  return { start, end: new Date(start.getTime() + 7_200_000) };
 }
 
 function actionErrorMessage(
@@ -154,13 +156,15 @@ function ActivityForm({
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const router = useRouter();
-  const [defaults] = useState(newActivityDates);
-  const initialStart = activity
-    ? new Date(activity.startsAt)
-    : (initialStartsAt ?? defaults.startsAt);
-  const initialEnd = activity
-    ? new Date(activity.endsAt)
-    : (initialEndsAt ?? defaults.endsAt);
+  const initialZone = effectiveTimezone(activity?.schedulingTimezone ?? activity?.series?.recurrenceRule?.timezone ?? model.viewerTimezone);
+  const [schedulingTimezone, setSchedulingTimezone] = useState(initialZone);
+  const [defaults] = useState(() => newActivityDates(initialZone));
+  const initialStart = activity ? new Date(activity.startsAt) : (initialStartsAt ?? defaults.start);
+  const initialEnd = activity ? new Date(activity.endsAt) : (initialEndsAt ?? defaults.end);
+  const initialStartDay = civilDateAt(initialStart, initialZone);
+  const initialEndDay = civilDateAt(activity?.allDay && activity.schedulingTimezone ? initialEnd.getTime() - 1 : initialEnd, initialZone);
+  const initialStartTime = zonedTime(initialStart, initialZone);
+  const initialEndTime = zonedTime(initialEnd, initialZone);
   const defaultStatus =
     model.statuses.find((status) => status.code === "PLANNED") ??
     model.statuses[0];
@@ -170,10 +174,10 @@ function ActivityForm({
 
   const [title, setTitle] = useState(activity?.title ?? "");
   const [description, setDescription] = useState(activity?.description ?? "");
-  const [startsOn, setStartsOn] = useState<Date | undefined>(initialStart);
-  const [startsTime, setStartsTime] = useState(getLocalTimeValue(initialStart));
-  const [endsOn, setEndsOn] = useState<Date | undefined>(initialEnd);
-  const [endsTime, setEndsTime] = useState(getLocalTimeValue(initialEnd));
+  const [startsOn, setStartsOn] = useState<Date | undefined>(pickerDate(initialStartDay));
+  const [startsTime, setStartsTime] = useState(initialStartTime);
+  const [endsOn, setEndsOn] = useState<Date | undefined>(pickerDate(initialEndDay));
+  const [endsTime, setEndsTime] = useState(initialEndTime);
   const [allDay, setAllDay] = useState(activity?.allDay ?? false);
   const [countryId, setCountryId] = useState(
     activity?.country.id ?? model.countries[0]?.id ?? "",
@@ -204,7 +208,7 @@ function ActivityForm({
   >("WEEKLY");
   const [recurrenceInterval, setRecurrenceInterval] = useState("1");
   const [recurrenceEndsOn, setRecurrenceEndsOn] = useState<Date | undefined>(
-    defaults.recurrenceEndsAt,
+    pickerDate(addCivilDays(initialStartDay, 7)),
   );
   const [fieldErrors, setFieldErrors] = useState<
     Record<string, string[] | undefined>
@@ -293,11 +297,30 @@ function ActivityForm({
 
     let startsAt: Date;
     let endsAt: Date;
+    let recurrenceEnd: Date | undefined;
     try {
-      startsAt = combineLocalDateAndTime(startsOn, startsTime);
-      endsAt = combineLocalDateAndTime(endsOn, endsTime);
-    } catch {
-      setFormError(activityMessages.feedback.unexpected);
+      const startDay = pickerDay(startsOn);
+      const endDay = pickerDay(endsOn);
+      const unchanged = activity && schedulingTimezone === initialZone && activity.allDay === allDay
+        && startDay === initialStartDay && endDay === initialEndDay
+        && startsTime === initialStartTime && endsTime === initialEndTime;
+      if (unchanged) {
+        startsAt = initialStart;
+        endsAt = initialEnd;
+      } else if (allDay) {
+        startsAt = new Date(calendarCivilDay(startDay, schedulingTimezone).getTime());
+        endsAt = new Date(calendarCivilDay(addCivilDays(endDay, 1), schedulingTimezone).getTime());
+      } else {
+        startsAt = resolveCivilTime(startDay, startsTime, schedulingTimezone);
+        endsAt = resolveCivilTime(endDay, endsTime, schedulingTimezone);
+      }
+      if (recurring && recurrenceEndsOn) {
+        recurrenceEnd = new Date(calendarCivilDay(addCivilDays(pickerDay(recurrenceEndsOn), 1), schedulingTimezone).getTime() - 1);
+      }
+    } catch (error) {
+      setFormError(error instanceof Error && error.message === "AMBIGUOUS_CIVIL_TIME"
+        ? "La hora seleccionada ocurre dos veces por el cambio horario. Elige otra hora."
+        : "La hora seleccionada no existe en esa fecha y zona. Elige otra hora.");
       return;
     }
 
@@ -317,6 +340,8 @@ function ActivityForm({
         startsAt,
         endsAt,
         allDay,
+        schedulingTimezone: activity && !activity.schedulingTimezone && schedulingTimezone === initialZone && activity.allDay === allDay
+          && startsAt.getTime() === initialStart.getTime() && endsAt.getTime() === initialEnd.getTime() ? undefined : schedulingTimezone,
         countryId,
         teamId: teamId === NONE ? undefined : teamId,
         typeId,
@@ -332,12 +357,12 @@ function ActivityForm({
         : await createActivity({
             ...baseInput,
             recurrence:
-              recurring && recurrenceEndsOn
+              recurring && recurrenceEnd
                 ? {
                     frequency: recurrenceFrequency,
                     interval: Number(recurrenceInterval),
-                    endsAt: endOfSelectedDay(recurrenceEndsOn),
-                    timezone: "America/Panama",
+                    endsAt: recurrenceEnd,
+                    timezone: schedulingTimezone,
                   }
                 : undefined,
           });
@@ -540,9 +565,22 @@ function ActivityForm({
               </Label>
             </div>
           }>
+            <ActivitySelectField
+              id="activity-timezone"
+              label="Zona de programación"
+              onChange={(zone) => {
+                if (!zone) return;
+                markDirty();
+                setSchedulingTimezone(zone);
+              }}
+              options={timezoneOptions.some(option => option.value === schedulingTimezone)
+                ? [...timezoneOptions]
+                : [{ value: schedulingTimezone, label: timezoneLabel(schedulingTimezone) }, ...timezoneOptions]}
+              value={schedulingTimezone}
+            />
             <div className="space-y-2">
-              <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
-                <Label className="col-span-2" htmlFor="activity-start-date">{activityMessages.form.startsAt}</Label>
+              <div className="grid min-w-0 grid-cols-1 items-center gap-x-2 gap-y-1 min-[390px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+                <Label className="min-[390px]:col-span-2" htmlFor="activity-start-date">{activityMessages.form.startsAt}</Label>
                 <ResponsiveDatePicker
                   className="control-surface min-w-0 px-2 [&_svg]:hidden min-[365px]:[&_svg]:inline"
                   id="activity-start-date"
@@ -566,8 +604,8 @@ function ActivityForm({
                 />
                 <FieldError errors={fieldErrors.startsAt} />
               </div>
-              <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
-                <Label className="col-span-2" htmlFor="activity-end-date">{activityMessages.form.endsAt}</Label>
+              <div className="grid min-w-0 grid-cols-1 items-center gap-x-2 gap-y-1 min-[390px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+                <Label className="min-[390px]:col-span-2" htmlFor="activity-end-date">{activityMessages.form.endsAt}</Label>
                 <ResponsiveDatePicker
                   className="control-surface min-w-0 px-2 [&_svg]:hidden min-[365px]:[&_svg]:inline"
                   id="activity-end-date"
@@ -771,7 +809,7 @@ function ActivityForm({
               Opciones
             </summary>
             <div className="mt-3 space-y-3 border-t border-border pt-3">
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid min-w-0 grid-cols-1 gap-2.5 min-[390px]:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="activity-part-number">
                     Número de parte (opcional)
@@ -835,7 +873,7 @@ function ActivityForm({
           type="submit"
         >
           {pending ? <LoaderCircleIcon className="animate-spin" /> : null}
-          {activityMessages.actions.save}
+          {pending ? "Guardando actividad…" : activityMessages.actions.save}
         </Button>
       </FormActions>
     </form>

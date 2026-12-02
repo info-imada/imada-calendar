@@ -53,7 +53,7 @@ export function FormSection({
   return (
     <section
       className={cn(
-        "min-w-0 space-y-4 overflow-hidden",
+        "min-w-0 space-y-4",
         surface === "card" && "rounded-xl border border-border bg-card p-4",
         surface === "plain" && "py-2",
         density === "compact" && "space-y-3",
@@ -88,7 +88,7 @@ export function FormActions({
   return (
     <div
       className={cn(
-        "sticky bottom-0 z-10 -mx-4 mt-auto flex min-w-0 flex-col-reverse gap-2 border-t border-border bg-background/96 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur *:min-h-11 *:w-full sm:flex-row sm:justify-end sm:*:w-auto",
+        "sticky bottom-0 z-10 -mx-4 mt-auto flex min-w-0 flex-row items-center gap-2 border-t border-border bg-background/96 px-4 pt-2 pb-[max(.75rem,env(safe-area-inset-bottom))] backdrop-blur *:min-h-11 *:min-w-0 *:flex-1 sm:justify-end sm:*:flex-none",
         className,
       )}
       data-slot="sticky-form-actions"
@@ -153,7 +153,7 @@ export function ResponsiveSheet({
     };
   }, [isEditor, open]);
 
-  if (presentation === "compact") {
+  if (presentation === "compact" && !isMobile) {
     return (
       <Dialog onOpenChange={onOpenChange} open={open}>
         <DialogContent aria-label={ariaLabel ?? title} className="flex max-h-[min(90dvh,38rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-md">
@@ -173,13 +173,13 @@ export function ResponsiveSheet({
         <DrawerContent
           aria-label={ariaLabel ?? title}
           className={cn(
-            "max-h-[96dvh] min-w-0 overflow-hidden",
+            "max-h-[96dvh] min-w-0 overflow-hidden pb-[env(safe-area-inset-bottom)]",
             mobileMode === "fullscreen" &&
               "h-dvh! max-h-dvh! rounded-none! border-0!",
           )}
           data-scroll-surface="responsive"
         >
-          <DrawerHeader className="relative shrink-0 min-w-0 shrink-0 gap-1 border-b border-border pr-12 text-left *:min-w-0">
+          <DrawerHeader className="relative min-w-0 shrink-0 gap-1 border-b border-border px-4 py-3 pr-12 text-left *:min-w-0">
             {eyebrow ? <p className="label-overline">{eyebrow}</p> : null}
             <DrawerTitle className={cn(heading && "label-overline")}>
               {title}
@@ -208,7 +208,10 @@ export function ResponsiveSheet({
   }
 
   return (
-    <Sheet onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete} open={open}>
+    <Sheet onOpenChange={(nextOpen, details) => {
+      if (isEditor && !nextOpen && (details.reason === "outside-press" || details.reason === "focus-out")) return;
+      onOpenChange(nextOpen);
+    }} onOpenChangeComplete={onOpenChangeComplete} open={open}>
       <SheetContent
         aria-label={ariaLabel ?? title}
         ref={isEditor ? attachEditor : undefined}

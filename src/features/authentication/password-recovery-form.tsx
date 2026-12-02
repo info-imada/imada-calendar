@@ -1,6 +1,6 @@
 "use client";
 
-import { EyeIcon, EyeOffIcon } from "lucide-react";
+import { EyeIcon, EyeOffIcon, LoaderCircleIcon } from "lucide-react";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { requestHistoricalPasswordRecovery, resetHistoricalPassword } from "@/app/actions/password-recovery";
 import { Button } from "@/components/ui/button";
@@ -99,7 +99,8 @@ export function PasswordRecoveryForm() {
         {hasToken ? <p id="recovery-password-help" className="text-xs leading-5 text-muted-foreground">Usa al menos 12 caracteres. Evita contraseñas que ya uses en otros servicios.</p> : null}
         {hasToken && confirmation && confirmation !== password ? <p role="alert" className="text-sm text-destructive">Las contraseñas no coinciden.</p> : null}
         <Button type="submit" className="h-12 w-full" disabled={pending || (hasToken && (password.length < 12 || password !== confirmation))}>
-          {pending ? "Procesando…" : hasToken ? "Cambiar contraseña" : "Enviar enlace"}
+          {pending ? <LoaderCircleIcon aria-hidden="true" className="animate-spin" /> : null}
+          {pending ? hasToken ? "Actualizando contraseña…" : "Enviando solicitud…" : hasToken ? "Cambiar contraseña" : "Enviar enlace"}
         </Button>
       </form>}
       {message && <p className="mt-4 rounded-lg border border-border bg-muted p-3 text-sm leading-6" role={message.error ? "alert" : "status"}>{message.text}</p>}

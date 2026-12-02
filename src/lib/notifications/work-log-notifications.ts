@@ -118,7 +118,7 @@ export async function queueWorkLogNotification(
         customer: workLog!.customer?.name ?? null,
         location: workLog!.customerLocation?.name ?? workLog!.location,
         reference: workLog!.machineReference,
-        workDate: workLog!.workDate.toISOString(),
+        workDate: workLog!.workDate.toISOString().slice(0, 10),
         timezone: workLog!.timezone,
         startedAt: workLog!.startedAt.toISOString(),
         endedAt: workLog!.endedAt?.toISOString() ?? null,

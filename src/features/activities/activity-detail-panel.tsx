@@ -1,5 +1,8 @@
 "use client";
 
+import { civilDateAt, effectiveTimezone, formatCivilDate, formatUtcOffset, timezoneLabel } from "@/lib/dates/timezone";
+import { formatDateTime } from "@/lib/presentation/formatters";
+
 import { ActivityEntries } from "./activity-entries";
 import { PagedCollection } from "@/components/product/paged-collection";
 import {
@@ -310,8 +313,8 @@ export function ActivityDetailPanel({
                   {
                     label: "Horario",
                     value: activity.allDay
-                      ? `${formatActivityDate(activity.startsAt)} – ${formatActivityDate(activity.endsAt)} · Todo el día`
-                      : `${formatActivityDateTime(activity.startsAt)} – ${formatActivityDateTime(activity.endsAt)}`,
+                      ? `${scheduledActivityDay(activity.startsAt, activity)} – ${scheduledActivityDay(activity.endsAt, activity, true)} · Todo el día`
+                      : `${scheduledActivityTime(activity.startsAt, activity)} – ${scheduledActivityTime(activity.endsAt, activity)}`,
                   },
                   {
                     label: "Técnico",
@@ -442,7 +445,7 @@ export function ActivityDetailPanel({
                         };
                         const plural = rule.interval === 1 ? "" : "s";
                         const end = rule.endsAt
-                          ? formatActivityDate(rule.endsAt)
+                          ? formatCivilDate(civilDateAt(rule.endsAt, rule.timezone))
                           : "sin fecha de fin";
 
                         return `${recurrence.label} · cada ${rule.interval} ${recurrence.unit}${plural} · hasta ${end}`;
@@ -649,4 +652,14 @@ export function ActivityDetailPanel({
       </Dialog>
     </>
   );
+}
+
+function scheduledActivityTime(value: string, activity: ActivityPresentation) {
+  const zone = effectiveTimezone(activity.schedulingTimezone ?? activity.series?.recurrenceRule?.timezone);
+  return `${formatDateTime(value, zone)} (${timezoneLabel(zone)}, ${formatUtcOffset(value, zone)})`;
+}
+
+function scheduledActivityDay(value: string, activity: ActivityPresentation, end = false) {
+  if (!activity.schedulingTimezone) return formatActivityDate(value);
+  return formatCivilDate(civilDateAt(new Date(value).getTime() - Number(end), activity.schedulingTimezone));
 }

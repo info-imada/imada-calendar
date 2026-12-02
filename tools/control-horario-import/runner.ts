@@ -1,3 +1,4 @@
+import { civilDateAt } from "../../src/lib/dates/timezone";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -17,7 +18,7 @@ export async function runControlHorarioImport({ mode, source, prisma }: ImportOp
   const validIssues = new Set(report.unmapped);
   if (mode === "dry-run") {
     report.skipped = report.unmapped.length;
-    report.created = source.workLogs.filter((item) => !validIssues.has(`workLog:${item.id}:scope`) && !validIssues.has(`workLog:${item.id}:time`)).length;
+    report.created = source.workLogs.filter((item) => ![...validIssues].some(issue => issue.startsWith(`workLog:${item.id}:`))).length;
     return report;
   }
   const database = prisma ?? (await import("../../src/lib/prisma")).getPrisma();
@@ -44,7 +45,7 @@ export async function runControlHorarioImport({ mode, source, prisma }: ImportOp
       const existing = await transaction.user.findUnique({ where: { email }, select: { id: true } });
       const user = existing
         ? await transaction.user.update({ where: { id: existing.id }, data: { name: legacyUser.name ?? undefined }, select: { id: true } })
-        : await transaction.user.create({ data: { email, name: legacyUser.name ?? email, accessStatus: "PENDING" }, select: { id: true } });
+        : await transaction.user.create({ data: { email, name: legacyUser.name ?? email, accessStatus: "PENDING", timezone: mapLegacyTimezone(legacyUser.timezone) }, select: { id: true } });
       userMap.set(email, user.id);
       if (existing) report.updated++;
       else report.created++;
@@ -64,10 +65,12 @@ export async function runControlHorarioImport({ mode, source, prisma }: ImportOp
         : null;
       const startedAt = new Date(legacy.startedAt);
       const endedAt = legacy.endedAt ? new Date(legacy.endedAt) : null;
+      const timezone = mapLegacyTimezone(legacy.timezone);
+      const civilDay = legacy.workDate ?? civilDateAt(startedAt, timezone);
       const imported = await transaction.workLog.upsert({
         where: { legacySource_legacyId: { legacySource: LEGACY_SOURCE, legacyId: legacy.id } },
-        update: { userId, countryId: scope.id, teamId: scope.teamId, customerId, customerLocationId: customerLocation?.id ?? null, startedAt, endedAt, durationMinutes: legacy.durationMinutes ?? (endedAt ? Math.floor((endedAt.getTime() - startedAt.getTime()) / 60_000) : null), status: mapLegacyStatus(legacy.status), timezone: mapLegacyTimezone(legacy.timezone), machineReference: legacy.reference ?? null, location: legacy.locationName ?? null, description: legacy.description ?? null, activeKey: null },
-        create: { userId, countryId: scope.id, teamId: scope.teamId, customerId, customerLocationId: customerLocation?.id ?? null, workDate: new Date(`${startedAt.toISOString().slice(0, 10)}T00:00:00.000Z`), startedAt, endedAt, durationMinutes: legacy.durationMinutes ?? (endedAt ? Math.floor((endedAt.getTime() - startedAt.getTime()) / 60_000) : null), status: mapLegacyStatus(legacy.status), timezone: mapLegacyTimezone(legacy.timezone), machineReference: legacy.reference ?? null, location: legacy.locationName ?? null, description: legacy.description ?? null, activeKey: null, legacySource: LEGACY_SOURCE, legacyId: legacy.id },
+        update: { userId, countryId: scope.id, teamId: scope.teamId, customerId, customerLocationId: customerLocation?.id ?? null, startedAt, endedAt, durationMinutes: legacy.durationMinutes ?? (endedAt ? Math.floor((endedAt.getTime() - startedAt.getTime()) / 60_000) : null), status: mapLegacyStatus(legacy.status), timezone, machineReference: legacy.reference ?? null, location: legacy.locationName ?? null, description: legacy.description ?? null, activeKey: null },
+        create: { userId, countryId: scope.id, teamId: scope.teamId, customerId, customerLocationId: customerLocation?.id ?? null, workDate: new Date(`${civilDay}T00:00:00.000Z`), startedAt, endedAt, durationMinutes: legacy.durationMinutes ?? (endedAt ? Math.floor((endedAt.getTime() - startedAt.getTime()) / 60_000) : null), status: mapLegacyStatus(legacy.status), timezone, machineReference: legacy.reference ?? null, location: legacy.locationName ?? null, description: legacy.description ?? null, activeKey: null, legacySource: LEGACY_SOURCE, legacyId: legacy.id },
         select: { id: true },
       });
       for (const attachment of legacy.attachments ?? []) {

@@ -1,3 +1,4 @@
+import { effectiveTimezone } from "@/lib/dates/timezone";
 const activityStatusLabels: Record<string, string> = {
   PLANNED: "Planificada",
   IN_PROGRESS: "En progreso",
@@ -68,7 +69,7 @@ export function formatDate(value: Date | string, timezone = "America/Panama") {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
-    timeZone: timezone,
+    timeZone: effectiveTimezone(timezone),
   }).formatToParts(validDate(value));
   const byType = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return `${byType.day}/${byType.month}/${byType.year}`;
@@ -82,7 +83,7 @@ export function formatDateTime(value: Date | string, timezone = "America/Panama"
     hour: "2-digit",
     minute: "2-digit",
     hour12: true,
-    timeZone: timezone,
+    timeZone: effectiveTimezone(timezone),
   }).formatToParts(validDate(value));
   const byType = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   const dayPeriod = byType.dayPeriod?.trim().toLowerCase();

@@ -382,6 +382,7 @@ model Activity {
   startsAt                  DateTime
   endsAt                    DateTime
   allDay                    Boolean                    @default(false)
+  schedulingTimezone        String?                    @db.VarChar(64)
   countryId                 String
   country                   Country                    @relation(fields: [countryId], references: [id])
   teamId                    String?

@@ -351,12 +351,16 @@ export function WorkLogForm({
             Volver a la actividad
           </Link>
         ) : null}
-        <Link
-          className="font-medium text-primary underline underline-offset-4"
-          href={`/work-logs?record=${encodeURIComponent(completedRecord.historyId)}`}
-        >
-          Ver registro completado
-        </Link>
+        {pending ? (
+          <span role="status">Preparando historial…</span>
+        ) : (
+          <Link
+            className="font-medium text-primary underline underline-offset-4"
+            href={`/work-logs?record=${encodeURIComponent(completedRecord.historyId)}`}
+          >
+            Ver registro completado
+          </Link>
+        )}
       </AlertDescription>
     </Alert>
   ) : null;
@@ -718,7 +722,7 @@ export function WorkLogForm({
       {canSave ||
       canFinish ||
       canComplete ? (
-        <FormActions className={contextual ? "bottom-0 mx-0 sm:items-center xl:col-span-2" : "bottom-[calc(4.5rem+env(safe-area-inset-bottom))] mx-0 md:bottom-0 sm:items-center xl:col-span-2"}>
+        <FormActions className={contextual ? "bottom-0 mx-0 flex-col! sm:flex-row! sm:items-center xl:col-span-2" : "bottom-[calc(4.5rem+env(safe-area-inset-bottom))] mx-0 flex-col! md:bottom-0 sm:flex-row! sm:items-center xl:col-span-2"}>
           {hasUnsavedChanges && <p className="flex items-center justify-center text-xs text-muted-foreground sm:mr-auto sm:justify-start" role="status">Cambios sin guardar</p>}
           {canSave ? (
             <Button disabled={pending} type="submit" variant="outline">

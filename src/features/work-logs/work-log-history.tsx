@@ -1,5 +1,7 @@
 "use client";
 
+import { formatCivilDate } from "@/lib/dates/timezone";
+
 import { ChevronRightIcon, DownloadIcon, ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -29,7 +31,6 @@ import type {
   WorkLogPresentation,
 } from "@/features/work-logs/work-log-types";
 import {
-  formatDate,
   formatDuration,
   formatWorkLogStatus,
   normalizeCustomerDisplayName,
@@ -172,14 +173,14 @@ export function WorkLogHistory({
       {model.items.map((item) => (
         <li className="min-w-0" key={item.historyId}>
           <button
-            aria-label={`Ver detalle de ${referenceLabel(item) ?? item.id} · ${customerLabel(item) ?? "Sin cliente"} · ${formatDate(item.workDate, item.timezone)} · ${formatWorkLogStatus(item.status)}`}
+            aria-label={`Ver detalle de ${referenceLabel(item) ?? item.id} · ${customerLabel(item) ?? "Sin cliente"} · ${formatCivilDate(item.workDate)} · ${formatWorkLogStatus(item.status)}`}
             className="flex min-h-20 w-full min-w-0 items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:px-4"
             onClick={() => setSelectedHistoryId(item.historyId)}
             type="button"
           >
             <span className="min-w-0 flex-1 space-y-1">
               <span className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">{formatDate(item.workDate, item.timezone)}</span>
+                <span className="text-xs text-muted-foreground">{formatCivilDate(item.workDate)}</span>
                 <Badge className={statusClass(item.status)} variant="outline">{formatWorkLogStatus(item.status)}</Badge>
               </span>
               <span className="block wrap-anywhere text-sm font-semibold">{customerLabel(item) ?? "Sin cliente"}</span>
@@ -216,7 +217,7 @@ export function WorkLogHistory({
               className={item.historyId === selectedHistoryId ? "bg-primary/5" : undefined}
               key={item.historyId}
             >
-              <TableCell className="px-3 py-3 tabular-nums">{formatDate(item.workDate, item.timezone)}</TableCell>
+              <TableCell className="px-3 py-3 tabular-nums">{formatCivilDate(item.workDate)}</TableCell>
               <TableCell className="px-3 py-3">{item.technician.name ?? item.technician.email}</TableCell>
               <TableCell className="max-w-48 truncate px-3 py-3">{customerLabel(item) ?? "—"}</TableCell>
               <TableCell className="max-w-48 truncate px-3 py-3" title={item.machineReference ?? undefined}>{referenceLabel(item) ?? "—"}</TableCell>
@@ -247,7 +248,7 @@ export function WorkLogHistory({
           showClear={Boolean(model.items.length)}
           value={filters}
         />
-        <div className="flex flex-wrap gap-2 md:shrink-0">
+        <div className="grid grid-cols-2 gap-2 [&>button]:min-w-0 sm:flex sm:flex-wrap md:shrink-0">
           <Button
             aria-label="Actualizar historial ahora"
             onClick={() => router.refresh()}

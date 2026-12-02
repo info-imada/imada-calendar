@@ -868,8 +868,9 @@ export async function createManagedUser(
           credentialAuthority: "NATIVE",
           email: parsed.data.email,
           name: parsed.data.name,
+          timezone: parsed.data.timezone,
         },
-        select: { accessStatus: true, email: true, id: true, name: true },
+        select: { accessStatus: true, email: true, id: true, name: true, timezone: true },
       });
       const scopeKey = scopeKeyFor(scope);
       const assignment = await transaction.userRoleAssignment.create({
@@ -900,6 +901,7 @@ export async function createManagedUser(
             accessStatus: user.accessStatus,
             email: user.email,
             name: user.name,
+            timezone: user.timezone,
           }),
         },
         select: { id: true },
@@ -972,6 +974,7 @@ export async function updateManagedUser(
             email: true,
             id: true,
             name: true,
+            timezone: true,
             roleAssignments: {
               select: {
                 id: true,
@@ -1017,8 +1020,8 @@ export async function updateManagedUser(
       }
       const user = await transaction.user.update({
         where: { id: existing.id },
-        data: { email: parsed.data.email, name: parsed.data.name },
-        select: { email: true, id: true, name: true },
+        data: { email: parsed.data.email, name: parsed.data.name, timezone: parsed.data.timezone },
+        select: { email: true, id: true, name: true, timezone: true },
       });
 
       const accessInput =
@@ -1218,8 +1221,8 @@ export async function updateManagedUser(
           entityId: user.id,
           action: "UPDATE_MANAGED_USER",
           metadata: mutationMetadata(
-            { email: existing.email, name: existing.name, ...(assignmentBefore ? { assignment: assignmentBefore } : {}) },
-            { email: user.email, name: user.name, ...(assignmentAfter ? { assignment: assignmentAfter } : {}) },
+            { email: existing.email, name: existing.name, timezone: existing.timezone, ...(assignmentBefore ? { assignment: assignmentBefore } : {}) },
+            { email: user.email, name: user.name, timezone: user.timezone, ...(assignmentAfter ? { assignment: assignmentAfter } : {}) },
           ),
         },
       });

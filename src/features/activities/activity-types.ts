@@ -46,6 +46,7 @@ export type ActivityPresentation = {
   startsAt: string;
   endsAt: string;
   allDay: boolean;
+  schedulingTimezone?: string | null;
   country: Omit<ActivityCountry, "teams">;
   team: { id: string; name: string } | null;
   customer?: ActivityCustomer | null;
@@ -93,6 +94,7 @@ export type ActivityPresentation = {
 export type ActivityWorkspaceModel = {
   supportsServerSearch?: boolean;
   currentUserId: string;
+  viewerTimezone?: string;
   canCreate: boolean;
   activities: ActivityPresentation[];
   countries: ActivityCountry[];

@@ -72,7 +72,7 @@ describe("product presentation components", () => {
     expect(screen.getByTestId("page-header-actions")).toHaveAttribute("data-primary-action", "true");
   });
 
-  it("makes primary page actions full-width on narrow screens", () => {
+  it("keeps primary actions reachable without forcing every action onto a new row", () => {
     render(
       <PageHeader
         actions={<button type="button">Nueva actividad</button>}
@@ -81,7 +81,7 @@ describe("product presentation components", () => {
       />,
     );
 
-    expect(screen.getByTestId("page-header-actions")).toHaveClass("*:w-full", "sm:*:w-auto");
+    expect(screen.getByTestId("page-header-actions")).toHaveClass("*:flex-1", "sm:*:flex-none");
   });
 
   it("separates toolbar context from controls without a card surface", () => {

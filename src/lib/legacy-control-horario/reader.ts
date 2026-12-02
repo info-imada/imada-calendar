@@ -1,4 +1,5 @@
 import "server-only";
+import { effectiveTimezone } from "@/lib/dates/timezone";
 
 import type { HistoryBoundary } from "@/lib/work-logs/history-cursor";
 import { confirmedSharedAttachmentSql } from "@/lib/control-horario/attachment-confirmation";
@@ -207,7 +208,7 @@ function getPool() {
 
 function iso(value: LegacyDateValue) {
   if (!value) return null;
-  const date = value instanceof Date ? value : new Date(value);
+  const date = value instanceof Date ? value : new Date(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value) ? value.replace(" ", "T") + "Z" : value);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
@@ -218,9 +219,7 @@ function workDate(value: LegacyDateValue) {
 }
 
 function validTimezone(value: string | null) {
-  return value === "Europe/Madrid" || value === "America/Panama"
-    ? value
-    : "America/Panama";
+  return effectiveTimezone(value);
 }
 
 export function normalizeLegacyPasswordHash(value: string) {

@@ -9,14 +9,16 @@ import {
   endOfWeek,
   endOfMonth,
   format,
-  getDay,
-  parse,
   startOfWeek,
   startOfMonth,
   startOfDay,
   isSameDay,
 } from "date-fns";
 import { es } from "date-fns/locale";
+import { TZDate } from "@date-fns/tz";
+import { DateTime } from "luxon";
+import { calendarCivilDay, pickerCivilDay } from "@/lib/dates/activity-time";
+import { effectiveTimezone, timezoneLabel } from "@/lib/dates/timezone";
 import {
   CalendarDaysIcon,
   ClipboardCheckIcon,
@@ -30,7 +32,7 @@ import {
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   Calendar as BigCalendar,
-  dateFnsLocalizer,
+  luxonLocalizer,
   type DateHeaderProps,
   type EventProps,
   type SlotInfo,
@@ -98,13 +100,17 @@ function subscribeCalendarNavigation(callback: () => void) {
 function calendarNavigationSnapshot() { return window.location.search; }
 function calendarServerNavigationSnapshot() { return ""; }
 
-const localizer = dateFnsLocalizer({
-  format,
-  getDay,
-  locales: { es },
-  parse,
-  startOfWeek: (date: Date) => startOfWeek(date, { locale: es }),
-});
+function calendarLocalizer(zone: string | undefined) {
+  const localizer = luxonLocalizer({
+    fromJSDate: (date: Date) => DateTime.fromJSDate(date, { zone }),
+    local: () => DateTime.now().setZone(zone ?? "local"),
+    min: DateTime.min,
+    max: DateTime.max,
+  }, { firstDayOfWeek: 1 });
+  // The localizer already performs day arithmetic in the selected zone.
+  // Avoid subtracting a day when that zone is ahead of the browser.
+  return Object.assign(localizer, { segmentOffset: 0 });
+}
 
 const messages = {
   allDay: "Todo el día",
@@ -212,7 +218,7 @@ function CompactEventList({ events, onOpen, overlaps }: {
           variant="ghost"
         >
           <span className="w-16 shrink-0 text-xs tabular-nums text-muted-foreground">
-            {event.allDay ? "Todo el día" : <><time dateTime={event.start.toISOString()}>{format(event.start, "HH:mm")}</time><span className="block">–{format(event.end, "HH:mm")}</span></>}
+            {event.allDay ? "Todo el día" : <><time dateTime={event.activity.startsAt}>{format(event.start, "HH:mm")}</time><span className="block">–{format(event.end, "HH:mm")}</span></>}
           </span>
           <span className="min-w-0 flex-1 space-y-1">
             <span className="block break-words font-medium">{normalizeActivityTitle(event.title)}</span>
@@ -285,9 +291,12 @@ export function CalendarWorkspace({
   model: ActivityWorkspaceModel;
 }) {
   const isMobile = useIsMobile();
-  const [fallbackDate] = useState(() => initialDate ? new Date(initialDate) : getInitialDate(model));
+  const zone = model.viewerTimezone;
+  const localizer = useMemo(() => calendarLocalizer(zone), [zone]);
+  const [initialInstant] = useState(() => initialDate ? new Date(initialDate) : getInitialDate(model));
+  const fallbackDate = useMemo(() => zone ? new TZDate(initialInstant.getTime(), zone) : initialInstant, [initialInstant, zone]);
   const query = useSyncExternalStore(subscribeCalendarNavigation, calendarNavigationSnapshot, calendarServerNavigationSnapshot);
-  const navigation = useMemo(() => parseCalendarNavigation(query, fallbackDate, initialMode), [query, fallbackDate, initialMode]);
+  const navigation = useMemo(() => parseCalendarNavigation(query, fallbackDate, initialMode, zone), [query, fallbackDate, initialMode, zone]);
   const { date, filters, mode } = navigation;
   const { countryId, technicianId, search } = filters;
   const [showFullDay, setShowFullDay] = useState(false);
@@ -304,8 +313,8 @@ export function CalendarWorkspace({
     : mode === "week"
       ? { start: startOfWeek(date, { locale: es }), end: addWeeks(startOfWeek(date, { locale: es }), 1) }
       : { start: startOfDay(date), end: addDays(startOfDay(date), 1) };
-  const periodStart = periodRange.start.toISOString();
-  const periodEnd = periodRange.end.toISOString();
+  const periodStart = new Date(periodRange.start.getTime()).toISOString();
+  const periodEnd = new Date(periodRange.end.getTime()).toISOString();
   const remotePeriod = Boolean(model.supportsServerSearch && mode !== "agenda");
   const [periodRevision, retryPeriod] = useState(0);
   const [period, setPeriod] = useState<{
@@ -337,7 +346,8 @@ export function CalendarWorkspace({
   }
 
   function setDate(next: Date | ((current: Date) => Date)) {
-    updateNavigation({ date: typeof next === "function" ? next(date) : next });
+    const value = typeof next === "function" ? next(date) : next;
+    updateNavigation({ date: zone ? new TZDate(value.getTime(), zone) : value });
   }
 
   function changeMode(nextMode: string) {
@@ -378,7 +388,7 @@ export function CalendarWorkspace({
     }
     return groups;
   }, [mode, visibleEvents]);
-  const searchReady = useClientReady();
+  const clientReady = useClientReady();
   const activeFilterCount = countCalendarFilters(filters);
   const secondaryFilterCount = countCalendarFilters({ ...filters, search: "" });
   const outsideHoursCount = visibleEvents.filter(isOutsideOperatingHours).length;
@@ -398,7 +408,7 @@ export function CalendarWorkspace({
 
   function openCreate(start?: Date, end?: Date) {
     const nextStart = start ?? (() => {
-      const value = new Date(date);
+      const value = startOfDay(date);
       value.setHours(9, 0, 0, 0);
       return value;
     })();
@@ -415,7 +425,7 @@ export function CalendarWorkspace({
   return (
     <PageContainer className="workspace-page w-full gap-3 md:gap-4">
       <header className="flex min-w-0 items-center justify-between gap-2">
-        <h1 className="page-heading-compact">Calendario</h1>
+        <div><h1 className="page-heading-compact">Calendario</h1>{zone && <p className="text-xs text-muted-foreground">Hora de {timezoneLabel(effectiveTimezone(zone))}</p>}</div>
         {model.canCreate ? (
           <Button className="min-h-11 px-3" aria-label="Nueva actividad" disabled={noCatalog} onClick={() => openCreate()}>
             <PlusIcon aria-hidden="true" />
@@ -439,7 +449,7 @@ export function CalendarWorkspace({
             onValueChange={changeMode}
             value={mode}
           >
-            <TabsList aria-label="Vista del calendario" variant="line" className="grid w-full grid-cols-4 gap-0 border-b p-0 md:inline-flex md:w-fit">
+            <TabsList aria-label="Vista del calendario" variant="line" className="grid w-full grid-cols-4 gap-0 border-b p-0 max-[359px]:[&_svg]:hidden md:inline-flex md:w-fit">
               <TabsTrigger className="min-h-11 rounded-none px-1 text-xs data-active:border-transparent data-active:font-semibold after:bg-brand md:px-4 md:text-sm" value="agenda"><ClipboardCheckIcon aria-hidden="true" />Agenda</TabsTrigger>
               <TabsTrigger className="min-h-11 rounded-none px-1 text-xs data-active:border-transparent data-active:font-semibold after:bg-brand md:px-4 md:text-sm" value="month"><CalendarDaysIcon aria-hidden="true" />Mes</TabsTrigger>
               <TabsTrigger className="min-h-11 rounded-none px-1 text-xs data-active:border-transparent data-active:font-semibold after:bg-brand md:px-4 md:text-sm" value="week"><Clock3Icon aria-hidden="true" />Semana</TabsTrigger>
@@ -452,7 +462,7 @@ export function CalendarWorkspace({
         controlsClassName="grid grid-cols-[minmax(0,1fr)_auto] border-0 pt-0 md:flex md:flex-nowrap"
       >
         {mode !== "agenda" ? <>
-          <Input disabled={!searchReady} aria-label="Buscar actividades" className="w-full md:w-auto md:flex-1 xl:max-w-sm" onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))} placeholder="Buscar actividad, cliente o técnico" type="search" value={search} />
+          <Input disabled={!clientReady} aria-label="Buscar actividades" className="w-full md:w-auto md:flex-1 xl:max-w-sm" onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))} placeholder="Buscar actividad, cliente o técnico" type="search" value={search} />
           <FilterBar
           activeCount={secondaryFilterCount}
           triggerClassName="md:w-auto md:shrink-0"
@@ -505,7 +515,7 @@ export function CalendarWorkspace({
                 <Badge variant="outline">{technicianCount} {technicianCount === 1 ? "técnico con actividad" : "técnicos con actividad"}{dayEventsByTechnician.has(UNASSIGNED_RESOURCE_ID) ? " · Sin asignar" : ""}</Badge>
               ) : null}
               {mode === "technician" ? <Button aria-pressed={compareTechnicians} className="min-h-11 xl:min-h-9" onClick={() => setCompareTechnicians((current) => !current)} size="sm" variant="outline">Comparar horarios</Button> : null}
-              {!isMobile && (mode === "month" || mode === "week") ? <Button aria-pressed={showDailyList} onClick={() => setShowDailyList((current) => !current)} size="sm" variant="outline">Lista diaria</Button> : null}
+              {!isMobile && (mode === "month" || mode === "week") ? <Button aria-pressed={showDailyList} disabled={!clientReady} onClick={() => setShowDailyList((current) => !current)} size="sm" variant="outline">Lista diaria</Button> : null}
               {!compactSchedule && mode === "week" ? <Button aria-label={showFullDay ? "Mostrar horario operativo" : "Mostrar día completo"} onClick={() => setShowFullDay((current) => !current)} size="sm" variant="ghost">{showFullDay ? "Horario operativo" : "Ver día completo"}</Button> : null}
             </div>
           </div>
@@ -560,7 +570,7 @@ export function CalendarWorkspace({
               modifiersClassNames={{ scheduled: "underline decoration-primary decoration-2 underline-offset-4" }}
               month={date}
               onMonthChange={setDate}
-              onSelect={(nextDate) => { if (nextDate) setDate(nextDate); }}
+              onSelect={(nextDate) => { if (nextDate) setDate(zone ? calendarCivilDay(pickerCivilDay(nextDate), zone, 12) : nextDate); }}
               required
               selected={date}
             />
@@ -611,9 +621,9 @@ export function CalendarWorkspace({
               events={searchedEvents}
               formats={calendarFormats}
               localizer={localizer}
-              min={new Date(1970, 0, 1, showFullDay ? 0 : 7)}
-              max={new Date(1970, 0, 1, showFullDay ? 23 : 19, 59)}
-              scrollToTime={new Date(1970, 0, 1, 8)}
+              min={zone ? calendarCivilDay("2026-01-01", zone, showFullDay ? 0 : 7) : new Date(1970, 0, 1, showFullDay ? 0 : 7)}
+              max={zone ? new TZDate(2026, 0, 1, showFullDay ? 23 : 19, 59, zone) : new Date(1970, 0, 1, showFullDay ? 23 : 19, 59)}
+              scrollToTime={zone ? calendarCivilDay("2026-01-01", zone, 8) : new Date(1970, 0, 1, 8)}
               longPressThreshold={180}
               messages={messages}
               onDrillDown={(nextDate) => {

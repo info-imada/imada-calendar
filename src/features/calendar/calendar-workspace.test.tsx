@@ -73,7 +73,7 @@ vi.mock("react-big-calendar", () => ({
         : null}
     </div>
   ),
-  dateFnsLocalizer: () => ({}),
+  luxonLocalizer: () => ({}),
 }));
 vi.mock("@/features/activities/activity-form-panel", () => ({
   ActivityFormPanel: ({

@@ -1,13 +1,21 @@
+import { normalizeTimezone } from "@/lib/dates/timezone";
 import { RecurrenceFrequency } from "@prisma/client";
 import { z } from "zod";
 
 import { errorMessages } from "@/messages/errors";
 
+const ianaZone = z.string().max(64).transform((value, ctx) => {
+  const zone = normalizeTimezone(value);
+  if (zone) return zone;
+  ctx.addIssue({ code: "custom", message: "Zona horaria inválida." });
+  return z.NEVER;
+});
+
 const recurrenceInputSchema = z.object({
   frequency: z.nativeEnum(RecurrenceFrequency),
   interval: z.coerce.number().int().min(1).max(12),
   endsAt: z.coerce.date(),
-  timezone: z.string().trim().min(1).max(64).default("America/Panama"),
+  timezone: ianaZone.optional(),
 });
 
 // Calendar's bootstrap catalogs intentionally use stable, readable keys while
@@ -21,6 +29,7 @@ const activityFields = {
   startsAt: z.coerce.date(),
   endsAt: z.coerce.date(),
   allDay: z.boolean().default(false),
+  schedulingTimezone: ianaZone.optional(),
   countryId: referenceIdSchema,
   teamId: referenceIdSchema.optional(),
   customerId: referenceIdSchema.optional(),
