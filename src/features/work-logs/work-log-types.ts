@@ -39,6 +39,7 @@ export type WorkLogAttachmentPresentation = {
 
 export type JourneyActivity = {
   id: string;
+  updatedAt: string;
   title: string;
   description: string | null;
   partNumber: string | null;

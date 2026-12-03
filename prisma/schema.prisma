@@ -54,6 +54,9 @@ enum EmailDeliveryStatus {
   SENT
   FAILED
   SKIPPED
+  KEYED_PROCESSING
+  KEYED_RETRY
+  REVIEW_REQUIRED
 }
 
 enum OverrideEffect {
@@ -609,6 +612,8 @@ model EmailNotification {
   lockedAt      DateTime?
   sentAt        DateTime?
   providerId    String?
+  providerFirstAttemptAt DateTime?
+  providerRequest        Bytes?              @db.LongBlob
   lastError     String?             @db.Text
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt

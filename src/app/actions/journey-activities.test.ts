@@ -40,13 +40,13 @@ describe("saveJourneyActivity", () => {
     mocks.permissions.mockResolvedValue({ can: () => true, sources: {} });
     const catalog = { findFirst: vi.fn().mockResolvedValue({ id: "id" }) };
     mocks.transaction.mockImplementation((callback) => callback({
-      activity: { findUnique: find, create: write, update, findUniqueOrThrow: get },
+      activity: { findUnique: find, create: write, updateMany: update, findUniqueOrThrow: get },
       customer: catalog, activityType: catalog, priority: catalog, activityStatus: catalog,
       auditLog: { create: audit },
     }));
-    get.mockResolvedValue({ id: input.activityId, journeyEvidence: [] });
-    write.mockResolvedValue({ id: input.activityId, journeyEvidence: [] });
-    update.mockResolvedValue({ id: input.activityId, journeyEvidence: [] });
+    get.mockResolvedValue({ id: input.activityId, updatedAt: workLog.startedAt, journeyEvidence: [] });
+    write.mockResolvedValue({ id: input.activityId, updatedAt: workLog.startedAt, journeyEvidence: [] });
+    update.mockResolvedValue({ count: 1 });
   });
 
   it("uses the owner and territory of the locked journey and does not duplicate a retried draft", async () => {
@@ -62,10 +62,10 @@ describe("saveJourneyActivity", () => {
 
   it("edits the same activity and rejects editing an activity from another journey", async () => {
     find.mockResolvedValueOnce({ journeyId: input.journeyId, status: { code: "COMPLETED" } });
-    expect(await saveJourneyActivity({ ...input, edit: true })).toMatchObject({ ok: true });
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: input.activityId } }));
+    expect(await saveJourneyActivity({ ...input, edit: true, expectedUpdatedAt: workLog.startedAt.toISOString() })).toMatchObject({ ok: true });
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: input.activityId, journeyId: input.journeyId, updatedAt: workLog.startedAt } }));
     find.mockResolvedValueOnce({ journeyId: "another" });
-    expect(await saveJourneyActivity({ ...input, edit: true })).toEqual({ ok: false, reason: "CONFLICT" });
+    expect(await saveJourneyActivity({ ...input, edit: true, expectedUpdatedAt: workLog.startedAt.toISOString() })).toEqual({ ok: false, reason: "CONFLICT" });
     expect(update).toHaveBeenCalledTimes(1);
   });
 

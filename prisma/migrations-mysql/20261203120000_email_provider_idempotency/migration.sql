@@ -1,0 +1,4 @@
+ALTER TABLE `calendar_email_notifications`
+    MODIFY `status` ENUM('PENDING', 'PROCESSING', 'SENT', 'FAILED', 'SKIPPED', 'KEYED_PROCESSING', 'KEYED_RETRY', 'REVIEW_REQUIRED') NOT NULL DEFAULT 'PENDING',
+    ADD COLUMN `providerFirstAttemptAt` DATETIME(3) NULL,
+    ADD COLUMN `providerRequest` LONGBLOB NULL;

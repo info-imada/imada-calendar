@@ -7,13 +7,15 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CredentialsConfig } from "next-auth/providers/credentials";
 
 import { reconcileHistoricalIdentity, reconcileNativeCredentialAuthority } from "@/app/actions/authorization";
+import { saveJourneyActivity } from "@/app/actions/journey-activities";
 import { activateLegacyAccount } from "@/app/actions/legacy-activation";
-import { completeWorkLog, finishWorkLog, resetWorkLogStart, saveWorkLogDraft, startWorkLog } from "@/app/actions/work-logs";
+import { cancelWorkLog, completeWorkLog, finishWorkLog, resetWorkLogStart, saveWorkLogDraft, startWorkLog } from "@/app/actions/work-logs";
 import { createAuthOptions } from "@/lib/auth";
 import { classifyVerifiedNativeAccount } from "@/lib/credential-authority/reconcile";
 import { createControlHorarioWorkLog, createPrismaControlHorarioExecutor } from "@/lib/control-horario/work-log-writer";
 import { changeHistoricalPassword, hashHistoricalPassword, issueHistoricalRecovery, redeemHistoricalRecovery } from "@/lib/legacy-control-horario/password-management";
 import { closeLegacyReaderForTests } from "@/lib/legacy-control-horario/reader";
+import { getEffectivePermissions } from "@/lib/permissions";
 import { getPrisma } from "@/lib/prisma";
 import { getWorkDate } from "@/lib/work-logs/time";
 import { getWorkLogHistoryModel } from "@/lib/work-logs/read-model";
@@ -173,6 +175,166 @@ describe.skipIf(!enabled)("disposable MariaDB with synthetic Laravel contract", 
     expect(await snapshot()).toEqual(before);
     await prisma.$executeRaw`UPDATE work_logs SET active_key = NULL, ended_at = NOW(), status = 'completed' WHERE id = ${workLogId}`;
   }, 40_000);
+
+  it("serializes manual and activity starts, parallel finish and retransmitted completion", async () => {
+    const country = await prisma.country.findUniqueOrThrow({ where: { code: "PA" } });
+    mocked.getServerSession.mockResolvedValue({ user: { id: userId, accessDecision: "ACTIVE" } });
+    const checksums = () => prisma.$queryRaw`
+      CHECKSUM TABLE users, roles, model_has_roles, contacts, client_locations, work_logs, work_log_attachments EXTENDED
+    `;
+    const before = await checksums();
+    expect(before).toHaveLength(7);
+
+    const results = await Promise.all([
+      startWorkLog({ countryId: country.id }),
+      startWorkLog({ activityId: activities[2].id }),
+    ]);
+    const started = results.find((result) => result.success);
+    expect(results.filter((result) => result.success)).toHaveLength(1);
+    expect(results).toContainEqual({ success: false, errorCode: "CONFLICT" });
+    const workLogId = started!.workLogId;
+    const ref = { workLogId, source: "CALENDAR" as const };
+
+    const finished = await Promise.all([finishWorkLog(ref), finishWorkLog(ref)]);
+    expect(finished.filter((result) => result.success)).toHaveLength(1);
+    expect(finished).toContainEqual({ success: false, errorCode: "CONFLICT" });
+
+    const details = { ...ref, customerId, machineReference: `DUP-${run}`, location: "Taller", description: "Jornada sintética", attachmentIds: [] };
+    mocked.getServerSession.mockResolvedValueOnce(null);
+    await expect(completeWorkLog(details)).resolves.toMatchObject({ success: false, errorCode: "UNAUTHORIZED" });
+    await expect(prisma.workLog.findUnique({ where: { id: workLogId } })).resolves.toMatchObject({ status: "COMPLETION_PENDING" });
+    const completed = await Promise.all([completeWorkLog(details), completeWorkLog(details)]);
+    expect(completed.filter((result) => result.success)).toHaveLength(1);
+    expect(completed).toContainEqual({ success: false, errorCode: "CONFLICT" });
+
+    const record = await prisma.workLog.findUniqueOrThrow({ where: { id: workLogId } });
+    expect(record).toMatchObject({ status: "COMPLETED", activeKey: null, machineReference: `DUP-${run}` });
+    expect(record.durationMinutes).toBe(Math.floor((record.endedAt!.getTime() - record.startedAt.getTime()) / 60_000));
+    expect(await prisma.auditLog.count({ where: { entityId: workLogId, action: "COMPLETE_WORK_LOG" } })).toBe(1);
+    expect(await prisma.emailNotification.count({ where: { entityId: workLogId, kind: "WORK_LOG_COMPLETED" } })).toBe(1);
+    expect(await prisma.workLogAttachment.count({ where: { workLogId } })).toBe(0);
+    expect(await checksums()).toEqual(before);
+  }, 30_000);
+
+  it("serializes cancellation requests and rejects writes after cancellation", async () => {
+    const country = await prisma.country.findUniqueOrThrow({ where: { code: "PA" } });
+    mocked.getServerSession.mockResolvedValue({ user: { id: userId, accessDecision: "ACTIVE" } });
+    const started = await startWorkLog({ countryId: country.id });
+    if (!started.success) throw new Error(`Synthetic journey did not start: ${started.errorCode}`);
+    const workLogId = started.workLogId;
+    const ref = { workLogId, reason: "Cancelación simultánea QA" };
+    const results = await Promise.all([cancelWorkLog(ref), cancelWorkLog(ref)]);
+    expect(results.filter((result) => result.success)).toHaveLength(1);
+    expect(results).toContainEqual({ success: false, errorCode: "CONFLICT" });
+    await expect(finishWorkLog({ workLogId, source: "CALENDAR" })).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
+    await expect(prisma.workLog.findUnique({ where: { id: workLogId } })).resolves.toMatchObject({ status: "CANCELLED", activeKey: null });
+    expect(await prisma.auditLog.count({ where: { entityId: workLogId, action: "CANCEL_WORK_LOG" } })).toBe(1);
+    expect(await prisma.emailNotification.count({ where: { entityId: workLogId, kind: "WORK_LOG_COMPLETED" } })).toBe(0);
+  }, 30_000);
+
+  it("uses the timezone committed at start and preserves parallel edits to different activities", async () => {
+    const [country, type, priority] = await Promise.all([
+      prisma.country.findUniqueOrThrow({ where: { code: "PA" } }),
+      prisma.activityType.findFirstOrThrow({ where: { isActive: true } }),
+      prisma.priority.findFirstOrThrow({ where: { isActive: true } }),
+    ]);
+    await prisma.user.update({ where: { id: userId }, data: { timezone: "America/Panama" } });
+    mocked.getServerSession.mockResolvedValue({ user: { id: userId, accessDecision: "ACTIVE" } });
+
+    // Hold the profile write open while the start request enters authentication.
+    let enteredSession!: () => void;
+    const entered = new Promise<void>((resolve) => { enteredSession = resolve; });
+    let start!: ReturnType<typeof startWorkLog>;
+    mocked.getServerSession.mockImplementationOnce(async () => {
+      enteredSession();
+      return { user: { id: userId, accessDecision: "ACTIVE" } };
+    });
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { timezone: "Europe/Madrid" } });
+      start = startWorkLog({ countryId: country.id });
+      await entered;
+    });
+    const started = await start;
+    if (!started.success) throw new Error(`Synthetic journey did not start: ${started.errorCode}`);
+    const journeyId = started.workLogId;
+    const journey = await prisma.workLog.findUniqueOrThrow({ where: { id: journeyId } });
+    expect(journey.timezone).toBe("Europe/Madrid");
+    expect(journey.workDate.toISOString().slice(0, 10)).toBe(getWorkDate(journey.startedAt, journey.timezone));
+    await prisma.user.update({ where: { id: userId }, data: { timezone: "America/Panama" } });
+
+    const fields = [1, 2].map((index) => ({
+      journeyId, activityId: `c${randomUUID().replaceAll("-", "").slice(0, 24)}`, title: `Trabajo ${index}`,
+      customerId, typeId: type.id, priorityId: priority.id, partNumber: `QA-${index}`, description: "Borrador",
+    }));
+    const created = await Promise.all([...fields, fields[0]].map((input) => saveJourneyActivity(input)));
+    expect(created.every(({ ok }) => ok)).toBe(true);
+    const originals = await prisma.activity.findMany({ where: { journeyId } });
+    const edits = fields.map((input) => ({
+      ...input, edit: true, description: `Verificado ${input.partNumber}`,
+      expectedUpdatedAt: originals.find(({ id }) => id === input.activityId)!.updatedAt.toISOString(),
+    }));
+    const updated = await Promise.all(edits.map((input) => saveJourneyActivity(input)));
+    expect(updated.every(({ ok }) => ok)).toBe(true);
+    expect(await prisma.activity.findMany({
+      where: { journeyId }, orderBy: { partNumber: "asc" },
+      select: { partNumber: true, description: true, schedulingTimezone: true },
+    })).toEqual(edits.map(({ partNumber, description }) => ({ partNumber, description, schedulingTimezone: "Europe/Madrid" })));
+    const current = await prisma.activity.findUniqueOrThrow({ where: { id: fields[0].activityId } });
+    const concurrent = ["Edición A", "Edición B"].map((description) => ({
+      ...edits[0], description, expectedUpdatedAt: current.updatedAt.toISOString(),
+    }));
+    const outcomes = await Promise.all(concurrent.map((input) => saveJourneyActivity(input)));
+    expect(outcomes.filter(({ ok }) => ok)).toHaveLength(1);
+    expect(outcomes).toContainEqual({ ok: false, reason: "CONFLICT" });
+    const winner = concurrent[outcomes.findIndex(({ ok }) => ok)];
+    expect(await prisma.activity.findUnique({ where: { id: winner.activityId } }))
+      .toMatchObject({ description: winner.description });
+    expect(await prisma.auditLog.count({
+      where: { entityType: "Activity", entityId: { in: fields.map(({ activityId }) => activityId) }, action: "CREATE_ACTIVITY" },
+    })).toBe(2);
+    await expect(cancelWorkLog({ workLogId: journeyId, reason: "Cierre de prueba concurrente" })).resolves.toMatchObject({ success: true });
+  }, 30_000);
+
+  it("resolves persisted scopes and applies an override before using refreshed permissions", async () => {
+    const [pa, mx, tech, admin, update] = await Promise.all([
+      prisma.country.findUniqueOrThrow({ where: { code: "PA" } }),
+      prisma.country.findUniqueOrThrow({ where: { code: "MX" } }),
+      prisma.role.findUniqueOrThrow({ where: { key: "TECNICO" } }),
+      prisma.role.findUniqueOrThrow({ where: { key: "ADMIN" } }),
+      prisma.permission.findUniqueOrThrow({ where: { key: "activity:update" } }),
+    ]);
+    const team = await prisma.team.findFirstOrThrow({ where: { countryId: pa.id } });
+    const actor = await prisma.user.create({ data: { email: `scope-${run}@example.invalid`, name: "QA Scope", accessStatus: "ACTIVE" } });
+    const global = await prisma.userRoleAssignment.create({ data: {
+      userId: actor.id, roleId: tech.id, scopeType: "GLOBAL", scopeKey: "GLOBAL", createdById: userId,
+    } });
+    await prisma.userRoleAssignment.createMany({ data: [
+      { userId: actor.id, roleId: admin.id, scopeType: "COUNTRY", countryId: mx.id, scopeKey: `COUNTRY:${mx.id}`, createdById: userId },
+      { userId: actor.id, roleId: admin.id, scopeType: "TEAM", countryId: pa.id, teamId: team.id, scopeKey: `TEAM:${team.id}`, createdById: userId },
+    ] });
+    const values = [
+      { scope: undefined, manage: false, update: true },
+      { scope: { countryId: pa.id }, manage: false, update: true },
+      { scope: { countryId: mx.id }, manage: true, update: true },
+      { scope: { countryId: pa.id, teamId: team.id }, manage: true, update: true },
+    ] as const;
+    for (const { scope, manage, update: canUpdate } of values) {
+      const effective = await getEffectivePermissions(actor.id, scope);
+      expect(effective.can("team:manage")).toBe(manage);
+      expect(effective.can("activity:update")).toBe(canUpdate);
+    }
+    await prisma.userPermissionOverride.createMany({ data: [
+      { userId: actor.id, permissionId: update.id, effect: "GRANT", scopeKey: "GLOBAL", createdById: userId },
+      { userId: actor.id, permissionId: update.id, effect: "DENY", countryId: pa.id, teamId: team.id, scopeKey: `TEAM:${team.id}`, createdById: userId },
+    ] });
+    const denied = await getEffectivePermissions(actor.id, { countryId: pa.id, teamId: team.id });
+    expect(denied.sources["activity:update"]).toMatchObject({ grants: 1, denies: 1, effect: "DENY" });
+    expect(denied.can("activity:update")).toBe(false);
+    expect((await getEffectivePermissions(actor.id, { countryId: mx.id })).can("activity:update")).toBe(true);
+    await prisma.userRoleAssignment.delete({ where: { id: global.id } });
+    expect((await getEffectivePermissions(actor.id)).can("worklog:read")).toBe(false);
+    expect((await getEffectivePermissions(actor.id, { countryId: mx.id })).can("worklog:read")).toBe(true);
+  });
 
   it("rolls raw writes back with the Calendar transaction and computes the date in the work timezone", async () => {
     const startedAt = new Date("2026-03-08T04:30:00.000Z");

@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
+import { toast } from "sonner";
 import { WorkLogHistory } from "@/features/work-logs/work-log-history";
 import type { WorkLogHistoryModel, WorkLogPresentation } from "@/features/work-logs/work-log-types";
 
@@ -110,6 +111,17 @@ describe("WorkLogHistory", () => {
       if (revokeDescriptor) Object.defineProperty(URL, "revokeObjectURL", revokeDescriptor);
       else Reflect.deleteProperty(URL, "revokeObjectURL");
     }
+  });
+
+  it("explains how to reduce a result that exceeds the export limit", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false, status: 422, json: async () => ({ errorCode: "EXPORT_LIMIT", limit: 2000 }),
+    }));
+    render(<WorkLogHistory initialFilters={emptyFilters} model={model} />);
+    await user.click(screen.getByRole("button", { name: "Exportar Excel" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/2[.\s]?000.*fechas/i)));
+    expect(screen.getByRole("button", { name: "Exportar Excel" })).toBeEnabled();
   });
 
   it("offers a filter reset for an empty result", async () => {

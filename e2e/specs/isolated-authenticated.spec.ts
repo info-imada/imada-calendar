@@ -6,6 +6,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { PrismaMariaDb } from "@prisma/adapter-mariadb";
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { encode } from "next-auth/jwt";
+import ExcelJS from "exceljs";
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import sharp from "sharp";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
@@ -423,6 +425,85 @@ test("global administrator creates an activity in the UI and sees its detail", a
     .toEqual({ status: { code: "CANCELLED" } });
   await page.goto(`/activities/${created.id}`);
   await expect(detail.getByText("Actividad cerrada", { exact: true })).toBeVisible();
+});
+
+test("release guards concurrent edits, expired browser sessions and permissions revoked before saving", async ({ page, browser }) => {
+  const admin = await prisma.user.findUniqueOrThrow({ where: { email: email("admin") } });
+  const existing = await prisma.activity.findUniqueOrThrow({ where: { id: activityId } });
+  const customer = await prisma.customer.findFirstOrThrow({ where: { isActive: true } });
+  const startsAt = new Date(existing.startsAt);
+  startsAt.setUTCMinutes(0, 0, 0);
+  const fixture = await prisma.activity.create({ data: {
+    title: `Versión QA ${run}`, startsAt, endsAt: new Date(startsAt.getTime() + 60 * 60_000),
+    customerId: customer.id, schedulingTimezone: "America/Panama",
+    countryId: existing.countryId, typeId: existing.typeId, priorityId: existing.priorityId,
+    statusId: existing.statusId, createdById: admin.id,
+  } });
+  const other = await browser.newContext();
+  const second = await other.newPage();
+  async function editor(target: Page) {
+    await target.goto(`/activities/${fixture.id}`);
+    await target.getByRole("button", { name: "Editar actividad" }).click();
+    await expect(target.getByRole("dialog", { name: "Editar actividad" })).toBeVisible();
+  }
+  const save = (target: Page) => target.getByRole("button", { name: "Guardar actividad" });
+  const countEdits = () => prisma.auditLog.count({ where: { entityId: fixture.id, action: "UPDATE_ACTIVITY" } });
+  try {
+    await Promise.all([login(page, "admin"), login(second, "admin")]);
+    await Promise.all([page, second].map(target => expect(target).toHaveURL(/\/calendar/)));
+    await Promise.all([editor(page), editor(second)]);
+    await page.locator("#activity-title").fill("Edición de la primera sesión");
+    await second.locator("#activity-title").fill("Edición de la segunda sesión");
+    await Promise.all([page, second].map(target => expect(save(target)).toBeEnabled()));
+    await Promise.all([save(page).click(), save(second).click()]);
+    const conflictMessage = "Otra sesión modificó esta actividad. Vuelve a abrirla antes de guardar.";
+    const stale = await Promise.any([page, second].map(async (target) => {
+      await target.getByText(conflictMessage).waitFor({ timeout: 8_000 });
+      return target;
+    }));
+    await expect(stale.locator("#activity-title")).toHaveValue(/Edición de la .* sesión/);
+    await expect.poll(countEdits).toBe(1);
+    const current = await prisma.activity.findUniqueOrThrow({ where: { id: fixture.id } });
+    expect(current.title).not.toBe(await stale.locator("#activity-title").inputValue());
+
+    await editor(second);
+    await second.locator("#activity-title").fill("Edición sin permiso vigente");
+    let overrideId: string | undefined;
+    const permission = await prisma.permission.findUniqueOrThrow({ where: { key: "activity:update" } });
+    await second.route("**/calendar?**", async route => {
+      if (route.request().method() === "POST" && !overrideId) {
+        const override = await prisma.userPermissionOverride.create({ data: {
+          userId: admin.id, permissionId: permission.id, effect: "DENY", scopeKey: "GLOBAL", createdById: admin.id,
+        } });
+        overrideId = override.id;
+      }
+      await route.continue();
+    });
+    try {
+      const response = second.waitForResponse(r => r.request().method() === "POST" && r.url().includes("/calendar"));
+      await save(second).click();
+      await response;
+      expect(overrideId).toBeDefined();
+      expect(await countEdits()).toBe(1);
+    } finally {
+      await second.unroute("**/calendar?**");
+      if (overrideId) await prisma.userPermissionOverride.delete({ where: { id: overrideId } });
+    }
+
+    await editor(second);
+    await second.locator("#activity-title").fill("Edición con JWT vencido");
+    const session = (await other.cookies()).find(({ name }) => name.endsWith("session-token"));
+    expect(session).toBeDefined();
+    const expired = await encode({ token: { sub: admin.id }, secret: process.env.NEXTAUTH_SECRET!, maxAge: -120 });
+    await other.addCookies([{ ...session!, value: expired }]);
+    const denied = second.waitForResponse(r => r.request().method() === "POST" && r.url().includes("/calendar"));
+    await save(second).click();
+    await denied;
+    expect(await countEdits()).toBe(1);
+    expect(await prisma.activity.findUniqueOrThrow({ where: { id: fixture.id } })).toMatchObject({ title: current.title });
+  } finally {
+    await other.close();
+  }
 });
 
 test("global administrator creates a recurring activity from the UI", async ({ page }) => {
@@ -952,6 +1033,9 @@ test("a linked technician completes three IMADA activities while a PHP journey s
   const phpSnapshot = () => prisma.$queryRaw`SELECT id, started_at, ended_at, status, active_key, updated_at FROM work_logs WHERE user_id = ${owner.id} ORDER BY id`;
   const before = await phpSnapshot();
   const phpTimezone = await prisma.$queryRaw`SELECT timezone FROM users WHERE id = ${owner.id}`;
+  const customers = await Promise.all(["Almacén QA", "Taller QA"].map((name) =>
+    prisma.customer.create({ data: { name: `${name} ${run}` } }),
+  ));
   await prisma.user.update({ where: { id: authority.id }, data: { timezone: "Europe/Madrid" } });
   await login(page, "historical");
   await expect(page).toHaveURL(/\/calendar/);
@@ -969,7 +1053,7 @@ test("a linked technician completes three IMADA activities while a PHP journey s
     await activities.getByRole("button", { name: "Registrar actividad" }).click();
     const editor = activities.getByRole("form", { name: "Nuevo trabajo" });
     await editor.getByLabel("Título del trabajo").fill(title);
-    await editor.getByLabel("Cliente de la actividad").selectOption({ index: 1 });
+    await editor.getByLabel("Cliente de la actividad").selectOption(customers[index % customers.length].id);
     await editor.getByLabel("Referencia de la actividad").fill(`PH4-${run}-${index}`);
     await editor.getByLabel("Tipo", { exact: true }).selectOption({ index: 1 });
     await editor.getByLabel("Prioridad", { exact: true }).selectOption({ index: 1 });
@@ -1042,6 +1126,31 @@ test("a linked technician completes three IMADA activities while a PHP journey s
   }
 
   await page.keyboard.press("Escape");
+  const referenceFilter = page.getByRole("textbox", { name: "Modelo o serie" });
+  await referenceFilter.fill(`PH4-${run}`);
+  await page.getByRole("button", { name: "Buscar en el historial" }).click();
+  await expect(page).toHaveURL(new RegExp(`reference=PH4-${run}`));
+  const excelDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Exportar Excel" }).click();
+  const spreadsheet = await excelDownload;
+  expect(spreadsheet.suggestedFilename()).toBe("registro-de-tarea.xlsx");
+  const excelPath = await spreadsheet.path();
+  expect(excelPath).toBeTruthy();
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.readFile(excelPath!);
+  const sheet = workbook.getWorksheet("Registro de tarea")!;
+  expect(sheet.rowCount).toBe(2);
+  expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(["ID", "Cliente", "Adjuntos", "Zona horaria"]));
+  expect(sheet.getCell("B2").value).toBe(records[0].journeyId);
+  expect(sheet.getCell("O2").text).toMatch(/Europe\/Madrid$/);
+  expect(records.map(({ customerId }) => customerId)).toEqual([customers[0].id, customers[1].id, customers[0].id]);
+  if (capture) await spreadsheet.saveAs(path.join(capture, `${browserName}-jornada-filtrada.xlsx`));
+  expect(sheet.getCell("E2").value).toBe(customers.map(({ name }) => name).join("; "));
+  expect(sheet.getCell("F2").value).toBe("");
+  expect(sheet.getCell("G2").value).toBe(records.map(({ partNumber }) => partNumber).join("; "));
+  expect(sheet.getCell("L2").value).toBe(records.map(({ description }) => description).join("\n"));
+  expect(sheet.getCell("M2").value).toBe(records[0].journeyEvidence.length);
+
   await page.getByRole("button", { name: "Cerrar sesión", exact: true }).filter({ visible: true }).first().click();
   await expect(page).toHaveURL(/\/login/);
   await submitCredentials(page, "historical");
@@ -1064,6 +1173,24 @@ test("a linked technician completes three IMADA activities while a PHP journey s
   expect(nextRecord.timezone).toBe("America/Panama");
   expect(await phpSnapshot()).toEqual(before);
 
+  const readActivity = await prisma.permission.findUniqueOrThrow({ where: { key: "activity:read" } });
+  await prisma.userPermissionOverride.create({ data: {
+    userId: authority.id, permissionId: readActivity.id, effect: "DENY",
+    scopeKey: "GLOBAL", createdById: authority.id,
+  } });
+  const restrictedExport = await page.request.get("/api/work-logs/export?status=COMPLETED");
+  expect(restrictedExport.status()).toBe(200);
+  const restrictedBook = new ExcelJS.Workbook();
+  await restrictedBook.xlsx.load(Uint8Array.from(await restrictedExport.body()).buffer);
+  const restrictedSheet = restrictedBook.getWorksheet("Registro de tarea")!;
+  const restrictedRow = restrictedSheet.getRows(2, restrictedSheet.rowCount - 1)!
+    .find((row) => row.getCell("B").text === nativeRecord.id);
+  expect(restrictedRow).toBeDefined();
+  expect(restrictedRow!.getCell("E").text).toBe("");
+  expect(restrictedRow!.getCell("G").text).toBe("");
+  expect(restrictedRow!.getCell("L").text).toBe("");
+  expect(restrictedRow!.getCell("M").value).toBe(0);
+
   const other = await browser.newContext();
   try {
     const denied = await other.newPage();
@@ -1079,4 +1206,197 @@ test("a linked technician completes three IMADA activities while a PHP journey s
   } finally {
     await other.close();
   }
+});
+
+test.describe("phase 2 export boundaries in the browser", () => {
+  const marker = `EXPORT2-${run}`;
+  const literal = "=Texto literal de QA á";
+  let recordsByReference: Record<string, string[]>;
+
+  test.beforeAll(async () => {
+    const actor = await prisma.user.findUniqueOrThrow({ where: { email: email("admin") } });
+    const country = await prisma.country.findUniqueOrThrow({ where: { code: "PA" } });
+    // Nested prefixes allow 1, 1,250, 2,000 and 2,001 matches with one fixture set.
+    const entries = Array.from({ length: 2001 }, (_, index) => ({
+      userId: actor.id, countryId: country.id, status: "COMPLETED" as const,
+      workDate: new Date("2026-07-01"), startedAt: new Date("2026-07-01T12:00:00Z"),
+      endedAt: new Date("2026-07-01T13:00:00Z"), durationMinutes: 60,
+      machineReference: marker + (index === 0 ? "-A-B-C" : index < 1250 ? "-A-B" : index < 2000 ? "-A" : "-OVER"),
+      description: index === 0 ? literal : null,
+    }));
+    await prisma.workLog.createMany({ data: entries });
+    const rows = await prisma.workLog.findMany({
+      where: { userId: actor.id, machineReference: { startsWith: marker } },
+      select: { id: true, machineReference: true },
+    });
+    recordsByReference = Object.fromEntries(["-NONE", "-A-B-C", "-A-B", "-A"].map((suffix) => [
+      suffix, rows.filter(({ machineReference }) => machineReference?.startsWith(marker + suffix)).map(({ id }) => id).sort(),
+    ]));
+  });
+
+  for (const [suffix, total] of [["-NONE", 0], ["-A-B-C", 1], ["-A-B", 1250], ["-A", 2000]] as const) {
+    test(`downloads exactly ${total} filtered records and matches MariaDB`, async ({ page }, info) => {
+      test.setTimeout(65_000);
+      await login(page, "admin");
+      await expect(page).toHaveURL(/\/calendar/);
+      await page.goto(`/work-logs?tab=history&reference=${marker + suffix}`);
+      const button = page.getByRole("button", { name: "Exportar Excel" });
+      await expect(button).toBeEnabled();
+      const download = page.waitForEvent("download", { timeout: 30_000 });
+      await button.click();
+      const file = await download;
+      expect(file.suggestedFilename()).toBe("registro-de-tarea.xlsx");
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.readFile((await file.path())!);
+      const sheet = workbook.getWorksheet("Registro de tarea")!;
+      const rows = sheet.getRows(2, total) ?? [];
+      expect(sheet.rowCount - 1).toBe(total);
+      const ids = rows.map((row) => row.getCell(2).text);
+      expect(ids.toSorted()).toEqual(recordsByReference[suffix]);
+      expect(new Set(ids).size).toBe(total);
+      if (total) {
+        const literalCell = rows.map((row) => row.getCell(12)).find((cell) => cell.value === literal);
+        expect(literalCell?.type).toBe(ExcelJS.ValueType.String);
+      }
+      const capture = process.env.IMADA_UI_CAPTURES;
+      if (capture) await file.saveAs(path.join(capture, `${info.project.name}-fase2-${total}.xlsx`));
+    });
+  }
+
+  test("guides an administrator to narrow a report and allows retry after a network interruption", async ({ page }, info) => {
+    await login(page, "admin");
+    await expect(page).toHaveURL(/\/calendar/);
+    await page.goto(`/work-logs?tab=history&reference=${marker}`);
+    const button = page.getByRole("button", { name: "Exportar Excel" });
+    const exportPath = "**/api/work-logs/export?**";
+    await page.route(exportPath, (route) => route.abort("internetdisconnected"), { times: 1 });
+    await button.click();
+    await expect(page.getByText("No fue posible exportar el historial.", { exact: true })).toBeVisible();
+    const refused = page.waitForResponse((response) => response.url().includes("/api/work-logs/export?"));
+    await button.click();
+    expect((await refused).status()).toBe(422);
+    await expect(page.getByText(/puedes exportar hasta 2[.\s]?000 registros.*rango de fechas/i)).toBeVisible();
+    const capture = process.env.IMADA_UI_CAPTURES;
+    if (capture) await page.screenshot({ path: path.join(capture, `${info.project.name}-fase2-limite.png`) });
+    await page.getByRole("textbox", { name: "Modelo o serie" }).fill(marker + "-A-B-C");
+    await page.getByRole("button", { name: "Buscar en el historial" }).click();
+    await expect(page).toHaveURL(new RegExp(`reference=${marker}-A-B-C`));
+    const download = page.waitForEvent("download");
+    await button.click();
+    await expect(download.then((file) => file.suggestedFilename())).resolves.toBe("registro-de-tarea.xlsx");
+  });
+});
+
+test("phase 2 validates evidence and only exposes the S3 object after confirmation", async ({ page }) => {
+  test.skip(process.env.IMADA_ISOLATED_STORAGE_QA !== "1", "Requires isolated storage");
+  const role = await prisma.role.findUniqueOrThrow({ where: { key: "TECNICO" } });
+  const owner = await prisma.user.create({
+    data: {
+      email: email("storage"), name: `Técnico evidencias ${run}`, accessStatus: "ACTIVE", credentialAuthority: "NATIVE",
+      credential: { create: { passwordHash: await bcrypt.hash(password, 12), mustChangePassword: false } },
+    },
+  });
+  await prisma.userRoleAssignment.create({
+    data: { userId: owner.id, roleId: role.id, scopeType: "GLOBAL", scopeKey: "GLOBAL", createdById: owner.id },
+  });
+  const admin = await prisma.user.findUniqueOrThrow({ where: { email: email("admin") } });
+  const country = await prisma.country.findUniqueOrThrow({ where: { code: "PA" } });
+  const workLog = await prisma.workLog.create({ data: {
+    userId: owner.id, countryId: country.id, activeKey: owner.id, status: "IN_PROGRESS",
+    workDate: new Date("2026-12-03"), startedAt: new Date(), timezone: "America/Panama",
+  } });
+  try {
+    const [type, status, priority] = await Promise.all([
+      prisma.activityType.findFirstOrThrow(),
+      prisma.activityStatus.findUniqueOrThrow({ where: { code: "COMPLETED" } }),
+      prisma.priority.findFirstOrThrow(),
+    ]);
+    const activity = await prisma.activity.create({ data: {
+      title: `Adjunto de prueba ${run}`, description: "Actividad sintética", partNumber: run,
+      countryId: country.id, startsAt: new Date(), endsAt: new Date(Date.now() + 60_000), statusId: status.id,
+      typeId: type.id, priorityId: priority.id, createdById: admin.id, assignedToId: owner.id, journeyId: workLog.id,
+    } });
+    await login(page, "storage");
+    await expect(page).toHaveURL(/\/calendar/);
+    await page.goto("/work-logs");
+    await expect(page.getByText(activity.title, { exact: true })).toBeVisible();
+    const route = "/api/work-logs/attachments/presign";
+    const scope = { source: "CALENDAR", workLogId: workLog.id, activityId: activity.id };
+    const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: "#7cbb3b" } }).png().toBuffer();
+    for (const invalid of [
+      { name: "vacío.png", type: "image/png", size: 0 },
+      { name: "archivo.txt", type: "text/plain", size: 1 },
+      { name: "incompatible.jpg", type: "application/pdf", size: 1 },
+      { name: "grande.png", type: "image/png", size: 104_857_601 },
+    ]) {
+      const rejected = await page.request.post(route, { data: { ...scope, ...invalid } });
+      expect(rejected.status()).toBe(400);
+    }
+    expect(await prisma.workLogAttachment.count({ where: { workLogId: workLog.id } })).toBe(0);
+    const proposed = await page.request.post(route, { data: { ...scope, name: "evidencia-ñ.png", type: "image/png", size: png.length } });
+    expect(proposed.ok()).toBe(true);
+    const { attachmentId, uploadUrl } = await proposed.json();
+    expect(new URL(uploadUrl).origin).toBe("http://127.0.0.1:39317");
+    const attachmentUrl = `/api/work-logs/${workLog.id}/attachments/${attachmentId}?source=CALENDAR`;
+    expect((await page.request.get(attachmentUrl, { maxRedirects: 0 })).status()).toBe(404);
+    const data = { ...scope, attachmentId, action: "confirm" };
+    expect((await page.request.post(route, { data })).status()).toBe(409);
+    expect((await prisma.workLogAttachment.findUniqueOrThrow({ where: { id: attachmentId } })).etag).toBeNull();
+
+    expect((await page.request.put(uploadUrl, { data: png, headers: { "Content-Type": "image/png" } })).ok()).toBe(true);
+    const confirmations = await Promise.all([page.request.post(route, { data }), page.request.post(route, { data })]);
+    expect(confirmations.map((response) => response.status())).toEqual([200, 200]);
+    expect(await prisma.workLogAttachment.count({ where: { workLogId: workLog.id, etag: { not: null } } })).toBe(1);
+    const download = await page.request.get(attachmentUrl);
+    expect(download.ok()).toBe(true);
+    expect(await download.body()).toEqual(png);
+    await page.reload();
+    await page.getByText(activity.title, { exact: true }).click();
+    await expect(page.getByRole("button", { name: "Ampliar evidencia-ñ.png" })).toBeVisible();
+  } finally {
+    await prisma.workLog.update({ where: { id: workLog.id }, data: { status: "CANCELLED", activeKey: null } });
+  }
+});
+
+test("phase 2 preserves a recorded journey when an administrator deactivates or tries to delete its customer", async ({ page }) => {
+  await login(page, "admin");
+  await expect(page).toHaveURL(/\/calendar/);
+  await page.goto("/settings");
+  await page.getByRole("tab", { name: "Clientes", exact: true }).click();
+  const name = `Cliente con historial ${run}`;
+  await page.getByRole("button", { name: "Nuevo cliente", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Nombre", { exact: true }).fill(name);
+  await dialog.getByRole("button", { name: "Guardar cliente" }).click();
+  const search = page.getByRole("searchbox", { name: "Buscar clientes" });
+  await search.fill(name);
+  const actions = page.getByRole("button", { name: `Más acciones de ${name}` });
+  await expect(actions).toBeVisible();
+  const customer = await prisma.customer.findFirstOrThrow({ where: { name, isActive: true } });
+  const admin = await prisma.user.findUniqueOrThrow({ where: { email: email("admin") } });
+  const country = await prisma.country.findUniqueOrThrow({ where: { code: "PA" } });
+  const record = await prisma.workLog.create({ data: {
+    userId: admin.id, countryId: country.id, customerId: customer.id, status: "COMPLETED",
+    machineReference: `REL2-${run}`, workDate: new Date("2026-12-03"),
+    startedAt: new Date("2026-12-03T12:00:00Z"), endedAt: new Date("2026-12-03T13:00:00Z"), durationMinutes: 60,
+  } });
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Eliminar cliente", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Eliminar cliente", exact: true }).click();
+  await expect(page.getByText("No se puede eliminar un cliente con registros históricos; desactívalo.", { exact: true })).toBeVisible();
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Desactivar cliente", exact: true }).click();
+  await expect.poll(async () => (await prisma.customer.findUniqueOrThrow({ where: { id: customer.id } })).isActive).toBe(false);
+  await page.goto(`/work-logs?tab=history&reference=REL2-${run}`);
+  await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+  expect(await prisma.workLog.findUniqueOrThrow({ where: { id: record.id } })).toMatchObject({
+    customerId: customer.id, durationMinutes: 60, status: "COMPLETED",
+  });
+  await page.goto("/settings");
+  await page.getByRole("tab", { name: "Clientes", exact: true }).click();
+  await page.getByRole("searchbox", { name: "Buscar clientes" }).fill(name);
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Activar cliente", exact: true }).click();
+  await expect.poll(async () => (await prisma.customer.findUniqueOrThrow({ where: { id: customer.id } })).isActive).toBe(true);
+  expect(await prisma.auditLog.count({ where: { entityId: customer.id, action: "ACTIVATE_CUSTOMER" } })).toBe(1);
 });

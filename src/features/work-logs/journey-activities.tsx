@@ -44,7 +44,10 @@ export function JourneyActivities({ journey, catalog, customers = [], onRefresh 
     setPending(true);
     setMessage(undefined);
     try {
-      const result = await saveJourneyActivity({ ...data, activityId: draft.id, journeyId: journey.id, edit: Boolean(draft.activity) });
+      const result = await saveJourneyActivity({
+        ...data, activityId: draft.id, journeyId: journey.id,
+        edit: Boolean(draft.activity), expectedUpdatedAt: draft.activity?.updatedAt,
+      });
       if (!result.ok) {
         setMessage({ text: result.reason === "FORBIDDEN" ? "No tienes permiso para guardar esta actividad."
           : result.reason === "CONFLICT" ? "La jornada o la actividad ya cambió. Comprueba su estado."

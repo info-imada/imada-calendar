@@ -119,8 +119,9 @@ export async function requirePermission(
   userId: string,
   permission: PermissionKey | string,
   resource?: PermissionResource,
+  prisma: PermissionStore = getPrisma(),
 ) {
-  const effectivePermissions = await getEffectivePermissions(userId, resource);
+  const effectivePermissions = await getEffectivePermissions(userId, resource, prisma);
 
   if (!effectivePermissions.can(permission)) {
     throw new Error("FORBIDDEN");

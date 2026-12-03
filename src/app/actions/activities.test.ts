@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   activityFindFirst: vi.fn(),
   activityCreate: vi.fn(),
   activityUpdate: vi.fn(),
+  activityUpdateMany: vi.fn(),
   seriesCreate: vi.fn(),
   auditCreate: vi.fn(),
   queueActivityNotification: vi.fn(),
@@ -59,6 +60,7 @@ vi.mock("@/lib/prisma", () => ({
         findFirst: mocks.activityFindFirst,
         create: mocks.activityCreate,
         update: mocks.activityUpdate,
+        updateMany: mocks.activityUpdateMany,
       },
       activitySeries: { create: mocks.seriesCreate },
       auditLog: { create: mocks.auditCreate },
@@ -104,8 +106,10 @@ describe("activity actions", () => {
       countryId: input.countryId,
       teamId: input.teamId,
       assignedToId: null,
+      updatedAt: input.startsAt,
       statusId: input.statusId,
     });
+    mocks.activityUpdateMany.mockResolvedValue({ count: 1 });
     mocks.activityUpdate.mockResolvedValue({ id: "cmrl0x4sa001180o3h9q67awx" });
     mocks.auditCreate.mockResolvedValue({ id: "audit-1" });
     mocks.queueActivityNotification.mockResolvedValue(["notification-1"]);
@@ -156,6 +160,7 @@ describe("activity actions", () => {
   it("does not audit a reassignment when an unassigned activity stays unassigned", async () => {
     const result = await updateActivity({
       activityId: "cmrl0x4sa001180o3h9q67awx",
+      expectedUpdatedAt: input.startsAt.toISOString(),
       ...input,
       assignedToId: undefined,
     });
@@ -168,6 +173,7 @@ describe("activity actions", () => {
     expect(mocks.requirePermission).not.toHaveBeenCalledWith(
       expect.any(String),
       "activity:assign",
+      expect.anything(),
       expect.anything(),
     );
   });

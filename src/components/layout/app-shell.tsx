@@ -91,6 +91,7 @@ function NavigationLink({ compact = false, iconOnly = false, onNavigate, href, i
         compact && "mx-1 my-1 min-h-12 flex-col justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.6875rem] leading-tight",
       )}
       href={href}
+      prefetch={false}
     >
       <Icon aria-hidden="true" className="size-5 shrink-0" />
       <span className={compact ? "max-w-full truncate" : iconOnly ? "sr-only" : "min-w-0"}>{compact ? mobileLabel ?? label : label}</span>
@@ -163,7 +164,7 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
     { label: "Gestión", items: navigationItems.filter(({ href }) => href === "/team" || href === "/settings") },
   ];
   const passwordLink = (
-    <Link aria-label="Cambiar contraseña" className={cn("flex min-h-11 items-center gap-2 rounded-lg text-sm text-muted-foreground hover:bg-muted hover:text-foreground", iconOnly ? "size-11 justify-center" : "px-3")} href="/change-password">
+    <Link aria-label="Cambiar contraseña" className={cn("flex min-h-11 items-center gap-2 rounded-lg text-sm text-muted-foreground hover:bg-muted hover:text-foreground", iconOnly ? "size-11 justify-center" : "px-3")} href="/change-password" prefetch={false}>
       <KeyRoundIcon aria-hidden="true" className="size-4 shrink-0" />
       {!iconOnly && "Cambiar contraseña"}
     </Link>
@@ -177,7 +178,7 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
         <a className="sr-only fixed top-2 left-2 z-[100] rounded-lg bg-popover p-3 text-sm focus:not-sr-only" href="#main-content">Saltar al contenido</a>
         <aside aria-label="Barra lateral" data-collapsed={iconOnly} className={cn("sticky top-0 hidden h-svh w-16 shrink-0 flex-col overflow-y-auto border-r border-border-subtle bg-sidebar px-2 py-3 text-sidebar-foreground min-[768px]:flex", !iconOnly && "min-[1280px]:w-52 min-[1280px]:px-3")}>
           <div className={cn("mb-5 flex items-center justify-between", iconOnly && "flex-col gap-1")}>
-          <Link aria-label={canAccessWorkLogs ? "Ir al Registro de tarea" : "Ir al Calendario"} className={cn("flex min-h-11 items-center justify-center rounded-lg", !iconOnly && "min-w-0 flex-1")} href={canAccessWorkLogs ? "/work-logs" : "/calendar"}>
+          <Link aria-label={canAccessWorkLogs ? "Ir al Registro de tarea" : "Ir al Calendario"} className={cn("flex min-h-11 items-center justify-center rounded-lg", !iconOnly && "min-w-0 flex-1")} href={canAccessWorkLogs ? "/work-logs" : "/calendar"} prefetch={false}>
             <ImadaLogo decorative size={iconOnly ? "compact" : "sidebar"} />
           </Link>
           {sidebarTools ? navigationToggle : null}
@@ -228,7 +229,7 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
               <DrawerClose render={<Button className="absolute top-2 right-3" aria-label="Cerrar opciones" size="icon-sm" variant="ghost" />}><XIcon aria-hidden="true" /></DrawerClose>
             </DrawerHeader>
             <div className="space-y-4 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              <UserIdentity user={user} /><Link className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href="/change-password" onClick={() => setMoreOpen(false)}>Cambiar contraseña</Link>
+              <UserIdentity user={user} /><Link className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href="/change-password" prefetch={false} onClick={() => setMoreOpen(false)}>Cambiar contraseña</Link>
               <div className="flex items-center gap-2 border-t border-border pt-3">
                 <ThemeToggle />
                 <SignOutButton />

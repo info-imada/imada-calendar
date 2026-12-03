@@ -47,6 +47,7 @@ export default async function E2EActionProbePage({
           teamId: true,
           title: true,
           typeId: true,
+          updatedAt: true,
         },
       }),
       prisma.role.findUniqueOrThrow({ where: { key: "ADMIN" }, select: { id: true } }),
@@ -59,6 +60,7 @@ export default async function E2EActionProbePage({
   const payload: ProbePayload = {
     activity: {
       activityId: activity.id,
+      expectedUpdatedAt: activity.updatedAt.toISOString(),
       allDay: activity.allDay,
       assignedToId: activity.assignedToId ?? undefined,
       countryId: activity.countryId,

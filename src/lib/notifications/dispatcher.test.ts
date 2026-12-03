@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   sendEmail: vi.fn(),
+  prepareEmail: vi.fn(),
   updateMany: vi.fn(),
   findUnique: vi.fn(),
   findMany: vi.fn(),
@@ -13,12 +14,16 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/email/config", () => ({
   getEmailConfig: () => ({ appUrl: "https://calendar.example.com" }),
 }));
-vi.mock("@/lib/email/resend", () => ({ sendEmail: mocks.sendEmail }));
+vi.mock("@/lib/email/resend", () => ({
+  sendPreparedEmail: mocks.sendEmail,
+  prepareEmail: mocks.prepareEmail,
+  getEmailTransport: () => ({ identity: "test-provider" }),
+}));
 vi.mock("@/lib/prisma", () => ({
   getPrisma: () => ({
     emailNotification: {
       updateMany: mocks.updateMany,
-      findUnique: mocks.findUnique,
+      findFirst: mocks.findUnique,
       findMany: mocks.findMany,
       update: mocks.update,
     },
@@ -63,8 +68,12 @@ const row = {
 };
 
 describe("email notification dispatcher", () => {
+  afterEach(() => vi.unstubAllEnvs());
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("NEXTAUTH_SECRET", "test-outbox-encryption-secret");
+    vi.stubEnv("E2E_EMAIL_RECIPIENT_OVERRIDE", "");
+    mocks.prepareEmail.mockResolvedValue("{}");
     mocks.updateMany.mockResolvedValue({ count: 1 });
     mocks.findUnique.mockResolvedValue(row);
     mocks.update.mockResolvedValue(row);
@@ -78,13 +87,14 @@ describe("email notification dispatcher", () => {
     mocks.sendEmail.mockResolvedValue({ success: true, id: "resend-1" });
     await expect(dispatchNotificationIds([row.id])).resolves.toEqual({ claimed: 1, sent: 1, failed: 0, skipped: 0 });
     expect(mocks.sendEmail).toHaveBeenCalledTimes(1);
-    expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.prepareEmail).toHaveBeenCalledWith(expect.objectContaining({
       to: ["tech@example.com"],
       cc: ["admin@example.com", "leader@example.com"],
-    }));
-    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({
+    }), expect.any(Object));
+    expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: "SENT", providerId: "resend-1" }),
     }));
+    expect(mocks.sendEmail).toHaveBeenCalledWith("{}", expect.any(Object), "imada-outbox/v1/email-1");
   });
 
   it("applies the E2E recipient override immediately before each provider dispatch", async () => {
@@ -93,10 +103,10 @@ describe("email notification dispatcher", () => {
 
     await expect(dispatchNotificationIds([row.id])).resolves.toEqual({ claimed: 1, sent: 1, failed: 0, skipped: 0 });
 
-    expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.prepareEmail).toHaveBeenCalledWith(expect.objectContaining({
       to: ["it1@combilift.es"],
       cc: [],
-    }));
+    }), expect.any(Object));
   });
 
   it("does not call Resend when another worker already claimed the row", async () => {
@@ -139,11 +149,11 @@ describe("email notification dispatcher", () => {
     await dispatchNotificationIds(["email-shared-71"]);
 
     expect(mocks.findAttachments).not.toHaveBeenCalled();
-    expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.prepareEmail).toHaveBeenCalledWith(expect.objectContaining({
       attachments: [expect.objectContaining({
         filename: "registro-de-tarea.pdf",
         contentType: "application/pdf",
       })],
-    }));
+    }), expect.any(Object));
   });
 });

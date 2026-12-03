@@ -358,8 +358,10 @@ test("technician, access pending, authentication and short-height surfaces", asy
     }
   }
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/login");
   await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/login");
+  await expect(page.getByLabel("Correo electrónico")).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Iniciar sesión", exact: true })).toBeEnabled();
   await capture(page, "login-reduced-motion-reflow");
 });
 
@@ -933,4 +935,25 @@ test("manages user zones and reads original journey times from a browser in anot
   } finally {
     await context.close();
   }
+});
+
+test("phase 2 waits for navigation intent before loading protected destinations in the shell", async ({ page }) => {
+  await login(page, "admin");
+  const prefetched: string[] = [];
+  const destinations = new Set(["/work-logs", "/team", "/settings", "/change-password"]);
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    const headers = request.headers();
+    if (destinations.has(url.pathname) && (headers["next-router-prefetch"] || headers["next-router-segment-prefetch"])) {
+      prefetched.push(url.pathname);
+    }
+  });
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.reload();
+  await page.getByRole("link", { name: "Registro de tarea", exact: true }).waitFor();
+  await page.waitForLoadState("networkidle");
+  expect(prefetched).toEqual([]);
+  await page.getByRole("link", { name: "Registro de tarea", exact: true }).click();
+  await expect(page).toHaveURL(/\/work-logs$/);
+  await expect(page.getByRole("heading", { name: "Registro de tarea" })).toBeVisible();
 });

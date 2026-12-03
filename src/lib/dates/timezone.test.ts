@@ -98,4 +98,29 @@ describe("civil dates and UTC instants", () => {
     expect(civilDateAt(windows[1].endsAt, zone)).toBe("2026-03-01");
   });
 
+  it("restores the original day after leap February in a monthly all-day series", () => {
+    const zone = "Europe/Madrid";
+    const windows = buildOccurrenceWindows({
+      startsAt: calendarCivilDay("2028-01-31", zone), endsAt: calendarCivilDay("2028-02-01", zone),
+      schedulingTimezone: zone, allDay: true,
+      recurrence: { frequency: "MONTHLY", interval: 1, endsAt: new Date("2028-03-31T12:00:00Z") },
+    });
+    expect(windows.map(({ startsAt, endsAt }) => [civilDateAt(startsAt, zone), civilDateAt(endsAt, zone)])).toEqual([
+      ["2028-01-31", "2028-02-01"], ["2028-02-29", "2028-03-01"], ["2028-03-31", "2028-04-01"],
+    ]);
+  });
+
+  it("keeps a two-week Madrid recurrence at local time across the DST change", () => {
+    const zone = "Europe/Madrid";
+    const windows = buildOccurrenceWindows({
+      startsAt: new Date("2026-03-20T08:00:00Z"), endsAt: new Date("2026-03-20T09:00:00Z"),
+      schedulingTimezone: zone,
+      recurrence: { frequency: "WEEKLY", interval: 2, endsAt: new Date("2026-04-17T23:00:00Z") },
+    });
+    expect(windows.map(({ startsAt }) => startsAt.toISOString())).toEqual([
+      "2026-03-20T08:00:00.000Z", "2026-04-03T07:00:00.000Z", "2026-04-17T07:00:00.000Z",
+    ]);
+    expect(windows.every(({ startsAt, endsAt }) => endsAt.getTime() - startsAt.getTime() === 60 * 60 * 1000)).toBe(true);
+  });
+
 });

@@ -1,6 +1,12 @@
 "use client";
 
-import { civilDateAt, effectiveTimezone, formatCivilDate, formatUtcOffset, timezoneLabel } from "@/lib/dates/timezone";
+import {
+  civilDateAt,
+  effectiveTimezone,
+  formatCivilDate,
+  formatUtcOffset,
+  timezoneLabel,
+} from "@/lib/dates/timezone";
 import { formatDateTime } from "@/lib/presentation/formatters";
 
 import { ActivityEntries } from "./activity-entries";
@@ -96,7 +102,8 @@ function statusClass(code: string) {
 }
 
 const auditLabels: Record<string, string> = {
-  SYNC_ACTIVITY_STATUS_FROM_WORK_LOG: "Estado actualizado desde el registro de tarea",
+  SYNC_ACTIVITY_STATUS_FROM_WORK_LOG:
+    "Estado actualizado desde el registro de tarea",
   CREATE_ACTIVITY: "Actividad creada",
   UPDATE_ACTIVITY: "Actividad actualizada",
   REASSIGN_ACTIVITY: "Técnico reasignado",
@@ -133,7 +140,12 @@ export function ActivityDetailPanel({
   const isCancelled = activity.status.code === "CANCELLED";
   const canUpdate = activity.capabilities.canUpdate && !isCancelled;
   const canComment = activity.capabilities.canComment;
-  const canChangeStatus = canUpdate && model.statuses.some((status) => status.code !== "CANCELLED" && status.id !== activity.status.id);
+  const canChangeStatus =
+    canUpdate &&
+    model.statuses.some(
+      (status) =>
+        status.code !== "CANCELLED" && status.id !== activity.status.id,
+    );
 
   function updateStatus() {
     setError(null);
@@ -206,26 +218,40 @@ export function ActivityDetailPanel({
     });
   }
 
-  const noComments = <Alert>
-    <MessageCircleOffIcon aria-hidden />
-    <AlertTitle>{activityMessages.detail.noComments}</AlertTitle>
-  </Alert>;
-  const noAudit = <Alert>
-    <ShieldCheckIcon aria-hidden />
-    <AlertTitle>{activityMessages.detail.noAudit}</AlertTitle>
-  </Alert>;
+  const noComments = (
+    <Alert>
+      <MessageCircleOffIcon aria-hidden />
+      <AlertTitle>{activityMessages.detail.noComments}</AlertTitle>
+    </Alert>
+  );
+  const noAudit = (
+    <Alert>
+      <ShieldCheckIcon aria-hidden />
+      <AlertTitle>{activityMessages.detail.noAudit}</AlertTitle>
+    </Alert>
+  );
 
   const renderComments = (visible: ActivityPresentation["comments"]) => (
     <div className="space-y-3">
       {visible.map((comment) => (
-        <article className="border-b border-border-subtle py-3 last:border-b-0" key={comment.id}>
+        <article
+          className="border-b border-border-subtle py-3 last:border-b-0"
+          key={comment.id}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-medium">{comment.author.name || comment.author.email}</p>
-            <time className="whitespace-nowrap text-xs text-muted-foreground" dateTime={comment.createdAt}>
+            <p className="font-medium">
+              {comment.author.name || comment.author.email}
+            </p>
+            <time
+              className="whitespace-nowrap text-xs text-muted-foreground"
+              dateTime={comment.createdAt}
+            >
               {formatActivityDateTime(comment.createdAt)}
             </time>
           </div>
-          <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{comment.body}</p>
+          <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">
+            {comment.body}
+          </p>
         </article>
       ))}
     </div>
@@ -234,13 +260,21 @@ export function ActivityDetailPanel({
   const renderAudit = (visible: ActivityPresentation["audit"]) => (
     <ol className="space-y-3">
       {visible.map((entry) => (
-        <li className="flex gap-3 border-b border-border-subtle py-3 last:border-b-0" key={entry.id}>
+        <li
+          className="flex gap-3 border-b border-border-subtle py-3 last:border-b-0"
+          key={entry.id}
+        >
           <div className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/12 text-primary">
             <ShieldCheckIcon aria-hidden className="size-4" />
           </div>
           <div>
-            <p className="font-medium">{auditLabels[entry.action] ?? "Cambio registrado"}</p>
-            <time className="whitespace-nowrap text-xs text-muted-foreground" dateTime={entry.createdAt}>
+            <p className="font-medium">
+              {auditLabels[entry.action] ?? "Cambio registrado"}
+            </p>
+            <time
+              className="whitespace-nowrap text-xs text-muted-foreground"
+              dateTime={entry.createdAt}
+            >
               {formatActivityDateTime(entry.createdAt)}
             </time>
           </div>
@@ -329,12 +363,19 @@ export function ActivityDetailPanel({
                   },
                 ]}
               />
-              <div aria-label="Acciones de la actividad" className="flex flex-wrap items-center gap-2 pt-1">
+              <div
+                aria-label="Acciones de la actividad"
+                className="flex flex-wrap items-center gap-2 pt-1"
+              >
                 {activity.workLog && activity.capabilities.canOpenWorkLog ? (
                   <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
                     <Link
                       className={cn(
-                        buttonVariants({ variant: activity.capabilities.canContinueWorkLog ? "default" : "outline" }),
+                        buttonVariants({
+                          variant: activity.capabilities.canContinueWorkLog
+                            ? "default"
+                            : "outline",
+                        }),
                         "min-h-11 w-full md:w-auto",
                       )}
                       href={
@@ -360,10 +401,20 @@ export function ActivityDetailPanel({
                   </div>
                 ) : activity.capabilities.canCreateWorkLog ? (
                   <Link
-                    className={cn(buttonVariants(), "min-h-11 w-full md:w-auto")}
+                    className={cn(
+                      buttonVariants(),
+                      "min-h-11 w-full md:w-auto",
+                    )}
                     href={`/work-logs?activity=${activity.id}`}
                     onClick={(event) => {
-                      if (!openQuickWorkLog || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      if (
+                        !openQuickWorkLog ||
+                        event.metaKey ||
+                        event.ctrlKey ||
+                        event.shiftKey ||
+                        event.altKey
+                      )
+                        return;
                       event.preventDefault();
                       queuedRegistration.current = activity.id;
                       onOpenChange(false);
@@ -375,7 +426,10 @@ export function ActivityDetailPanel({
                 {canUpdate ? (
                   <Button
                     className="min-h-11"
-                    onClick={() => { onOpenChange(false); onEdit(activity); }}
+                    onClick={() => {
+                      onOpenChange(false);
+                      onEdit(activity);
+                    }}
                     type="button"
                     variant="ghost"
                   >
@@ -445,7 +499,9 @@ export function ActivityDetailPanel({
                         };
                         const plural = rule.interval === 1 ? "" : "s";
                         const end = rule.endsAt
-                          ? formatCivilDate(civilDateAt(rule.endsAt, rule.timezone))
+                          ? formatCivilDate(
+                              civilDateAt(rule.endsAt, rule.timezone),
+                            )
                           : "sin fecha de fin";
 
                         return `${recurrence.label} · cada ${rule.interval} ${recurrence.unit}${plural} · hasta ${end}`;
@@ -472,57 +528,68 @@ export function ActivityDetailPanel({
                     </div>
                   ) : canUpdate ? (
                     <>
-                      {canChangeStatus && <div className="space-y-2">
-                        <Label htmlFor="detail-status">
-                          {activityMessages.detail.changeStatus}
-                        </Label>
-                        <div className="flex flex-col gap-2 min-[420px]:flex-row">
-                          <Select
-                            onValueChange={(value) => setStatusId(value ?? "")}
-                            value={statusId}
-                          >
-                            <SelectTrigger
-                              aria-label={activityMessages.detail.changeStatus}
-                              className="w-full"
-                              id="detail-status"
+                      {canChangeStatus && (
+                        <div className="space-y-2">
+                          <Label htmlFor="detail-status">
+                            {activityMessages.detail.changeStatus}
+                          </Label>
+                          <div className="flex flex-col gap-2 min-[420px]:flex-row">
+                            <Select
+                              onValueChange={(value) =>
+                                setStatusId(value ?? "")
+                              }
+                              value={statusId}
                             >
-                              <SelectValue
-                                placeholder={
+                              <SelectTrigger
+                                aria-label={
                                   activityMessages.detail.changeStatus
                                 }
+                                className="w-full"
+                                id="detail-status"
                               >
-                                {
-                                  model.statuses.find(
-                                    (status) => status.id === statusId,
-                                  )?.name
-                                }
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent>
-                              {model.statuses
-                                .filter((status) => status.code !== "CANCELLED")
-                                .map((status) => (
-                                  <SelectItem key={status.id} value={status.id}>
-                                    {status.name}
-                                  </SelectItem>
-                                ))}
-                            </SelectContent>
-                          </Select>
-                          <Button
-                            disabled={
-                              pending || statusId === activity.status.id
-                            }
-                            onClick={updateStatus}
-                            type="button"
-                            variant="outline"
-                          >
-                            {pending ? (
-                              <LoaderCircleIcon className="animate-spin" />
-                            ) : null}
-                            {activityMessages.actions.applyStatus}
-                          </Button>
+                                <SelectValue
+                                  placeholder={
+                                    activityMessages.detail.changeStatus
+                                  }
+                                >
+                                  {
+                                    model.statuses.find(
+                                      (status) => status.id === statusId,
+                                    )?.name
+                                  }
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                {model.statuses
+                                  .filter(
+                                    (status) => status.code !== "CANCELLED",
+                                  )
+                                  .map((status) => (
+                                    <SelectItem
+                                      key={status.id}
+                                      value={status.id}
+                                    >
+                                      {status.name}
+                                    </SelectItem>
+                                  ))}
+                              </SelectContent>
+                            </Select>
+                            <Button
+                              disabled={
+                                pending || statusId === activity.status.id
+                              }
+                              onClick={updateStatus}
+                              type="button"
+                              variant="outline"
+                            >
+                              {pending ? (
+                                <LoaderCircleIcon className="animate-spin" />
+                              ) : null}
+                              {activityMessages.actions.applyStatus}
+                            </Button>
+                          </div>
                         </div>
-                      </div>}
+                      )}
                       <div className="flex justify-end border-t border-border pt-3">
                         <DropdownMenu>
                           <DropdownMenuTrigger
@@ -596,22 +663,48 @@ export function ActivityDetailPanel({
                   </form>
                 ) : null}
                 {activity.serverPagedEntries ? (
-                  <ActivityEntries activityId={activity.id} kind="comments" label="Páginas de comentarios" empty={noComments} key={commentRevision}>
+                  <ActivityEntries
+                    activityId={activity.id}
+                    kind="comments"
+                    label="Páginas de comentarios"
+                    empty={noComments}
+                    key={commentRevision}
+                  >
                     {renderComments}
                   </ActivityEntries>
                 ) : activity.comments.length ? (
-                  <PagedCollection items={activity.comments} label="Páginas de comentarios">{renderComments}</PagedCollection>
-                ) : noComments}
+                  <PagedCollection
+                    items={activity.comments}
+                    label="Páginas de comentarios"
+                  >
+                    {renderComments}
+                  </PagedCollection>
+                ) : (
+                  noComments
+                )}
               </TabsContent>
               {activity.capabilities.canReadAudit ? (
                 <TabsContent className="mt-4" value="audit">
                   {activity.serverPagedEntries ? (
-                    <ActivityEntries activityId={activity.id} kind="audit" label="Páginas de auditoría" empty={noAudit} key={`${activity.updatedAt}:${commentRevision}`}>
+                    <ActivityEntries
+                      activityId={activity.id}
+                      kind="audit"
+                      label="Páginas de auditoría"
+                      empty={noAudit}
+                      key={`${activity.updatedAt}:${commentRevision}`}
+                    >
                       {renderAudit}
                     </ActivityEntries>
                   ) : activity.audit.length ? (
-                    <PagedCollection items={activity.audit} label="Páginas de auditoría">{renderAudit}</PagedCollection>
-                  ) : noAudit}
+                    <PagedCollection
+                      items={activity.audit}
+                      label="Páginas de auditoría"
+                    >
+                      {renderAudit}
+                    </PagedCollection>
+                  ) : (
+                    noAudit
+                  )}
                 </TabsContent>
               ) : null}
             </Tabs>
@@ -655,11 +748,22 @@ export function ActivityDetailPanel({
 }
 
 function scheduledActivityTime(value: string, activity: ActivityPresentation) {
-  const zone = effectiveTimezone(activity.schedulingTimezone ?? activity.series?.recurrenceRule?.timezone);
+  const zone = effectiveTimezone(
+    activity.schedulingTimezone ?? activity.series?.recurrenceRule?.timezone,
+  );
   return `${formatDateTime(value, zone)} (${timezoneLabel(zone)}, ${formatUtcOffset(value, zone)})`;
 }
 
-function scheduledActivityDay(value: string, activity: ActivityPresentation, end = false) {
+function scheduledActivityDay(
+  value: string,
+  activity: ActivityPresentation,
+  end = false,
+) {
   if (!activity.schedulingTimezone) return formatActivityDate(value);
-  return formatCivilDate(civilDateAt(new Date(value).getTime() - Number(end), activity.schedulingTimezone));
+  return formatCivilDate(
+    civilDateAt(
+      new Date(value).getTime() - Number(end),
+      activity.schedulingTimezone,
+    ),
+  );
 }

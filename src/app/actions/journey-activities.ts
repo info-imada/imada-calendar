@@ -13,7 +13,7 @@ export async function saveJourneyActivity(input: unknown) {
   if (!user) return { ok: false, reason: "FORBIDDEN" } as const;
   const parsed = journeyActivityInput.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "VALIDATION" } as const;
-  const { journeyId, activityId, edit, ...fields } = parsed.data;
+  const { journeyId, activityId, edit, expectedUpdatedAt, ...fields } = parsed.data;
 
   try {
     const result = await getPrisma().$transaction(async (tx) => {
@@ -40,8 +40,16 @@ export async function saveJourneyActivity(input: unknown) {
         edit ? null : tx.activityStatus.findFirst({ where: { code: "COMPLETED", isActive: true }, select: { id: true } }),
       ]);
       if (!customer || !type || !priority || (!edit && !status)) return { ok: false, reason: "VALIDATION" } as const;
+      if (edit && expectedUpdatedAt) {
+        const version = new Date(expectedUpdatedAt);
+        const changed = await tx.activity.updateMany({
+          where: { id: activityId, journeyId, updatedAt: version },
+          data: { ...fields, updatedAt: new Date(Math.max(Date.now(), version.getTime() + 1)) },
+        });
+        if (changed.count !== 1) return { ok: false, reason: "CONFLICT" } as const;
+      }
       const activity = edit
-        ? await tx.activity.update({ where: { id: activityId }, data: fields, select: journeyActivitySelect })
+        ? await tx.activity.findUniqueOrThrow({ where: { id: activityId }, select: journeyActivitySelect })
         : await tx.activity.create({
             data: {
               id: activityId, ...fields, journeyId: journey.id, countryId: journey.countryId, teamId: journey.teamId,

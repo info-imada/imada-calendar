@@ -6,6 +6,24 @@ allowBuilds:
   sharp: true
   unrs-resolver: true
 overrides:
-  mariadb: 3.5.3
+  mariadb: 3.5.4
+  "proxy-addr@<2.0.8": 2.0.8
+  "cross-spawn@>=7.0.0 <7.1.0": 7.1.0
+  "brace-expansion@>=1.1.0 <1.1.20": 1.1.20
+  "brace-expansion@>=2.1.0 <2.1.6": 2.1.6
+  "brace-expansion@>=5.0.0 <5.0.11": 5.0.11
+  "browserslist@>=4.28.0 <4.28.7": 4.28.7
+  "fast-uri@>=3.1.0 <3.1.7": 3.1.7
+  "js-yaml@>=4.3.0 <4.3.2": 4.3.2
+  "nanoid@>=3.3.0 <3.3.18": 3.3.18
+  "source-map-js@>=1.2.0 <1.2.2": 1.2.2
+  "undici@7.28.0": 7.30.1
+  "mysql2@3.15.3": 3.22.0
+  "@modelcontextprotocol/sdk@1.29.0": 1.32.0
+  "vite@7.3.6": 7.3.7
+  "ip-address@10.2.0": 10.3.1
+  "body-parser@2.3.0": 2.4.0
+  "systeminformation@5.31.16": 5.33.16
+  "effect@3.20.0": 3.22.1
 patchedDependencies:
   react-big-calendar@1.20.0: patches/react-big-calendar@1.20.0.patch

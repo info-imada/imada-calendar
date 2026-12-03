@@ -134,10 +134,11 @@ export async function getR2ObjectBytes(objectKey: string, maximumBytes: number, 
 export async function deleteR2Objects(objectKeys: string[]) {
   if (!objectKeys.length) return;
   const config = getR2Config();
-  await getR2Client(config).send(new DeleteObjectsCommand({
+  const result = await getR2Client(config).send(new DeleteObjectsCommand({
     Bucket: config.bucket,
     Delete: { Objects: objectKeys.map((Key) => ({ Key })), Quiet: true },
   }));
+  if (result.Errors?.length) throw new Error("R2_DELETE_OBJECTS_INCOMPLETE");
 }
 
 export async function copyR2Object(sourceKey: string, destinationKey: string) {

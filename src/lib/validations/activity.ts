@@ -70,7 +70,7 @@ export const activityInputSchema = z
   .superRefine(validateSchedule);
 
 export const activityUpdateInputSchema = z
-  .object({ activityId: z.string().cuid(), ...activityFields })
+  .object({ activityId: z.string().cuid(), expectedUpdatedAt: z.iso.datetime(), ...activityFields })
   .superRefine(validateSchedule);
 
 export const activityStatusInputSchema = z.object({

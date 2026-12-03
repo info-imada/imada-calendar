@@ -76,6 +76,8 @@ function actionErrorMessage(
 ) {
   if (result.errorCode === "CONFLICT")
     return activityMessages.feedback.conflict;
+  if (result.errorCode === "STALE_ACTIVITY")
+    return "Otra sesión modificó esta actividad. Vuelve a abrirla antes de guardar.";
   if (result.errorCode === "RECURRENCE_LIMIT")
     return activityMessages.feedback.recurrenceLimit;
   return activityMessages.feedback.unexpected;
@@ -353,7 +355,7 @@ function ActivityForm({
         partUrl: partUrl.trim() || undefined,
       };
       const result = activity
-        ? await updateActivity({ activityId: activity.id, ...baseInput })
+        ? await updateActivity({ activityId: activity.id, expectedUpdatedAt: activity.updatedAt, ...baseInput })
         : await createActivity({
             ...baseInput,
             recurrence:

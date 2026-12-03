@@ -150,7 +150,7 @@ it("omits supervisors without work-log read access when a PDF contains recorded 
   const workLog = {
     id: "journey", userId: "owner", user: { id: "owner", name: "Technician", email: "owner@example.invalid" },
     status: "COMPLETED", workDate: new Date(), startedAt: new Date(), countryId: "pa", country: { name: "Panamá" },
-    recordedActivities: [{ title: "Internal work", journeyEvidence: [], status: { name: "Completada" }, priority: { name: "Media" } }],
+    recordedActivities: [{ title: "Internal work", updatedAt: new Date("2026-12-03T13:00:00Z"), journeyEvidence: [], status: { name: "Completada" }, priority: { name: "Media" } }],
     attachments: [],
   };
   const adminRole = { key: "ADMIN", priority: 500, permissions: [{ permission: { key: "activity:read" } }] };

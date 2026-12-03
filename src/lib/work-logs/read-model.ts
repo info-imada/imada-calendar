@@ -12,7 +12,7 @@ import type {
 } from "@/features/work-logs/work-log-types";
 import { canDeleteWorkLog, resolveWorkLogStartMode } from "@/lib/work-logs/policy";
 import { compareHistoryRows, decodeHistoryCursor, encodeHistoryCursor, type HistoryBoundary } from "@/lib/work-logs/history-cursor";
-import { getEffectivePermissions, getPermissionContext } from "@/lib/permissions";
+import { getPermissionContext, type EffectivePermissions } from "@/lib/permissions";
 import { getPrisma } from "@/lib/prisma";
 import {
   CONTROL_HORARIO_SOURCE,
@@ -224,40 +224,25 @@ const workLogInclude = {
 
 type WorkLogWithRelations = Prisma.WorkLogGetPayload<{ include: typeof workLogInclude }>;
 
-async function getUserAssignments(userId: string) {
-  const prisma = getPrisma();
-  return prisma.userRoleAssignment.findMany({
-    where: { userId },
-    select: { scopeType: true, countryId: true, teamId: true },
-  });
-}
-
-async function getWorkLogCapabilities(userId: string, workLog: WorkLogReadRecord): Promise<WorkLogCapabilitySet> {
-  const permissions = await getEffectivePermissions(userId, {
-    countryId: workLog.country.id,
-    teamId: workLog.team?.id,
-  });
+function getWorkLogCapabilities(userId: string, workLog: WorkLogReadRecord, permissions: EffectivePermissions): WorkLogCapabilitySet {
   const isOwner = userId === workLog.userId;
   const isGlobalAdministrator = permissions.roles.includes("ADMIN") && permissions.can("worklog:delete");
   return {
     canUpdate: isOwner && permissions.can("worklog:update") && workLog.status !== "COMPLETED",
     canFinish: isOwner && permissions.can("worklog:finish") && workLog.status === "IN_PROGRESS",
     canComplete: isOwner && permissions.can("worklog:complete") && workLog.status === "COMPLETION_PENDING",
-  canAdminUpdate: permissions.can("worklog:admin-update") && workLog.status === "IN_PROGRESS" && Boolean(workLog.draftNotifiedAt),
-  canDelete: canDeleteWorkLog({ hasDeletePermission: permissions.can("worklog:delete"), isGlobalAdministrator }),
-  canCancel: isOwner && permissions.can("worklog:update") && ["IN_PROGRESS", "COMPLETION_PENDING"].includes(workLog.status),
-  canUnlink: isOwner && permissions.can("worklog:update") && Boolean(workLog.activityId) && ["IN_PROGRESS", "COMPLETION_PENDING"].includes(workLog.status),
+    canAdminUpdate: permissions.can("worklog:admin-update") && workLog.status === "IN_PROGRESS" && Boolean(workLog.draftNotifiedAt),
+    canDelete: canDeleteWorkLog({ hasDeletePermission: permissions.can("worklog:delete"), isGlobalAdministrator }),
+    canCancel: isOwner && permissions.can("worklog:update") && ["IN_PROGRESS", "COMPLETION_PENDING"].includes(workLog.status),
+    canUnlink: isOwner && permissions.can("worklog:update") && Boolean(workLog.activityId) && ["IN_PROGRESS", "COMPLETION_PENDING"].includes(workLog.status),
   };
 }
 
-async function serializeWorkLogRecord(userId: string, workLog: WorkLogWithRelations) {
-  const [capabilities, activityPermissions] = await Promise.all([
-    getWorkLogCapabilities(userId, workLog),
-    workLog.recordedActivities?.length ? getEffectivePermissions(userId, { countryId: workLog.country.id, teamId: workLog.team?.id }) : null,
-  ]);
+function serializeWorkLogRecord(userId: string, workLog: WorkLogWithRelations, permissions: EffectivePermissions) {
   return {
-    ...serializeWorkLog(workLog, capabilities),
-    ...(activityPermissions?.can("activity:read") ? { recordedActivities: workLog.recordedActivities.map(asJourneyActivity) } : {}),
+    ...serializeWorkLog(workLog, getWorkLogCapabilities(userId, workLog, permissions)),
+    ...(workLog.recordedActivities.length && permissions.can("activity:read")
+      ? { recordedActivities: workLog.recordedActivities.map(asJourneyActivity) } : {}),
   };
 }
 
@@ -373,7 +358,12 @@ export async function getWorkLogWorkspaceModel(
       Math.abs(new Date(left.startsAt).getTime() - now.getTime()) -
       Math.abs(new Date(right.startsAt).getTime() - now.getTime()),
   );
-  const activePresentation = activeWorkLog ? await serializeWorkLogRecord(userId, activeWorkLog) : null;
+  const activePermissions = activeWorkLog
+    ? context.resolve({ countryId: activeWorkLog.country.id, teamId: activeWorkLog.team?.id })
+    : null;
+  const activePresentation = activeWorkLog && activePermissions
+    ? serializeWorkLogRecord(userId, activeWorkLog, activePermissions)
+    : null;
   const manualTerritories: NonNullable<WorkLogWorkspaceModel["manualTerritories"]> = [];
   const canStartFromActivity = startMode === "IMADA";
   if (!activePresentation && startMode === "IMADA") {
@@ -394,7 +384,7 @@ export async function getWorkLogWorkspaceModel(
   }
 
   const journeyPermissions = activeWorkLog?.status === "IN_PROGRESS" && !activeWorkLog.legacySource
-    ? await getEffectivePermissions(userId, { countryId: activeWorkLog.country.id, teamId: activeWorkLog.team?.id })
+    ? activePermissions
     : null;
   let journeyActivityCatalog: WorkLogWorkspaceModel["journeyActivityCatalog"];
   if (journeyPermissions?.can("activity:read") && journeyPermissions.can("activity:update") &&
@@ -456,20 +446,19 @@ export async function getWorkLogHistoryModel(
   } = {},
 ): Promise<WorkLogHistoryModel> {
   const prisma = getPrisma();
-  const [assignments, globalPermissions, legacyIdentity] = await Promise.all([
-    getUserAssignments(userId),
-    getEffectivePermissions(userId),
+  const [context, legacyIdentity] = await Promise.all([
+    getPermissionContext(userId),
     prisma.legacyIdentity.findUnique({ where: { userId }, select: { legacyUserId: true, source: true } }),
   ]);
+  const globalPermissions = context.resolve();
   const isAdministrator = globalPermissions.roles.includes("ADMIN") && globalPermissions.can("worklog:read");
-  const baseScope = isAdministrator ? buildWorkLogScopeWhere(userId, assignments) : { OR: [{ userId }] };
+  const baseScope = isAdministrator ? buildWorkLogScopeWhere(userId, context.assignments) : { OR: [{ userId }] };
   // A global read grant already applies to each resource. Only the scoped
   // DENY overrides can remove it. Team overrides take precedence over country
   // in the applicability calculation, as in resolveEffectivePermissions.
-  const overrides = isAdministrator ? await prisma.userPermissionOverride.findMany({
-    where: { userId, effect: "DENY", permission: { key: "worklog:read" } },
-    select: { countryId: true, teamId: true },
-  }) : [];
+  const overrides = isAdministrator
+    ? context.overrides.filter(({ effect, permissionKey }) => effect === "DENY" && permissionKey === "worklog:read")
+    : [];
   const countries = [...new Set(overrides.flatMap(({ countryId, teamId }) => countryId && !teamId ? [countryId] : []))];
   const teams = [...new Set(overrides.flatMap(({ teamId }) => teamId ? [teamId] : []))];
   const visibleTerritory: Prisma.WorkLogWhereInput = {
@@ -485,7 +474,7 @@ export async function getWorkLogHistoryModel(
   const where = buildWorkLogHistoryWhere(userId, {
     ...filters,
     userId: isAdministrator ? filters.userId : userId,
-  }, authorizedScope, filters.customerId || filters.reference?.trim() ? authorizedActivityWhere(userId, await getPermissionContext(userId)) : undefined);
+  }, authorizedScope, filters.customerId || filters.reference?.trim() ? authorizedActivityWhere(userId, context) : undefined);
   const pageSize = Number.isSafeInteger(options.pageSize)
     ? Math.min(100, Math.max(1, options.pageSize ?? 50)) : 50;
   const cursor = decodeHistoryCursor(options.before ?? options.after);
@@ -558,23 +547,26 @@ export async function getWorkLogHistoryModel(
         }).catch(unavailableHistory)
       : Promise.resolve({ items: [], total: 0 }),
   ]);
+  function presentCalendarRecord(record: WorkLogWithRelations) {
+    return serializeWorkLogRecord(userId, record, context.resolve({ countryId: record.country.id, teamId: record.team?.id }));
+  }
   const sharedHighlight = highlightedLegacyResult.items[0];
   const highlightedItem = sharedHighlight ? serializeLegacyWorkLog(sharedHighlight)
-    : highlightedRecord ? await serializeWorkLogRecord(userId, highlightedRecord) : null;
+    : highlightedRecord ? presentCalendarRecord(highlightedRecord) : null;
   const entries = [
     ...records.map((record) => ({
       cursor: { source: "CALENDAR" as const, id: record.id, day: record.workDate.toISOString().slice(0, 10), start: record.startedAt.toISOString() },
-      presentation: () => serializeWorkLogRecord(userId, record),
+      presentation: () => presentCalendarRecord(record),
     })),
     ...legacyResult.items.map((record) => ({
       cursor: { source: "CONTROL_HORARIO" as const, id: record.id, day: record.workDate, start: record.startedAt },
-      presentation: async () => serializeLegacyWorkLog(record),
+      presentation: () => serializeLegacyWorkLog(record),
     })),
   ].sort((left, right) => (boundary?.backwards ? -1 : 1) * compareHistoryRows(left.cursor, right.cursor));
   const selected = entries.slice(0, pageSize);
   if (boundary?.backwards) selected.reverse();
 
-  const items = await Promise.all(selected.map((item) => item.presentation()));
+  const items = selected.map((item) => item.presentation());
   const first = selected[0], last = selected.at(-1);
   const hasNextPage = boundary?.backwards ? Boolean(last) : entries.length > pageSize;
   const hasPreviousPage = boundary?.backwards ? entries.length > pageSize : Boolean(boundary);

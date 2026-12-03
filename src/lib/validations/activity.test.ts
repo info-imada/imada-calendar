@@ -49,7 +49,7 @@ describe("activity validation", () => {
   });
 
   it("validates update, status and comment payloads", () => {
-    expect(activityUpdateInputSchema.safeParse({ ...validActivity, activityId: "cmrl0x4sa000780o3h9q67awx" }).success).toBe(true);
+    expect(activityUpdateInputSchema.safeParse({ ...validActivity, expectedUpdatedAt: "2026-12-03T13:00:00.000Z", activityId: "cmrl0x4sa000780o3h9q67awx" }).success).toBe(true);
     expect(activityStatusInputSchema.safeParse({ activityId: "cmrl0x4sa000780o3h9q67awx", statusId: "cmrl0x4sa000480o3h9q67awx" }).success).toBe(true);
     expect(activityCommentInputSchema.safeParse({ activityId: "cmrl0x4sa000780o3h9q67awx", body: "  Nota de seguimiento  " }).success).toBe(true);
     expect(activityCommentInputSchema.safeParse({ activityId: "invalid", body: "" }).success).toBe(false);

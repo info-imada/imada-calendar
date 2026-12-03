@@ -6,7 +6,7 @@ export const activityEvidenceSelect = {
 } satisfies Prisma.WorkLogAttachmentSelect;
 
 export const journeyActivitySelect = {
-  id: true, title: true, description: true, partNumber: true, typeId: true, priorityId: true,
+  id: true, title: true, description: true, partNumber: true, typeId: true, priorityId: true, updatedAt: true,
   status: { select: { name: true } },
   priority: { select: { name: true } },
   type: { select: { name: true } },
@@ -21,8 +21,8 @@ export const journeyActivitySelect = {
 export type JourneyActivityRecord = Prisma.ActivityGetPayload<{ select: typeof journeyActivitySelect }>;
 
 export function asJourneyActivity(record: JourneyActivityRecord) {
-  const { journeyEvidence, ...data } = record;
-  return { ...data, attachments: journeyEvidence };
+  const { journeyEvidence, updatedAt, ...data } = record;
+  return { ...data, updatedAt: updatedAt.toISOString(), attachments: journeyEvidence };
 }
 
 export function toDocumentActivity(activity: ReturnType<typeof asJourneyActivity>): WorkLogDocumentActivity {

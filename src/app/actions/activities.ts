@@ -4,10 +4,16 @@ import { AccessStatus, Prisma, ScopeType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import type { ActivityAuditPresentation, ActivityCommentPresentation } from "@/features/activities/activity-types";
+import type {
+  ActivityAuditPresentation,
+  ActivityCommentPresentation,
+} from "@/features/activities/activity-types";
 import { getCurrentUser } from "@/lib/auth";
 import { civilDateAt, effectiveTimezone } from "@/lib/dates/timezone";
-import { readCalendarPeriod, searchAgendaActivities } from "@/lib/activities/read-model";
+import {
+  readCalendarPeriod,
+  searchAgendaActivities,
+} from "@/lib/activities/read-model";
 import { synchronizeActivityFromWorkLog } from "@/lib/activities/work-log-activity-sync";
 import {
   buildOccurrenceWindows,
@@ -41,6 +47,7 @@ type ActivityErrorCode =
   | "FORBIDDEN"
   | "VALIDATION"
   | "CONFLICT"
+  | "STALE_ACTIVITY"
   | "NOT_FOUND"
   | "RECURRENCE_LIMIT"
   | "UNEXPECTED";
@@ -99,7 +106,11 @@ function toActionFailure(error: unknown): ActivityActionResult {
   if (error instanceof Error && error.message === "FORBIDDEN")
     return { success: false, errorCode: "FORBIDDEN" };
   if (error instanceof RangeError && /CIVIL_TIME/.test(error.message))
-    return validationFailure({ startsAt: ["La serie cruza una hora local inexistente o un intervalo inválido. Elige otro horario."] });
+    return validationFailure({
+      startsAt: [
+        "La serie cruza una hora local inexistente o un intervalo inválido. Elige otro horario.",
+      ],
+    });
   if (error instanceof Error && error.message === "RECURRENCE_LIMIT")
     return { success: false, errorCode: "RECURRENCE_LIMIT" };
   if (
@@ -135,54 +146,70 @@ async function validateReferences(
   >,
   options: { requireCustomer?: boolean } = {},
 ) {
-  const [country, team, customer, activeCustomerCount, type, status, priority, technician] = await Promise.all(
-    [
-      transaction.country.findFirst({
-        where: { id: input.countryId },
-        select: { id: true },
-      }),
-      input.teamId
-        ? transaction.team.findFirst({
-            where: { id: input.teamId, countryId: input.countryId },
-            select: { id: true },
-          })
-        : Promise.resolve({ id: "none" }),
-      input.customerId
-        ? transaction.customer.findFirst({
-            where: { id: input.customerId, isActive: true },
-            select: { id: true },
-          })
-        : Promise.resolve(null),
-      input.customerId
-        ? Promise.resolve(0)
-        : transaction.customer.count({ where: { isActive: true } }),
-      transaction.activityType.findFirst({
-        where: { id: input.typeId, isActive: true },
-        select: { id: true },
-      }),
-      transaction.activityStatus.findFirst({
-        where: { id: input.statusId, isActive: true },
-        select: { id: true },
-      }),
-      transaction.priority.findFirst({
-        where: { id: input.priorityId, isActive: true },
-        select: { id: true },
-      }),
-      input.assignedToId
-        ? transaction.user.findFirst({
-            where: {
-              id: input.assignedToId,
-              accessStatus: AccessStatus.ACTIVE,
-              roleAssignments: {
-                some: { OR: assignmentScope(input.countryId, input.teamId) },
-              },
+  const [
+    country,
+    team,
+    customer,
+    activeCustomerCount,
+    type,
+    status,
+    priority,
+    technician,
+  ] = await Promise.all([
+    transaction.country.findFirst({
+      where: { id: input.countryId },
+      select: { id: true },
+    }),
+    input.teamId
+      ? transaction.team.findFirst({
+          where: { id: input.teamId, countryId: input.countryId },
+          select: { id: true },
+        })
+      : Promise.resolve({ id: "none" }),
+    input.customerId
+      ? transaction.customer.findFirst({
+          where: { id: input.customerId, isActive: true },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+    input.customerId
+      ? Promise.resolve(0)
+      : transaction.customer.count({ where: { isActive: true } }),
+    transaction.activityType.findFirst({
+      where: { id: input.typeId, isActive: true },
+      select: { id: true },
+    }),
+    transaction.activityStatus.findFirst({
+      where: { id: input.statusId, isActive: true },
+      select: { id: true },
+    }),
+    transaction.priority.findFirst({
+      where: { id: input.priorityId, isActive: true },
+      select: { id: true },
+    }),
+    input.assignedToId
+      ? transaction.user.findFirst({
+          where: {
+            id: input.assignedToId,
+            accessStatus: AccessStatus.ACTIVE,
+            roleAssignments: {
+              some: { OR: assignmentScope(input.countryId, input.teamId) },
             },
-            select: { id: true },
-          })
-        : Promise.resolve({ id: "none" }),
-    ],
-  );
-  if (!country || !team || !type || !status || !priority || !technician || (input.customerId && !customer) || (options.requireCustomer && !input.customerId && activeCustomerCount > 0))
+          },
+          select: { id: true },
+        })
+      : Promise.resolve({ id: "none" }),
+  ]);
+  if (
+    !country ||
+    !team ||
+    !type ||
+    !status ||
+    !priority ||
+    !technician ||
+    (input.customerId && !customer) ||
+    (options.requireCustomer && !input.customerId && activeCustomerCount > 0)
+  )
     throw new ActivityDomainError("NOT_FOUND");
 }
 
@@ -221,13 +248,22 @@ export async function createActivity(
     await requirePermission(user.id, "activity:create", parsedInput.data);
     if (parsedInput.data.assignedToId)
       await requirePermission(user.id, "activity:assign", parsedInput.data);
-    const zone = effectiveTimezone(parsedInput.data.schedulingTimezone ?? parsedInput.data.recurrence?.timezone ?? user.timezone);
-    const windows = buildOccurrenceWindows({ ...parsedInput.data, schedulingTimezone: zone });
+    const zone = effectiveTimezone(
+      parsedInput.data.schedulingTimezone ??
+        parsedInput.data.recurrence?.timezone ??
+        user.timezone,
+    );
+    const windows = buildOccurrenceWindows({
+      ...parsedInput.data,
+      schedulingTimezone: zone,
+    });
     if (hasInternalScheduleOverlap(windows))
       throw new ActivityDomainError("CONFLICT");
 
     const result = await getPrisma().$transaction(async (transaction) => {
-      await validateReferences(transaction, parsedInput.data, { requireCustomer: true });
+      await validateReferences(transaction, parsedInput.data, {
+        requireCustomer: true,
+      });
       await assertNoTechnicianConflict(
         transaction,
         parsedInput.data.assignedToId,
@@ -241,7 +277,11 @@ export async function createActivity(
                 create: {
                   frequency: recurrence.frequency,
                   interval: recurrence.interval,
-                  daysOfWeek: [new Date(civilDateAt(activityData.startsAt, zone) + "T00:00:00Z").getUTCDay()],
+                  daysOfWeek: [
+                    new Date(
+                      civilDateAt(activityData.startsAt, zone) + "T00:00:00Z",
+                    ).getUTCDay(),
+                  ],
                   endsAt: recurrence.endsAt,
                   timezone: zone,
                 },
@@ -324,6 +364,7 @@ export async function updateActivity(
       where: { id: parsedInput.data.activityId },
       select: {
         id: true,
+        updatedAt: true,
         countryId: true,
         teamId: true,
         assignedToId: true,
@@ -335,101 +376,127 @@ export async function updateActivity(
     });
     if (!existing) throw new ActivityDomainError("NOT_FOUND");
     const nextAssignedToId = parsedInput.data.assignedToId ?? null;
-    if (existing.journeyId && (existing.assignedToId !== nextAssignedToId ||
-        existing.countryId !== parsedInput.data.countryId || existing.teamId !== (parsedInput.data.teamId || null)))
-      throw new ActivityDomainError("CONFLICT");
-    await requirePermission(user.id, "activity:update", existing);
-    await requirePermission(user.id, "activity:update", parsedInput.data);
-    if (existing.assignedToId !== nextAssignedToId)
-      await requirePermission(user.id, "activity:assign", parsedInput.data);
-
-    const { activityId, ...activityData } = parsedInput.data;
-    const notificationIds = await getPrisma().$transaction(async (transaction) => {
-      await validateReferences(transaction, activityData);
-      await assertNoTechnicianConflict(
-        transaction,
-        activityData.assignedToId,
-        [{ startsAt: activityData.startsAt, endsAt: activityData.endsAt }],
-        activityId,
-      );
-      await transaction.activity.update({
-        where: { id: activityId },
-        data: {
-          ...activityData,
-          description: activityData.description || null,
-          teamId: activityData.teamId || null,
-          customerId: activityData.customerId || null,
-          partNumber: activityData.partNumber || null,
-          partUrl: activityData.partUrl || null,
-          assignedToId: activityData.assignedToId || null,
-          ...(existing.statusId !== activityData.statusId && existing.workLog
-            ? { workLogStatusOverrideAt: new Date() }
-            : {}),
-        },
-      });
-      const audit = await transaction.auditLog.create({
-        data: {
+    const { activityId, expectedUpdatedAt, ...activityData } = parsedInput.data;
+    const version = new Date(expectedUpdatedAt);
+    const notificationIds = await getPrisma().$transaction(
+      async (transaction) => {
+        await requirePermission(
+          user.id,
+          "activity:update",
+          existing,
+          transaction,
+        );
+        await requirePermission(
+          user.id,
+          "activity:update",
+          activityData,
+          transaction,
+        );
+        if (existing.assignedToId !== nextAssignedToId)
+          await requirePermission(
+            user.id,
+            "activity:assign",
+            activityData,
+            transaction,
+          );
+        if (existing.updatedAt.getTime() !== version.getTime())
+          throw new ActivityDomainError("STALE_ACTIVITY");
+        if (
+          existing.journeyId &&
+          (existing.assignedToId !== nextAssignedToId ||
+            existing.countryId !== activityData.countryId ||
+            existing.teamId !== (activityData.teamId || null))
+        )
+          throw new ActivityDomainError("CONFLICT");
+        await validateReferences(transaction, activityData);
+        await assertNoTechnicianConflict(
+          transaction,
+          activityData.assignedToId,
+          [{ startsAt: activityData.startsAt, endsAt: activityData.endsAt }],
+          activityId,
+        );
+        const changed = await transaction.activity.updateMany({
+          where: { id: activityId, updatedAt: version },
+          data: {
+            ...activityData,
+            updatedAt: new Date(Math.max(Date.now(), version.getTime() + 1)),
+            description: activityData.description || null,
+            teamId: activityData.teamId || null,
+            customerId: activityData.customerId || null,
+            partNumber: activityData.partNumber || null,
+            partUrl: activityData.partUrl || null,
+            assignedToId: activityData.assignedToId || null,
+            ...(existing.statusId !== activityData.statusId && existing.workLog
+              ? { workLogStatusOverrideAt: new Date() }
+              : {}),
+          },
+        });
+        if (changed.count !== 1)
+          throw new ActivityDomainError("STALE_ACTIVITY");
+        const audit = await transaction.auditLog.create({
+          data: {
+            actorId: user.id,
+            entityType: "Activity",
+            entityId: activityId,
+            action: "UPDATE_ACTIVITY",
+          },
+          select: { id: true },
+        });
+        if (existing.assignedToId !== nextAssignedToId) {
+          await transaction.auditLog.create({
+            data: {
+              actorId: user.id,
+              entityType: "Activity",
+              entityId: activityId,
+              action: "REASSIGN_ACTIVITY",
+              metadata: { from: existing.assignedToId, to: nextAssignedToId },
+            },
+          });
+        }
+        if (existing.statusId !== activityData.statusId) {
+          await transaction.auditLog.create({
+            data: {
+              actorId: user.id,
+              entityType: "Activity",
+              entityId: activityId,
+              action: "CHANGE_ACTIVITY_STATUS",
+              metadata: existing.workLog
+                ? {
+                    workLogId: existing.workLog.id,
+                    automaticWorkLogSyncBlocked: true,
+                  }
+                : undefined,
+            },
+          });
+        }
+        const nextStatus = await transaction.activityStatus.findUnique({
+          where: { id: activityData.statusId },
+          select: { code: true },
+        });
+        await reconcileActivityEmailReminders(
+          transaction,
+          activityId,
+          activityData.startsAt,
+          nextStatus?.code ?? "PLANNED",
+        );
+        return queueActivityNotification(transaction, {
+          eventId: audit.id,
+          kind:
+            existing.assignedToId !== nextAssignedToId
+              ? "ACTIVITY_REASSIGNED"
+              : existing.statusId !== activityData.statusId
+                ? "ACTIVITY_STATUS_CHANGED"
+                : "ACTIVITY_UPDATED",
+          activityId,
           actorId: user.id,
-          entityType: "Activity",
-          entityId: activityId,
-          action: "UPDATE_ACTIVITY",
-        },
-        select: { id: true },
-      });
-      if (existing.assignedToId !== nextAssignedToId) {
-        await transaction.auditLog.create({
-          data: {
-            actorId: user.id,
-            entityType: "Activity",
-            entityId: activityId,
-            action: "REASSIGN_ACTIVITY",
-            metadata: { from: existing.assignedToId, to: nextAssignedToId },
-          },
-        });
-      }
-      if (existing.statusId !== activityData.statusId) {
-        await transaction.auditLog.create({
-          data: {
-            actorId: user.id,
-            entityType: "Activity",
-            entityId: activityId,
-            action: "CHANGE_ACTIVITY_STATUS",
-            metadata: existing.workLog
-              ? {
-                  workLogId: existing.workLog.id,
-                  automaticWorkLogSyncBlocked: true,
-                }
+          previousAssignedToId: existing.assignedToId,
+          previousStatus:
+            existing.statusId !== activityData.statusId
+              ? existing.status?.name
               : undefined,
-          },
         });
-      }
-      const nextStatus = await transaction.activityStatus.findUnique({
-        where: { id: activityData.statusId },
-        select: { code: true },
-      });
-      await reconcileActivityEmailReminders(
-        transaction,
-        activityId,
-        activityData.startsAt,
-        nextStatus?.code ?? "PLANNED",
-      );
-      return queueActivityNotification(transaction, {
-        eventId: audit.id,
-        kind:
-          existing.assignedToId !== nextAssignedToId
-            ? "ACTIVITY_REASSIGNED"
-            : existing.statusId !== activityData.statusId
-              ? "ACTIVITY_STATUS_CHANGED"
-              : "ACTIVITY_UPDATED",
-        activityId,
-        actorId: user.id,
-        previousAssignedToId: existing.assignedToId,
-        previousStatus:
-          existing.statusId !== activityData.statusId
-            ? existing.status?.name
-            : undefined,
-      });
-    });
+      },
+    );
     await dispatchBestEffort(notificationIds);
     revalidateActivityRoutes();
     return { success: true, activityId };
@@ -470,53 +537,57 @@ export async function changeActivityStatus(
       select: { id: true, code: true, name: true },
     });
     if (!status) throw new ActivityDomainError("NOT_FOUND");
-    const notificationIds = await getPrisma().$transaction(async (transaction) => {
-      await transaction.activity.update({
-        where: { id: existing.id },
-        data: {
-          statusId: status.id,
-          ...(existing.workLog ? { workLogStatusOverrideAt: new Date() } : {}),
-        },
-      });
-      const audit = await transaction.auditLog.create({
-        data: {
-          actorId: user.id,
-          entityType: "Activity",
-          entityId: existing.id,
-          action: "CHANGE_ACTIVITY_STATUS",
-          metadata: {
-            from: existing.statusId,
-            to: status.id,
+    const notificationIds = await getPrisma().$transaction(
+      async (transaction) => {
+        await transaction.activity.update({
+          where: { id: existing.id },
+          data: {
+            statusId: status.id,
             ...(existing.workLog
-              ? {
-                  workLogId: existing.workLog.id,
-                  automaticWorkLogSyncBlocked: true,
-                }
+              ? { workLogStatusOverrideAt: new Date() }
               : {}),
           },
-        },
-        select: { id: true },
-      });
-      const activity = await transaction.activity.findUnique({
-        where: { id: existing.id },
-        select: { startsAt: true },
-      });
-      if (activity) {
-        await reconcileActivityEmailReminders(
-          transaction,
-          existing.id,
-          activity.startsAt,
-          status.code,
-        );
-      }
-      return queueActivityNotification(transaction, {
-        eventId: audit.id,
-        kind: "ACTIVITY_STATUS_CHANGED",
-        activityId: existing.id,
-        actorId: user.id,
-        previousStatus: existing.status?.name,
-      });
-    });
+        });
+        const audit = await transaction.auditLog.create({
+          data: {
+            actorId: user.id,
+            entityType: "Activity",
+            entityId: existing.id,
+            action: "CHANGE_ACTIVITY_STATUS",
+            metadata: {
+              from: existing.statusId,
+              to: status.id,
+              ...(existing.workLog
+                ? {
+                    workLogId: existing.workLog.id,
+                    automaticWorkLogSyncBlocked: true,
+                  }
+                : {}),
+            },
+          },
+          select: { id: true },
+        });
+        const activity = await transaction.activity.findUnique({
+          where: { id: existing.id },
+          select: { startsAt: true },
+        });
+        if (activity) {
+          await reconcileActivityEmailReminders(
+            transaction,
+            existing.id,
+            activity.startsAt,
+            status.code,
+          );
+        }
+        return queueActivityNotification(transaction, {
+          eventId: audit.id,
+          kind: "ACTIVITY_STATUS_CHANGED",
+          activityId: existing.id,
+          actorId: user.id,
+          previousStatus: existing.status?.name,
+        });
+      },
+    );
     await dispatchBestEffort(notificationIds);
     revalidateActivityRoutes();
     return { success: true, activityId: existing.id };
@@ -551,34 +622,39 @@ export async function resynchronizeActivityWithWorkLog(
       countryId: existing.countryId,
       teamId: existing.teamId,
     });
-    if (!permissions.roles.includes("ADMIN") || !permissions.can("worklog:admin-update")) {
+    if (
+      !permissions.roles.includes("ADMIN") ||
+      !permissions.can("worklog:admin-update")
+    ) {
       throw new Error("FORBIDDEN");
     }
 
-    const notificationIds = await getPrisma().$transaction(async (transaction) => {
-      await transaction.activity.update({
-        where: { id: existing.id },
-        data: { workLogStatusOverrideAt: null },
-      });
-      await transaction.auditLog.create({
-        data: {
+    const notificationIds = await getPrisma().$transaction(
+      async (transaction) => {
+        await transaction.activity.update({
+          where: { id: existing.id },
+          data: { workLogStatusOverrideAt: null },
+        });
+        await transaction.auditLog.create({
+          data: {
+            actorId: user.id,
+            entityType: "Activity",
+            entityId: existing.id,
+            action: "RESYNCHRONIZE_ACTIVITY_WITH_WORK_LOG",
+            metadata: { workLogId: workLog.id },
+          },
+        });
+        const synchronization = await synchronizeActivityFromWorkLog({
+          transaction,
+          activityId: existing.id,
+          workLogId: workLog.id,
           actorId: user.id,
-          entityType: "Activity",
-          entityId: existing.id,
-          action: "RESYNCHRONIZE_ACTIVITY_WITH_WORK_LOG",
-          metadata: { workLogId: workLog.id },
-        },
-      });
-      const synchronization = await synchronizeActivityFromWorkLog({
-        transaction,
-        activityId: existing.id,
-        workLogId: workLog.id,
-        actorId: user.id,
-        workLogStatus: workLog.status,
-        queueActivityNotification,
-      });
-      return synchronization?.notificationIds ?? [];
-    });
+          workLogStatus: workLog.status,
+          queueActivityNotification,
+        });
+        return synchronization?.notificationIds ?? [];
+      },
+    );
     await dispatchBestEffort(notificationIds);
     revalidateActivityRoutes();
     return { success: true, activityId: existing.id };
@@ -614,49 +690,53 @@ export async function cancelActivity(
       select: { id: true, code: true },
     });
     if (!status) throw new ActivityDomainError("NOT_FOUND");
-    const notificationIds = await getPrisma().$transaction(async (transaction) => {
-      await transaction.activity.update({
-        where: { id: existing.id },
-        data: {
-          statusId: status.id,
-          ...(existing.workLog ? { workLogStatusOverrideAt: new Date() } : {}),
-        },
-      });
-      const audit = await transaction.auditLog.create({
-        data: {
+    const notificationIds = await getPrisma().$transaction(
+      async (transaction) => {
+        await transaction.activity.update({
+          where: { id: existing.id },
+          data: {
+            statusId: status.id,
+            ...(existing.workLog
+              ? { workLogStatusOverrideAt: new Date() }
+              : {}),
+          },
+        });
+        const audit = await transaction.auditLog.create({
+          data: {
+            actorId: user.id,
+            entityType: "Activity",
+            entityId: existing.id,
+            action: "CANCEL_ACTIVITY",
+            metadata: existing.workLog
+              ? {
+                  workLogId: existing.workLog.id,
+                  automaticWorkLogSyncBlocked: true,
+                }
+              : undefined,
+          },
+          select: { id: true },
+        });
+        const activity = await transaction.activity.findUnique({
+          where: { id: existing.id },
+          select: { startsAt: true },
+        });
+        if (activity) {
+          await reconcileActivityEmailReminders(
+            transaction,
+            existing.id,
+            activity.startsAt,
+            status.code,
+          );
+        }
+        return queueActivityNotification(transaction, {
+          eventId: audit.id,
+          kind: "ACTIVITY_CANCELLED",
+          activityId: existing.id,
           actorId: user.id,
-          entityType: "Activity",
-          entityId: existing.id,
-          action: "CANCEL_ACTIVITY",
-          metadata: existing.workLog
-            ? {
-                workLogId: existing.workLog.id,
-                automaticWorkLogSyncBlocked: true,
-              }
-            : undefined,
-        },
-        select: { id: true },
-      });
-      const activity = await transaction.activity.findUnique({
-        where: { id: existing.id },
-        select: { startsAt: true },
-      });
-      if (activity) {
-        await reconcileActivityEmailReminders(
-          transaction,
-          existing.id,
-          activity.startsAt,
-          status.code,
-        );
-      }
-      return queueActivityNotification(transaction, {
-        eventId: audit.id,
-        kind: "ACTIVITY_CANCELLED",
-        activityId: existing.id,
-        actorId: user.id,
-        previousStatus: existing.status?.name,
-      });
-    });
+          previousStatus: existing.status?.name,
+        });
+      },
+    );
     await dispatchBestEffort(notificationIds);
     revalidateActivityRoutes();
     return { success: true, activityId: existing.id };
@@ -677,67 +757,137 @@ const agendaSearchSchema = z.object({
   page: z.number().int().min(1).max(1_000_000),
 });
 
-export async function findAgendaActivities(input: z.input<typeof agendaSearchSchema>) {
+export async function findAgendaActivities(
+  input: z.input<typeof agendaSearchSchema>,
+) {
   const parsed = agendaSearchSchema.safeParse(input);
   if (!parsed.success) return { success: false } as const;
   try {
     const user = await getCurrentUser();
     if (!user) return { success: false } as const;
-    return { success: true, ...await searchAgendaActivities(user.id, parsed.data) } as const;
+    return {
+      success: true,
+      ...(await searchAgendaActivities(user.id, parsed.data)),
+    } as const;
   } catch {
     return { success: false } as const;
   }
 }
 
-const calendarPeriodSchema = z.object({ start: z.iso.datetime(), end: z.iso.datetime() });
+const calendarPeriodSchema = z.object({
+  start: z.iso.datetime(),
+  end: z.iso.datetime(),
+});
 
-export async function findCalendarPeriod(input: z.input<typeof calendarPeriodSchema>) {
+export async function findCalendarPeriod(
+  input: z.input<typeof calendarPeriodSchema>,
+) {
   const parsed = calendarPeriodSchema.safeParse(input);
   if (!parsed.success) return { success: false } as const;
   const start = new Date(parsed.data.start);
   const end = new Date(parsed.data.end);
   const duration = end.getTime() - start.getTime();
-  if (duration <= 0 || duration > 43 * 86_400_000) return { success: false } as const;
+  if (duration <= 0 || duration > 43 * 86_400_000)
+    return { success: false } as const;
   try {
     const user = await getCurrentUser();
     if (!user) return { success: false } as const;
-    return { success: true, activities: await readCalendarPeriod(user.id, start, end) } as const;
+    return {
+      success: true,
+      activities: await readCalendarPeriod(user.id, start, end),
+    } as const;
   } catch {
     return { success: false } as const;
   }
 }
 
-export async function listActivityEntries(activityId: string, kind: "comments" | "audit", requestedPage: number): Promise<
-  { success: true; page: number; pageSize: number; total: number; comments: ActivityCommentPresentation[]; audit: ActivityAuditPresentation[] } |
-  { success: false }
+export async function listActivityEntries(
+  activityId: string,
+  kind: "comments" | "audit",
+  requestedPage: number,
+): Promise<
+  | {
+      success: true;
+      page: number;
+      pageSize: number;
+      total: number;
+      comments: ActivityCommentPresentation[];
+      audit: ActivityAuditPresentation[];
+    }
+  | { success: false }
 > {
-  if (!/^c[a-z0-9]{1,64}$/i.test(activityId) || !Number.isSafeInteger(requestedPage) || requestedPage < 1 || (kind !== "comments" && kind !== "audit")) {
+  if (
+    !/^c[a-z0-9]{1,64}$/i.test(activityId) ||
+    !Number.isSafeInteger(requestedPage) ||
+    requestedPage < 1 ||
+    (kind !== "comments" && kind !== "audit")
+  ) {
     return { success: false };
   }
   try {
     const user = await getCurrentUser();
     if (!user) return { success: false };
     const prisma = getPrisma();
-    const resource = await prisma.activity.findUnique({ where: { id: activityId }, select: { countryId: true, teamId: true } });
+    const resource = await prisma.activity.findUnique({
+      where: { id: activityId },
+      select: { countryId: true, teamId: true },
+    });
     if (!resource) return { success: false };
     const permissions = await getEffectivePermissions(user.id, resource);
-    if (!permissions.can("activity:read") || (kind === "audit" && !permissions.can("audit:read"))) return { success: false };
+    if (
+      !permissions.can("activity:read") ||
+      (kind === "audit" && !permissions.can("audit:read"))
+    )
+      return { success: false };
     const auditWhere = { entityType: "Activity", entityId: activityId };
-    const total = kind === "audit" ? await prisma.auditLog.count({ where: auditWhere }) : await prisma.activityComment.count({ where: { activityId } });
+    const total =
+      kind === "audit"
+        ? await prisma.auditLog.count({ where: auditWhere })
+        : await prisma.activityComment.count({ where: { activityId } });
     const pageSize = 20;
-    const page = Math.min(requestedPage, Math.max(1, Math.ceil(total / pageSize)));
-    const window = { skip: (page - 1) * pageSize, take: pageSize, orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }] };
-    const comments = kind === "comments" ? await prisma.activityComment.findMany({
-      ...window, where: { activityId },
-      select: { id: true, body: true, createdAt: true, author: { select: { id: true, email: true, name: true } } },
-    }) : [];
-    const audit = kind === "audit" ? await prisma.auditLog.findMany({
-      ...window, where: auditWhere, select: { id: true, action: true, actorId: true, createdAt: true },
-    }) : [];
+    const page = Math.min(
+      requestedPage,
+      Math.max(1, Math.ceil(total / pageSize)),
+    );
+    const window = {
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+    };
+    const comments =
+      kind === "comments"
+        ? await prisma.activityComment.findMany({
+            ...window,
+            where: { activityId },
+            select: {
+              id: true,
+              body: true,
+              createdAt: true,
+              author: { select: { id: true, email: true, name: true } },
+            },
+          })
+        : [];
+    const audit =
+      kind === "audit"
+        ? await prisma.auditLog.findMany({
+            ...window,
+            where: auditWhere,
+            select: { id: true, action: true, actorId: true, createdAt: true },
+          })
+        : [];
     return {
-      success: true, page, pageSize, total,
-      comments: comments.map((entry) => ({ ...entry, createdAt: entry.createdAt.toISOString() })),
-      audit: audit.map((entry) => ({ ...entry, createdAt: entry.createdAt.toISOString() })),
+      success: true,
+      page,
+      pageSize,
+      total,
+      comments: comments.map((entry) => ({
+        ...entry,
+        createdAt: entry.createdAt.toISOString(),
+      })),
+      audit: audit.map((entry) => ({
+        ...entry,
+        createdAt: entry.createdAt.toISOString(),
+      })),
     };
   } catch {
     return { success: false };
@@ -790,7 +940,11 @@ export async function addActivityComment(
     });
     await dispatchBestEffort(result.notificationIds);
     revalidateActivityRoutes();
-    return { success: true, activityId: activity.id, commentId: result.comment.id };
+    return {
+      success: true,
+      activityId: activity.id,
+      commentId: result.comment.id,
+    };
   } catch (error) {
     return toActionFailure(error);
   }

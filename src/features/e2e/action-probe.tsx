@@ -24,6 +24,7 @@ type ProbeOperation =
 type ProbePayload = {
   activity: {
     activityId: string;
+    expectedUpdatedAt: string;
     allDay: boolean;
     assignedToId?: string;
     countryId: string;

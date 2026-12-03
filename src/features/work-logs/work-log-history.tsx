@@ -139,6 +139,14 @@ export function WorkLogHistory({
       const response = await fetch(
         `/api/work-logs/export?${buildSearchParams(filters).toString()}`,
       );
+      if (response.status === 422) {
+        const error: { errorCode?: string; limit?: number } = await response.json();
+        if (error.errorCode === "EXPORT_LIMIT" && typeof error.limit === "number" && error.limit > 0) {
+          const limit = new Intl.NumberFormat("es-ES", { useGrouping: true }).format(error.limit);
+          toast.error(`Puedes exportar hasta ${limit} registros. Reduce el rango de fechas o filtra por modelo, serie o estado.`);
+          return;
+        }
+      }
       if (!response.ok) throw new Error();
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
