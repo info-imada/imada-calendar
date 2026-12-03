@@ -7,7 +7,7 @@ import { useClientReady } from "@/hooks/use-client-ready";
 import { PagedCollection } from "@/components/product/paged-collection";
 import { collectionHref, useCollectionSearch } from "@/hooks/use-collection-search";
 import { CollectionPagination } from "@/components/product/collection-pagination";
-import { useMemo, useState, useTransition, type FormEvent } from "react";
+import { useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import {
   Building2Icon,
   EllipsisIcon,
@@ -205,47 +205,40 @@ function CountrySheet() {
             });
           }}
         >
-          <FormSection
-            density="compact"
-            surface="plain"
-            description="Usa el código ISO corto y un nombre reconocible."
-            title="Identificación"
-          >
-            <div className="grid min-w-0 gap-4 sm:grid-cols-[6rem_minmax(0,1fr)]">
-              <div className="space-y-2">
-                <Label htmlFor="country-code">
-                  {administrationMessages.forms.code}
-                </Label>
-                <Input
-                  {...validation.attributes("code", "country-code")}
-                  id="country-code"
-                  maxLength={3}
-                  name="code"
-                  onChange={(event) => { setCode(event.target.value); validation.clear("code"); }}
-                  autoCapitalize="characters"
-                  placeholder="Ej. PA"
-                  required
-                  value={code}
-                />
-                <CatalogFieldError id="country-code" message={validation.errors.code} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="country-name">
-                  {administrationMessages.forms.name}
-                </Label>
-                <Input
-                  {...validation.attributes("name", "country-name")}
-                  id="country-name"
-                  name="name"
-                  onChange={(event) => { setName(event.target.value); validation.clear("name"); }}
-                  placeholder="Ej. Panamá"
-                  required
-                  value={name}
-                />
-                <CatalogFieldError id="country-name" message={validation.errors.name} />
-              </div>
+          <div className="grid min-w-0 gap-3 grid-cols-[minmax(0,6rem)_minmax(0,1fr)]">
+            <div className="space-y-2">
+              <Label htmlFor="country-code">
+                {administrationMessages.forms.code}
+              </Label>
+              <Input
+                {...validation.attributes("code", "country-code")}
+                id="country-code"
+                maxLength={3}
+                name="code"
+                onChange={(event) => { setCode(event.target.value); validation.clear("code"); }}
+                autoCapitalize="characters"
+                placeholder="Ej. PA"
+                required
+                value={code}
+              />
+              <CatalogFieldError id="country-code" message={validation.errors.code} />
             </div>
-          </FormSection>
+            <div className="space-y-2">
+              <Label htmlFor="country-name">
+                {administrationMessages.forms.name}
+              </Label>
+              <Input
+                {...validation.attributes("name", "country-name")}
+                id="country-name"
+                name="name"
+                onChange={(event) => { setName(event.target.value); validation.clear("name"); }}
+                placeholder="Ej. Panamá"
+                required
+                value={name}
+              />
+              <CatalogFieldError id="country-name" message={validation.errors.name} />
+            </div>
+          </div>
           <FormActions>
             <Button onClick={() => setOpen(false)} type="button" variant="outline">Cancelar</Button>
             <Button
@@ -337,61 +330,54 @@ function TeamSheet({
             });
           }}
         >
-          <FormSection
-            density="compact"
-            surface="plain"
-            description="Selecciona el país y usa un nombre operativo específico."
-            title="Ubicación y nombre"
-          >
-            <div className="grid min-w-0 gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor={`team-country-${formKey}`}>
-                  {administrationMessages.forms.country}
-                </Label>
-                <Select
-                  onValueChange={(value) => { setCountryId(value ?? ""); validation.clear("countryId"); }}
-                  value={countryId}
+          <div className="grid min-w-0 gap-3 min-[420px]:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor={`team-country-${formKey}`}>
+                {administrationMessages.forms.country}
+              </Label>
+              <Select
+                onValueChange={(value) => { setCountryId(value ?? ""); validation.clear("countryId"); }}
+                value={countryId}
+              >
+                <SelectTrigger
+                  aria-label={administrationMessages.forms.country}
+                  className="w-full"
+                  {...validation.attributes("countryId", `team-country-${formKey}`)}
+                  id={`team-country-${formKey}`}
                 >
-                  <SelectTrigger
-                    aria-label={administrationMessages.forms.country}
-                    className="w-full"
-                    {...validation.attributes("countryId", `team-country-${formKey}`)}
-                    id={`team-country-${formKey}`}
-                  >
-                    <SelectValue placeholder="Selecciona un país">
-                      {
-                        countries.find((country) => country.id === countryId)
-                          ?.name
-                      }
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {countries.map((country) => (
-                      <SelectItem key={country.id} value={country.id}>
-                        {country.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <CatalogFieldError id={`team-country-${formKey}`} message={validation.errors.countryId} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor={`team-name-${formKey}`}>
-                  {administrationMessages.forms.team}
-                </Label>
-                <Input
-                  {...validation.attributes("name", `team-name-${formKey}`)}
-                  id={`team-name-${formKey}`}
-                  name="name"
-                  onChange={(event) => { setName(event.target.value); validation.clear("name"); }}
-                  placeholder="Ej. Soporte Técnico Panamá"
-                  required
-                  value={name}
-                />
-                <CatalogFieldError id={`team-name-${formKey}`} message={validation.errors.name} />
-              </div>
+                  <SelectValue placeholder="Selecciona un país">
+                    {
+                      countries.find((country) => country.id === countryId)
+                        ?.name
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {countries.map((country) => (
+                    <SelectItem key={country.id} value={country.id}>
+                      {country.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <CatalogFieldError id={`team-country-${formKey}`} message={validation.errors.countryId} />
             </div>
-          </FormSection>
+            <div className="space-y-2">
+              <Label htmlFor={`team-name-${formKey}`}>
+                {administrationMessages.forms.team}
+              </Label>
+              <Input
+                {...validation.attributes("name", `team-name-${formKey}`)}
+                id={`team-name-${formKey}`}
+                name="name"
+                onChange={(event) => { setName(event.target.value); validation.clear("name"); }}
+                placeholder="Ej. Soporte Técnico Panamá"
+                required
+                value={name}
+              />
+              <CatalogFieldError id={`team-name-${formKey}`} message={validation.errors.name} />
+            </div>
+          </div>
           <FormActions>
             <Button onClick={() => setOpen(false)} type="button" variant="outline">Cancelar</Button>
             <Button
@@ -581,42 +567,35 @@ function CustomerSheet({
           className="mx-auto flex min-h-0 w-full min-w-0 max-w-2xl flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 md:px-6"
           onSubmit={save}
         >
-          <FormSection
-            density="compact"
-            surface="plain"
-            description="Usa el nombre que reconocerán técnicos y coordinadores."
-            title="Datos del cliente"
-          >
-            <div className="grid min-w-0 gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor={`customer-name-${customer?.id ?? "new"}`}>
-                  Nombre
-                </Label>
-                <Input
-                  {...validation.attributes("name", `customer-name-${customer?.id ?? "new"}`)}
-                  id={`customer-name-${customer?.id ?? "new"}`}
-                  onChange={(event) => { setName(event.target.value); validation.clear("name"); }}
-                  placeholder="Ej. Cliente industrial"
-                  required
-                  value={name}
-                />
-                <CatalogFieldError id={`customer-name-${customer?.id ?? "new"}`} message={validation.errors.name} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor={`customer-code-${customer?.id ?? "new"}`}>
-                  Código (opcional)
-                </Label>
-                <Input
-                  {...validation.attributes("code", `customer-code-${customer?.id ?? "new"}`)}
-                  id={`customer-code-${customer?.id ?? "new"}`}
-                  onChange={(event) => { setCode(event.target.value); validation.clear("code"); }}
-                  placeholder="Ej. CLI-001"
-                  value={code}
-                />
-                <CatalogFieldError id={`customer-code-${customer?.id ?? "new"}`} message={validation.errors.code} />
-              </div>
+          <div className="grid min-w-0 gap-3 min-[420px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <div className="space-y-2">
+              <Label htmlFor={`customer-name-${customer?.id ?? "new"}`}>
+                Nombre
+              </Label>
+              <Input
+                {...validation.attributes("name", `customer-name-${customer?.id ?? "new"}`)}
+                id={`customer-name-${customer?.id ?? "new"}`}
+                onChange={(event) => { setName(event.target.value); validation.clear("name"); }}
+                placeholder="Ej. Cliente industrial"
+                required
+                value={name}
+              />
+              <CatalogFieldError id={`customer-name-${customer?.id ?? "new"}`} message={validation.errors.name} />
             </div>
-          </FormSection>
+            <div className="space-y-2">
+              <Label htmlFor={`customer-code-${customer?.id ?? "new"}`}>
+                Código (opcional)
+              </Label>
+              <Input
+                {...validation.attributes("code", `customer-code-${customer?.id ?? "new"}`)}
+                id={`customer-code-${customer?.id ?? "new"}`}
+                onChange={(event) => { setCode(event.target.value); validation.clear("code"); }}
+                placeholder="Ej. CLI-001"
+                value={code}
+              />
+              <CatalogFieldError id={`customer-code-${customer?.id ?? "new"}`} message={validation.errors.code} />
+            </div>
+          </div>
           <FormActions>
             <Button onClick={() => setOpen(false)} type="button" variant="outline">Cancelar</Button>
             <Button disabled={pending || !name.trim()} type="submit">
@@ -716,10 +695,15 @@ function CustomerActions({
 
 function CustomerLocationsEditor({
   customer,
+  actions,
+  identity,
 }: {
   customer: NonNullable<AdministrationModel["customers"]>[number];
+  actions: ReactNode;
+  identity: ReactNode;
 }) {
   const router = useRouter();
+  const [expanded, setExpanded] = useState(false);
   const [name, setName] = useState("");
   const [pending, startTransition] = useTransition();
   const [locationPage, setLocationPage] = useState<Extract<Awaited<ReturnType<typeof listCustomerLocations>>, { success: true }> | null>(null);
@@ -786,11 +770,16 @@ function CustomerLocationsEditor({
   }
 
   return (
-    <details className="group/locations mt-1 min-w-0 border-t border-border-subtle pt-1 lg:mt-0 lg:border-t-0 lg:pt-0">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-muted-foreground focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-        Ubicaciones ({total})
-        <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 transition-transform group-open/locations:rotate-180" />
-      </summary>
+    <div className="grid min-w-0 items-center gap-x-3 gap-y-1 py-2.5 lg:grid-cols-[minmax(0,1fr)_auto]">
+      {identity}
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <Button aria-controls={`locations-${customer.id}`} aria-expanded={expanded} className="min-w-0 px-2 text-muted-foreground xl:min-h-9" onClick={() => setExpanded(!expanded)} type="button" variant="ghost">
+          <span className="min-w-0 whitespace-normal text-left">Ubicaciones ({total})</span>
+          <ChevronDownIcon aria-hidden="true" className={expanded ? "rotate-180" : undefined} />
+        </Button>
+        {actions}
+      </div>
+      <div className="min-w-0 border-t border-border-subtle px-2 pt-2 lg:col-span-2" hidden={!expanded} id={`locations-${customer.id}`}>
       {locationError && <p role="alert" className="text-sm text-destructive">
         No se pudieron cargar las ubicaciones. <Button type="button" variant="ghost" size="sm" onClick={() => requestPage(page)}>Reintentar</Button>
       </p>}
@@ -811,7 +800,8 @@ function CustomerLocationsEditor({
           <PlusIcon aria-hidden="true" /> Añadir ubicación
         </Button>
       </form>
-    </details>
+      </div>
+    </div>
   );
 }
 
@@ -967,15 +957,17 @@ function CustomerCatalog({
         {visibleCustomers.length ? (
           <div className="divide-y divide-border-subtle">
             {visibleCustomers.map((customer) => (
-              <div
-                className="min-w-0 space-y-1 py-2.5 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(13rem,2fr)] lg:items-start lg:gap-x-8 lg:space-y-0"
-                key={customer.id}
-              >
-                <div className="flex min-w-0 items-center justify-between gap-2">
+              <CustomerLocationsEditor
+                actions={
+                  <div className="flex shrink-0 items-center gap-1">
+                    <CustomerSheet customer={customer} onSaved={name => updateFilters(name, "all")} />
+                    <CustomerActions customer={customer} />
+                  </div>
+                }
+                customer={customer}
+                identity={
                   <div className="min-w-0">
-                    <p className="wrap-break-word font-medium">
-                      {normalizeCustomerDisplayName(customer.name)}
-                    </p>
+                    <p className="wrap-break-word font-medium">{normalizeCustomerDisplayName(customer.name)}</p>
                     <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-2">
                       {customer.code ? <span className="wrap-break-word text-xs text-muted-foreground">{customer.code}</span> : null}
                       <Badge variant="outline" className={customer.isActive ? "status-success" : undefined}>
@@ -983,13 +975,9 @@ function CustomerCatalog({
                       </Badge>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <CustomerSheet customer={customer} onSaved={name => updateFilters(name, "all")} />
-                    <CustomerActions customer={customer} />
-                  </div>
-                </div>
-                <CustomerLocationsEditor customer={customer} />
-              </div>
+                }
+                key={customer.id}
+              />
             ))}
           </div>
         ) : overallTotal ? (

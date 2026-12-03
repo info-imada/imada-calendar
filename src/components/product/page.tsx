@@ -310,14 +310,14 @@ export function FilterBar({
           {activeCount > 0 && <span aria-hidden className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{activeCount}</span>}
         </PopoverTrigger>
         <PopoverContent align="end" aria-label={title} className="flex w-[min(21rem,calc(100vw-2rem))] flex-col gap-0 p-0">
-          <div className="flex min-h-12 items-center justify-between gap-2 border-b border-border-subtle px-4">
+          <div className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4">
             <PopoverTitle className="text-sm font-semibold">{title}</PopoverTitle>
             <div className="flex shrink-0 items-center gap-1">
-              {reset}
               <PopoverClose render={<Button type="button" aria-label="Cerrar filtros" variant="ghost" size="icon-sm" />}><XIcon aria-hidden /></PopoverClose>
             </div>
           </div>
-          <div className={cn("grid max-h-[min(27rem,55dvh)] gap-3 overflow-y-auto overscroll-contain px-4 py-3", className)}>{children}</div>
+          <div className={cn("grid min-h-0 gap-3 overflow-y-auto overscroll-contain px-4 py-3", className)}>{children}</div>
+          {reset && <div className="flex shrink-0 justify-end border-t border-border-subtle px-3 py-1">{reset}</div>}
         </PopoverContent>
       </Popover>
     );
@@ -368,7 +368,7 @@ export function FilterBar({
           </div>
         </DrawerHeader>
         <div className={cn("grid min-h-0 gap-3 overflow-y-auto overscroll-contain px-4 py-4", className)}>{children}</div>
-        <DrawerFooter className="shrink-0 flex-row items-center justify-end border-t border-border-subtle pt-2 pb-[max(.75rem,env(safe-area-inset-bottom))]">
+        <DrawerFooter className="shrink-0 flex-row flex-wrap items-center justify-end border-t border-border-subtle pt-2 pb-[max(.75rem,env(safe-area-inset-bottom))]">
           {reset}
           <DrawerClose render={<Button className="min-h-11" />}>
             Ver resultados

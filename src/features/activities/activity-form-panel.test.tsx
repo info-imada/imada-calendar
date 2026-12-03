@@ -67,7 +67,7 @@ describe("ActivityFormPanel", () => {
 
     await user.type(screen.getByRole("textbox", { name: "Título" }), "Visita técnica");
     await user.click(screen.getByRole("combobox", { name: "Cliente" }));
-    await user.click(screen.getByText("Sin cliente", { exact: true }));
+    await user.click(screen.getByText("Selecciona un cliente", { exact: true }));
     expect(screen.getByRole("button", { name: "Guardar actividad" })).toBeDisabled();
     expect(screen.getAllByText("Selecciona un cliente.")[0]).toBeVisible();
   });
@@ -93,6 +93,22 @@ describe("ActivityFormPanel", () => {
     expect(screen.queryByText("IMADA — Control Horario")).not.toBeInTheDocument();
   });
 
+  it("leaves catalog selections open when several destinations and types are available", () => {
+    render(<ActivityFormPanel model={{
+      ...model,
+      countries: [...model.countries, { id: "country-es", code: "ES", name: "España", teams: [] }],
+      types: [...model.types, { id: "type-2", code: "REPAIR", name: "Reparación", color: "#000000" }],
+      customers: [
+        { id: "c1", name: "Cliente Uno", code: null, isActive: true },
+        { id: "c2", name: "Cliente Dos", code: null, isActive: true },
+      ],
+    }} onOpenChange={() => undefined} open />);
+
+    expect(screen.getByRole("combobox", { name: "País" })).not.toHaveTextContent("Panamá");
+    expect(screen.getByRole("combobox", { name: "Tipo" })).not.toHaveTextContent("Visita");
+    expect(screen.getByRole("combobox", { name: "Cliente" })).toHaveTextContent("Selecciona un cliente");
+  });
+
   it("reveals and focuses an optional description rejected by the action", async () => {
     vi.mocked(createActivity).mockResolvedValueOnce({ success: false, errorCode: "VALIDATION", fieldErrors: { description: ["Revisa la descripción."] } });
     const user = userEvent.setup();
@@ -109,7 +125,7 @@ describe("ActivityFormPanel", () => {
     vi.mocked(updateActivity).mockReturnValue(new Promise((resolve) => { resolveUpdate = resolve; }));
     const onOpenChange = vi.fn();
     const activity: ActivityPresentation = {
-      id: "activity-1", title: "Visita existente", description: "Revisión", startsAt: "2026-07-20T09:00:00.000Z", endsAt: "2026-07-20T11:00:00.000Z", allDay: false,
+      id: "activity-1", title: "Visita existente", description: "Revisión", startsAt: "2026-07-20T14:00:00.000Z", endsAt: "2026-07-20T15:15:00.000Z", allDay: false,
       country: { id: "country-pa", code: "PA", name: "Panamá" }, team: null, type: model.types[0], status: model.statuses[0], priority: model.priorities[0],
       assignedTo: null, createdBy: model.technicians[0], series: null, comments: [], audit: [], createdAt: "2026-07-20T09:00:00.000Z", updatedAt: "2026-07-20T09:00:00.000Z",
       capabilities: { canComment: true, canUpdate: true },
@@ -120,9 +136,12 @@ describe("ActivityFormPanel", () => {
     rerender(<ActivityFormPanel activity={activity} model={model} onOpenChange={onOpenChange} open />);
     expect(screen.getByRole("textbox", { name: "Título" })).toHaveValue(activity.title);
     expect(screen.getByLabelText("Descripción")).toHaveValue(activity.description);
+    expect(screen.getByRole("button", { name: "Hora de fin" })).toHaveTextContent("10:15 a. m.");
 
     await user.click(screen.getByRole("button", { name: "Guardar actividad" }));
-    expect(updateActivity).toHaveBeenCalledWith(expect.objectContaining({ activityId: "activity-1", title: "Visita existente" }));
+    expect(updateActivity).toHaveBeenCalledWith(expect.objectContaining({
+      activityId: "activity-1", title: "Visita existente", endsAt: new Date(activity.endsAt),
+    }));
     expect(screen.getByRole("button", { name: "Guardando actividad…" })).toBeDisabled();
     resolveUpdate({ success: true, activityId: "activity-1" });
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));

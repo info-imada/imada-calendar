@@ -122,10 +122,10 @@ describe("AdministrationPage", () => {
     }} />);
     await user.click(screen.getByRole("tab", { name: "Clientes" }));
 
-    const locations = screen.getByText("Ubicaciones (1)").closest("details");
-    expect(locations).not.toHaveAttribute("open");
-    await user.click(screen.getByText("Ubicaciones (1)"));
-    expect(locations).toHaveAttribute("open");
+    const locations = screen.getByRole("button", { name: "Ubicaciones (1)" });
+    expect(locations).toHaveAttribute("aria-expanded", "false");
+    await user.click(locations);
+    expect(locations).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("textbox", { name: "Nombre de ubicación Planta Norte" })).toBeVisible();
   });
 

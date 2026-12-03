@@ -82,6 +82,20 @@ const linkedActivity: ActivityPresentation = {
 };
 
 describe("ActivityDetailPanel", () => {
+  it("shows a single date and preserves both offsets during Madrid's clock change", () => {
+    render(<ActivityDetailPanel activity={{
+      ...activity,
+      startsAt: "2026-10-25T00:15:00.000Z",
+      endsAt: "2026-10-25T01:45:00.000Z",
+      schedulingTimezone: "Europe/Madrid",
+    }} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
+
+    const overview = screen.getByRole("region", { name: "Datos principales de la actividad" });
+    expect(within(overview).getByText(/02:15 \(UTC\+02:00\)–02:45 \(UTC\+01:00\)/)).toHaveTextContent(
+      /^(25\/10\/2026).*España peninsular/,
+    );
+  });
+
   it("reloads paged comments locally after saving without refreshing the Calendar route", async () => {
     const comment = { id: "note-1", author: activity.createdBy, body: "Revisión confirmada", createdAt: activity.updatedAt };
     const emptyPage = { success: true, page: 1, pageSize: 20, total: 0, comments: [], audit: [] };

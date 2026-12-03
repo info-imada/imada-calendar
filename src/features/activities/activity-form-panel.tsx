@@ -167,6 +167,7 @@ function ActivityForm({
   const initialEndDay = civilDateAt(activity?.allDay && activity.schedulingTimezone ? initialEnd.getTime() - 1 : initialEnd, initialZone);
   const initialStartTime = zonedTime(initialStart, initialZone);
   const initialEndTime = zonedTime(initialEnd, initialZone);
+  const activeCustomers = (model.customers ?? []).filter((customer) => customer.isActive);
   const defaultStatus =
     model.statuses.find((status) => status.code === "PLANNED") ??
     model.statuses[0];
@@ -182,16 +183,16 @@ function ActivityForm({
   const [endsTime, setEndsTime] = useState(initialEndTime);
   const [allDay, setAllDay] = useState(activity?.allDay ?? false);
   const [countryId, setCountryId] = useState(
-    activity?.country.id ?? model.countries[0]?.id ?? "",
+    activity?.country.id ?? (model.countries.length === 1 ? model.countries[0].id : ""),
   );
   const [teamId, setTeamId] = useState(activity?.team?.id ?? NONE);
   const [customerId, setCustomerId] = useState(
     activity
       ? (activity.customer?.id ?? NONE)
-      : (model.customers?.find((customer) => customer.isActive)?.id ?? NONE),
+      : (activeCustomers.length === 1 ? activeCustomers[0].id : NONE),
   );
   const [typeId, setTypeId] = useState(
-    activity?.type.id ?? model.types[0]?.id ?? "",
+    activity?.type.id ?? (model.types.length === 1 ? model.types[0].id : ""),
   );
   const [statusId, setStatusId] = useState(
     activity?.status.id ?? defaultStatus?.id ?? "",
@@ -240,10 +241,7 @@ function ActivityForm({
       if (!typeId) nextErrors.typeId = ["Selecciona un tipo de actividad."];
       if (!statusId) nextErrors.statusId = ["Selecciona un estado."];
       if (!priorityId) nextErrors.priorityId = ["Selecciona una prioridad."];
-      if (
-        (model.customers ?? []).some((customer) => customer.isActive) &&
-        customerId === NONE
-      ) {
+      if (customerRequiredMissing) {
         nextErrors.customerId = ["Selecciona un cliente."];
       }
     }
@@ -423,10 +421,7 @@ function ActivityForm({
     });
   }
 
-  const hasActiveCustomers = (model.customers ?? []).some(
-    (customer) => customer.isActive,
-  );
-  const customerRequiredMissing = hasActiveCustomers && customerId === NONE;
+  const customerRequiredMissing = !activity && activeCustomers.length > 0 && customerId === NONE;
   const canSave = Boolean(
     title.trim().length >= 3 &&
     startsOn &&
@@ -442,7 +437,7 @@ function ActivityForm({
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
       <ScrollArea className="min-h-0 flex-1 bg-card">
-        <div className="min-w-0 space-y-3 px-4 py-3 md:px-6 md:py-4">
+        <div className="@container/activity min-w-0 space-y-3 px-4 py-3 md:px-6 md:py-4">
           {formError ? (
             <Alert aria-live="polite" role="alert" variant="destructive">
               <CalendarClockIcon className="size-4" />
@@ -481,7 +476,7 @@ function ActivityForm({
                 </p>
               ) : null}
             </div>
-            <div className="grid items-start gap-2.5 min-[520px]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+            <div className="grid items-start gap-2.5 @min-[24rem]/activity:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
               <ActivitySelectField
                 error={fieldErrors.typeId}
                 id="activity-type"
@@ -551,7 +546,7 @@ function ActivityForm({
             </div>
             </details>
           </FormSection>
-          <FormSection density="compact" surface="plain" className="border-t border-border-subtle pt-2" title="Programación" action={
+          <FormSection density="compact" surface="plain" className="border-t border-border-subtle pt-3" title="Programación" action={
             <div className="flex min-h-11 items-center gap-2">
               <Checkbox
                 aria-label={activityMessages.form.allDay}
@@ -567,6 +562,56 @@ function ActivityForm({
               </Label>
             </div>
           }>
+            <div className="grid min-w-0 gap-3 @min-[30rem]/activity:grid-cols-2">
+              <div className="grid min-w-0 grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] content-start items-center gap-x-2 gap-y-1">
+                <Label className="col-span-2" htmlFor="activity-start-date">{activityMessages.form.startsAt}</Label>
+                <ResponsiveDatePicker
+                  className="control-surface min-w-0 px-2 [&_svg]:hidden min-[365px]:[&_svg]:inline"
+                  id="activity-start-date"
+                  label={activityMessages.form.startsAt}
+                  onChange={(value) => {
+                    markDirty();
+                    setStartsOn(value);
+                  }}
+                  value={startsOn}
+                />
+                {!allDay && <TimePicker
+                  className="control-surface min-w-0 px-2 [&>span:last-child]:hidden [&_svg]:hidden @min-[21rem]/activity:[&_svg]:inline"
+                  id="activity-start-time"
+                  label="Hora de inicio"
+                  onChange={(value) => {
+                    markDirty();
+                    setStartsTime(value);
+                  }}
+                  value={startsTime}
+                />}
+                <div className="col-span-2 empty:hidden"><FieldError errors={fieldErrors.startsAt} /></div>
+              </div>
+              <div className="grid min-w-0 grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] content-start items-center gap-x-2 gap-y-1">
+                <Label className="col-span-2" htmlFor="activity-end-date">{activityMessages.form.endsAt}</Label>
+                <ResponsiveDatePicker
+                  className="control-surface min-w-0 px-2 [&_svg]:hidden min-[365px]:[&_svg]:inline"
+                  id="activity-end-date"
+                  label={activityMessages.form.endsAt}
+                  onChange={(value) => {
+                    markDirty();
+                    setEndsOn(value);
+                  }}
+                  value={endsOn}
+                />
+                {!allDay && <TimePicker
+                  className="control-surface min-w-0 px-2 [&>span:last-child]:hidden [&_svg]:hidden @min-[21rem]/activity:[&_svg]:inline"
+                  id="activity-end-time"
+                  label="Hora de fin"
+                  onChange={(value) => {
+                    markDirty();
+                    setEndsTime(value);
+                  }}
+                  value={endsTime}
+                />}
+                <div className="col-span-2 empty:hidden"><FieldError errors={fieldErrors.endsAt} /></div>
+              </div>
+            </div>
             <ActivitySelectField
               id="activity-timezone"
               label="Zona de programación"
@@ -580,58 +625,6 @@ function ActivityForm({
                 : [{ value: schedulingTimezone, label: timezoneLabel(schedulingTimezone) }, ...timezoneOptions]}
               value={schedulingTimezone}
             />
-            <div className="space-y-2">
-              <div className="grid min-w-0 grid-cols-1 items-center gap-x-2 gap-y-1 min-[390px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-                <Label className="min-[390px]:col-span-2" htmlFor="activity-start-date">{activityMessages.form.startsAt}</Label>
-                <ResponsiveDatePicker
-                  className="control-surface min-w-0 px-2 [&_svg]:hidden min-[365px]:[&_svg]:inline"
-                  id="activity-start-date"
-                  label={activityMessages.form.startsAt}
-                  onChange={(value) => {
-                    markDirty();
-                    setStartsOn(value);
-                  }}
-                  value={startsOn}
-                />
-                <TimePicker
-                  className="control-surface min-w-0 px-2 [&>span:last-child]:hidden"
-                  disabled={allDay}
-                  id="activity-start-time"
-                  label="Hora de inicio"
-                  onChange={(value) => {
-                    markDirty();
-                    setStartsTime(value);
-                  }}
-                  value={startsTime}
-                />
-                <FieldError errors={fieldErrors.startsAt} />
-              </div>
-              <div className="grid min-w-0 grid-cols-1 items-center gap-x-2 gap-y-1 min-[390px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-                <Label className="min-[390px]:col-span-2" htmlFor="activity-end-date">{activityMessages.form.endsAt}</Label>
-                <ResponsiveDatePicker
-                  className="control-surface min-w-0 px-2 [&_svg]:hidden min-[365px]:[&_svg]:inline"
-                  id="activity-end-date"
-                  label={activityMessages.form.endsAt}
-                  onChange={(value) => {
-                    markDirty();
-                    setEndsOn(value);
-                  }}
-                  value={endsOn}
-                />
-                <TimePicker
-                  className="control-surface min-w-0 px-2 [&>span:last-child]:hidden"
-                  disabled={allDay}
-                  id="activity-end-time"
-                  label="Hora de fin"
-                  onChange={(value) => {
-                    markDirty();
-                    setEndsTime(value);
-                  }}
-                  value={endsTime}
-                />
-                <FieldError errors={fieldErrors.endsAt} />
-              </div>
-            </div>
               {!activity ? (
                 <div className="space-y-3 pt-1">
                   <div className="flex min-h-11 items-center gap-2">
@@ -704,28 +697,22 @@ function ActivityForm({
                     </div>
                   ) : null}
                 </div>
-              ) : (
-                <Alert>
-                  <Repeat2Icon className="size-4" />
-                  <AlertTitle>Edición individual</AlertTitle>
-                  <AlertDescription>
-                    Si pertenece a una serie, este cambio solo afecta esta
-                    ocurrencia.
-                  </AlertDescription>
-                </Alert>
-              )}
+              ) : activity.series ? (
+                <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Repeat2Icon aria-hidden="true" className="size-4 shrink-0" />
+                  Los cambios se aplican a esta ocurrencia.
+                </p>
+              ) : null}
           </FormSection>
           <FormSection
             density="compact"
             surface="plain"
-            className="border-t pt-4"
+            className="border-t border-border-subtle pt-3"
             title="Asignación"
           >
             <ActivitySelectField
               error={
-                customerRequiredMissing
-                  ? ["Selecciona un cliente."]
-                  : fieldErrors.customerId
+                fieldErrors.customerId
               }
               id="activity-customer"
               label="Cliente"
@@ -734,8 +721,8 @@ function ActivityForm({
                 setCustomerId(value);
               }}
               options={[
-                { label: "Sin cliente", value: NONE },
-                ...(model.customers ?? []).map((customer) => ({
+                { label: !activity && activeCustomers.length ? "Selecciona un cliente" : "Sin cliente", value: NONE },
+                ...(model.customers ?? []).filter(customer => customer.isActive || customer.id === activity?.customer?.id).map((customer) => ({
                   label: customer.code
                     ? `${normalizeCustomerDisplayName(customer.name)} · ${customer.code}`
                     : (normalizeCustomerDisplayName(customer.name) ??
@@ -798,9 +785,6 @@ function ActivityForm({
               ]}
               value={assignedToId}
             />
-            <p className="text-xs text-muted-foreground">
-              Si cambias país o equipo, vuelve a elegir el técnico.
-            </p>
           </FormSection>
           <details
             className="min-w-0 border-t border-border py-2"

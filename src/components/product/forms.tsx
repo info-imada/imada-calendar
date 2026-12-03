@@ -63,8 +63,8 @@ export function FormSection({
       )}
     >
       <div>
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-sm font-semibold">{title}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <h2 className="min-w-0 wrap-break-word font-display text-sm font-semibold">{title}</h2>
           {action}
         </div>
         {description ? (
@@ -88,7 +88,7 @@ export function FormActions({
   return (
     <div
       className={cn(
-        "sticky bottom-0 z-10 -mx-4 mt-auto flex min-w-0 flex-row items-center gap-2 border-t border-border-subtle bg-card/96 px-4 pt-2 pb-[max(.75rem,env(safe-area-inset-bottom))] backdrop-blur *:min-h-11 *:min-w-0 *:flex-1 sm:justify-end sm:*:flex-none",
+        "sticky bottom-0 z-10 -mx-4 mt-auto flex min-w-0 flex-wrap items-center gap-2 border-t border-border-subtle bg-card/96 px-4 pt-2 pb-[max(.75rem,env(safe-area-inset-bottom))] backdrop-blur *:min-h-11 *:min-w-0 *:flex-1 sm:justify-end sm:*:flex-none",
         className,
       )}
       data-slot="sticky-form-actions"
@@ -173,7 +173,7 @@ export function ResponsiveSheet({
         <DrawerContent
           aria-label={ariaLabel ?? title}
           className={cn(
-            "max-h-[96dvh] min-w-0 overflow-hidden pb-[env(safe-area-inset-bottom)]",
+            "max-h-[calc(100dvh-max(.75rem,env(safe-area-inset-top)))] min-w-0 overflow-hidden pb-[env(safe-area-inset-bottom)]",
             mobileMode === "fullscreen" &&
               "h-dvh! max-h-dvh! rounded-none! border-0!",
           )}

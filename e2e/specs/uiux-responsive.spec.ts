@@ -58,7 +58,7 @@ async function login(page: Page, role: string, forceLightTheme = true) {
 }
 async function capture(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready);
-  if (/^(account-(mobile|desktop)|activity-form-820|calendar-agenda-tabs-320|customer-actions-320|customer-results-320|roles-groups-folded-390|timezone-user-(?:create|edit)-390|history-(results|filters|detail)-320)$/.test(name)) {
+  if (/^(account-(mobile|desktop)|activity-form-(820|publication-(360|1440))|settings-(country|customer)-form-390|calendar-agenda-tabs-320|customer-actions-320|customer-results-320|roles-groups-folded-390|timezone-user-(?:create|edit)-390|history-(results|filters|detail)-320)$/.test(name)) {
     await page.evaluate(async () => {
       const transitions = document.getAnimations().filter((animation) =>
         animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime),
@@ -357,6 +357,32 @@ test("small mobile activity editor keeps the last fields and save action reachab
   await expect(form.locator("#activity-part-url")).toBeInViewport();
   await expect(form.getByRole("button", { name: "Guardar actividad" })).toBeInViewport();
   await capture(page, "activity-form-advanced-320");
+});
+
+test("the activity editor fits its date and time fields across supported widths", async ({ page }) => {
+  test.setTimeout(90_000);
+  await login(page, "admin");
+  await page.goto("/calendar");
+  for (const width of [320, 360, 390, 430, 768, 1024, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: width === 430 ? 520 : 840 });
+    await page.evaluate(dark => {
+      const theme = dark ? "dark" : "light";
+      document.documentElement.classList.remove("light", "dark");
+      document.documentElement.classList.add(theme);
+      localStorage.setItem("theme", theme);
+    }, width === 360 || width === 1280);
+    await page.getByRole("button", { name: "Nueva actividad", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Nueva actividad" });
+    const end = dialog.locator("#activity-end-time");
+    await end.scrollIntoViewIfNeeded();
+    await expect(end).toBeInViewport();
+    await expect(dialog.getByRole("button", { name: "Guardar actividad" })).toBeInViewport();
+    const contentWidth = await dialog.evaluate(element => ({ scroll: element.scrollWidth, client: element.clientWidth }));
+    expect(contentWidth.scroll).toBeLessThanOrEqual(contentWidth.client);
+    if (width === 360 || width === 1440) await capture(page, `activity-form-publication-${width}`);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  }
 });
 
 test("technician, access pending, authentication and short-height surfaces", async ({ page }) => {

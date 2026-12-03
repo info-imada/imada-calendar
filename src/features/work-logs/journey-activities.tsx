@@ -76,7 +76,7 @@ export function JourneyActivities({ journey, catalog, customers = [], onRefresh 
         }}>Registrar actividad</Button>}
       </div>
       {catalog && draft ? (
-        <form className="grid gap-3 border-b border-border pb-4 sm:grid-cols-2" aria-label={draft.activity ? "Editar trabajo" : "Nuevo trabajo"} onSubmit={submit}>
+        <form aria-busy={pending} className="grid min-w-0 gap-3 border-b border-border pb-4 sm:grid-cols-2" aria-label={draft.activity ? "Editar trabajo" : "Nuevo trabajo"} onSubmit={submit}>
           <fieldset className="contents" disabled={pending}>
             <label className="grid gap-1 sm:col-span-2"><span className="text-sm font-medium">Título del trabajo</span><Input autoComplete="off" ref={focusTitle} className="h-11" name="title" defaultValue={draft.activity?.title} required minLength={3} maxLength={160} /></label>
             <label className="grid gap-1"><span className="text-sm font-medium" id={titleId + "-customerId"}>Cliente de la actividad</span><select className={fieldClass} name="customerId" aria-labelledby={titleId + "-customerId"} required defaultValue={draft.activity?.customer?.id ?? ""}><option value="">Elige un cliente</option>{customers.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
@@ -84,7 +84,7 @@ export function JourneyActivities({ journey, catalog, customers = [], onRefresh 
             <label className="grid gap-1"><span className="text-sm font-medium" id={titleId + "-typeId"}>Tipo</span><select className={fieldClass} name="typeId" aria-labelledby={titleId + "-typeId"} required defaultValue={draft.activity?.typeId ?? ""}><option value="">Elige un tipo</option>{catalog.types.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
             <label className="grid gap-1"><span className="text-sm font-medium" id={titleId + "-priorityId"}>Prioridad</span><select className={fieldClass} name="priorityId" aria-labelledby={titleId + "-priorityId"} required defaultValue={draft.activity?.priorityId ?? ""}><option value="">Elige una prioridad</option>{catalog.priorities.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
             <label className="grid gap-1 sm:col-span-2"><span className="text-sm font-medium">Descripción de la actividad</span><Textarea name="description" defaultValue={draft.activity?.description ?? ""} required maxLength={4000} /></label>
-            <div className="flex flex-wrap justify-end gap-2 sm:col-span-2">
+            <div className="flex flex-wrap justify-end gap-2 border-t border-border-subtle pt-3 sm:col-span-2 [&>button]:min-h-11">
               <Button type="button" variant="ghost" onClick={() => setDraft(null)}>Cancelar edición</Button>
               <Button type="submit">{pending ? "Guardando…" : "Guardar trabajo"}</Button>
             </div>

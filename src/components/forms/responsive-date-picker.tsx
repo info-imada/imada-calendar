@@ -55,7 +55,7 @@ export function ResponsiveDatePicker({
       type="button"
       variant="outline"
     >
-      <CalendarIcon />
+      <CalendarIcon aria-hidden="true" />
       {value ? format(value, "d MMM yyyy", { locale: es }) : placeholder}
     </Button>
   );
@@ -82,7 +82,7 @@ export function ResponsiveDatePicker({
             <DrawerTitle>{label}</DrawerTitle>
             <DrawerDescription>Selecciona una fecha del calendario.</DrawerDescription>
           </DrawerHeader>
-          <div className="mx-auto overflow-x-auto px-4 pb-5">{calendar}</div>
+          <div className="mx-auto min-h-0 max-w-full overflow-auto overscroll-contain px-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4">{calendar}</div>
         </DrawerContent>
       </Drawer>
     );

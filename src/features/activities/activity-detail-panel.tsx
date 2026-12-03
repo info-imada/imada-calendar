@@ -6,8 +6,8 @@ import {
   formatCivilDate,
   formatUtcOffset,
   timezoneLabel,
+  zonedTime,
 } from "@/lib/dates/timezone";
-import { formatDateTime } from "@/lib/presentation/formatters";
 
 import { ActivityEntries } from "./activity-entries";
 import { PagedCollection } from "@/components/product/paged-collection";
@@ -346,9 +346,7 @@ export function ActivityDetailPanel({
                 items={[
                   {
                     label: "Horario",
-                    value: activity.allDay
-                      ? `${scheduledActivityDay(activity.startsAt, activity)} – ${scheduledActivityDay(activity.endsAt, activity, true)} · Todo el día`
-                      : `${scheduledActivityTime(activity.startsAt, activity)} – ${scheduledActivityTime(activity.endsAt, activity)}`,
+                    value: scheduledActivitySummary(activity),
                   },
                   {
                     label: "Técnico",
@@ -512,14 +510,11 @@ export function ActivityDetailPanel({
 
                 <DetailSection
                   icon={ShieldCheckIcon}
-                  title="Estado y seguimiento"
+                  title={isCancelled ? "Actividad cerrada" : "Seguimiento"}
                   tone={isCancelled ? "danger" : "default"}
                 >
                   {isCancelled ? (
                     <div className="space-y-1">
-                      <p className="text-sm font-medium text-foreground">
-                        Actividad cerrada
-                      </p>
                       <p className="text-sm leading-6 text-muted-foreground">
                         Esta actividad fue cancelada y ya no admite cambios
                         operativos. Los comentarios y la auditoría permanecen
@@ -533,7 +528,7 @@ export function ActivityDetailPanel({
                           <Label htmlFor="detail-status">
                             {activityMessages.detail.changeStatus}
                           </Label>
-                          <div className="flex flex-col gap-2 min-[420px]:flex-row">
+                          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                             <Select
                               onValueChange={(value) =>
                                 setStatusId(value ?? "")
@@ -590,14 +585,14 @@ export function ActivityDetailPanel({
                           </div>
                         </div>
                       )}
-                      <div className="flex justify-end border-t border-border pt-3">
+                      <div className="flex justify-end">
                         <DropdownMenu>
                           <DropdownMenuTrigger
                             render={
                               <Button
-                                className="min-h-11 w-full md:w-auto"
+                                className="min-h-11"
                                 disabled={pending}
-                                variant="outline"
+                                variant="ghost"
                               />
                             }
                           >
@@ -747,11 +742,25 @@ export function ActivityDetailPanel({
   );
 }
 
-function scheduledActivityTime(value: string, activity: ActivityPresentation) {
+function scheduledActivitySummary(activity: ActivityPresentation) {
+  if (activity.allDay) {
+    const start = scheduledActivityDay(activity.startsAt, activity);
+    const end = scheduledActivityDay(activity.endsAt, activity, true);
+    return `${start === end ? start : `${start} – ${end}`} · Todo el día`;
+  }
   const zone = effectiveTimezone(
     activity.schedulingTimezone ?? activity.series?.recurrenceRule?.timezone,
   );
-  return `${formatDateTime(value, zone)} (${timezoneLabel(zone)}, ${formatUtcOffset(value, zone)})`;
+  const startDate = civilDateAt(activity.startsAt, zone);
+  const endDate = civilDateAt(activity.endsAt, zone);
+  const startOffset = formatUtcOffset(activity.startsAt, zone);
+  const endOffset = formatUtcOffset(activity.endsAt, zone);
+  const offsetsDiffer = startOffset !== endOffset;
+  const startTime = zonedTime(activity.startsAt, zone);
+  const endTime = zonedTime(activity.endsAt, zone);
+  const start = `${formatCivilDate(startDate)} · ${startTime}${offsetsDiffer ? ` (${startOffset})` : ""}`;
+  const end = `${startDate === endDate ? "" : `${formatCivilDate(endDate)} · `}${endTime}${offsetsDiffer ? ` (${endOffset})` : ""}`;
+  return `${start}–${end} · ${timezoneLabel(zone)}${offsetsDiffer ? "" : `, ${startOffset}`}`;
 }
 
 function scheduledActivityDay(

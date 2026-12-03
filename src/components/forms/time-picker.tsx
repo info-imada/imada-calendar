@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Clock3Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
@@ -64,6 +63,13 @@ export function createTimeOptions(interval = 30, hourCycle: HourCycle = "12"): T
   return options;
 }
 
+function exactTimeOption(input: string, hourCycle: HourCycle): TimeOption | undefined {
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(input.trim());
+  if (!match) return;
+  const [, hour, minute] = match;
+  return { value: `${hour.padStart(2, "0")}:${minute}`, label: formatTimeOption(Number(hour), Number(minute), hourCycle) };
+}
+
 type TimePickerProps = {
   className?: string;
   disabled?: boolean;
@@ -87,24 +93,34 @@ export function TimePicker({
 }: TimePickerProps) {
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
-  const options = useMemo(() => createTimeOptions(interval, hourCycle), [hourCycle, interval]);
-  const selectedOption = options.find((option) => option.value === value);
+  const [query, setQuery] = useState("");
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const suggestions = useMemo(() => createTimeOptions(interval, hourCycle), [hourCycle, interval]);
+  const selectedOption = exactTimeOption(value, hourCycle);
+  const typedOption = exactTimeOption(query, hourCycle);
+  const options = [...new Map([...suggestions, ...[selectedOption, typedOption].flatMap(option => option ? [option] : [])]
+    .map(option => [option.value, option])).values()].sort((first, second) => first.value.localeCompare(second.value));
 
   useEffect(() => {
     if (!open) return;
 
     const frame = window.requestAnimationFrame(() => {
-      document
-        .querySelector<HTMLElement>(`[data-time-value="${value}"]`)
+      pickerRef.current
+        ?.querySelector<HTMLElement>("[data-current-time]")
         ?.scrollIntoView({ block: "center" });
     });
 
     return () => window.cancelAnimationFrame(frame);
   }, [open, value]);
 
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    if (!nextOpen) setQuery("");
+  }
+
   function selectTime(nextValue: string) {
     onChange(nextValue);
-    setOpen(false);
+    handleOpenChange(false);
   }
 
   const trigger = (
@@ -130,16 +146,16 @@ export function TimePicker({
     <Command
       className="min-h-0"
       defaultValue={selectedOption ? `${selectedOption.label} ${selectedOption.value}` : undefined}
+      ref={pickerRef}
     >
-      <CommandInput aria-label={`Buscar ${label.toLocaleLowerCase()}`} placeholder="Buscar hora…" />
-      <CommandList className="max-h-none overflow-hidden">
+      <CommandInput aria-label={`Buscar ${label.toLocaleLowerCase()}`} onValueChange={setQuery} placeholder="Ej. 10:15" value={query} />
+      <CommandList className="max-h-[min(18rem,40dvh)] overscroll-contain">
         <CommandEmpty>No hay horas disponibles.</CommandEmpty>
-        <ScrollArea className="h-72">
-          <CommandGroup heading="Horario">
+          <CommandGroup>
             {options.map((option) => (
               <CommandItem
                 data-checked={option.value === value}
-                data-time-value={option.value}
+                data-current-time={option.value === value ? "" : undefined}
                 key={option.value}
                 onSelect={() => selectTime(option.value)}
                 value={`${option.label} ${option.value}`}
@@ -149,20 +165,19 @@ export function TimePicker({
               </CommandItem>
             ))}
           </CommandGroup>
-        </ScrollArea>
       </CommandList>
     </Command>
   );
 
   if (isMobile) {
     return (
-      <Drawer onOpenChange={setOpen} open={open} showSwipeHandle>
+      <Drawer onOpenChange={handleOpenChange} open={open} showSwipeHandle>
         <DrawerTrigger render={trigger} />
         <DrawerContent className="max-h-[88dvh]">
           <DrawerHeader className="text-left">
             <DrawerTitle>{label}</DrawerTitle>
             <DrawerDescription>
-              Selecciona una hora en intervalos de {interval} minutos.
+              Escribe la hora exacta o elige una sugerencia.
             </DrawerDescription>
           </DrawerHeader>
           <div className="min-h-0 px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">{picker}</div>
@@ -172,7 +187,7 @@ export function TimePicker({
   }
 
   return (
-    <Popover onOpenChange={setOpen} open={open}>
+    <Popover onOpenChange={handleOpenChange} open={open}>
       <PopoverTrigger render={trigger} />
       <PopoverContent align="start" className="w-72 p-1">
         <PopoverHeader className="sr-only">

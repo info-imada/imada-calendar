@@ -46,4 +46,27 @@ describe("TimePicker", () => {
     render(<TimePicker disabled label="Hora de fin" onChange={() => undefined} value="17:00" />);
     expect(screen.getByRole("button", { name: "Hora de fin" })).toBeDisabled();
   });
+
+  it("displays and keeps a stored minute outside the suggested intervals", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<TimePicker label="Hora de fin" onChange={onChange} value="10:15" />);
+
+    const trigger = screen.getByRole("button", { name: "Hora de fin" });
+    expect(trigger).toHaveTextContent("10:15 a. m.");
+    await user.click(trigger);
+    await user.click(screen.getByRole("option", { name: "10:15 a. m." }));
+    expect(onChange).toHaveBeenCalledWith("10:15");
+  });
+
+  it("accepts an exact minute typed in the time search", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<TimePicker label="Hora de fin" onChange={onChange} value="10:00" />);
+
+    await user.click(screen.getByRole("button", { name: "Hora de fin" }));
+    await user.type(screen.getByLabelText("Buscar hora de fin"), "10:17");
+    await user.click(screen.getByRole("option", { name: "10:17 a. m." }));
+    expect(onChange).toHaveBeenCalledWith("10:17");
+  });
 });

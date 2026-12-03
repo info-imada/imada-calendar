@@ -70,9 +70,9 @@ function resultMessage(result: AuthorizationActionResult) {
   return "No fue posible guardar el usuario. Inténtalo nuevamente.";
 }
 
-function FieldError({ error }: { error?: string }) {
+function FieldError({ error, id }: { error?: string; id: string }) {
   return error ? (
-    <p aria-live="polite" className="text-xs text-destructive" role="alert">
+    <p aria-live="polite" className="text-xs text-destructive" id={id} role="alert">
       {error}
     </p>
   ) : null;
@@ -297,7 +297,7 @@ export function ManagedUserSheet({
               title="Identidad"
             >
               <div className="grid min-w-0 gap-4 md:grid-cols-2">
-                <div className="space-y-2">
+                <div className="space-y-2 md:col-span-2">
                   <Label htmlFor="managed-user-name">Nombre completo</Label>
                   <Input
                     aria-describedby={
@@ -314,7 +314,7 @@ export function ManagedUserSheet({
                     required
                     value={name}
                   />
-                  <FieldError error={fieldErrors.name} />
+                  <FieldError error={fieldErrors.name} id="managed-user-name-error" />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="managed-user-email">Correo electrónico</Label>
@@ -334,12 +334,12 @@ export function ManagedUserSheet({
                     type="email"
                     value={email}
                   />
-                  <FieldError error={fieldErrors.email} />
+                  <FieldError error={fieldErrors.email} id="managed-user-email-error" />
                 </div>
-                <div className="space-y-2 md:col-span-2">
+                <div className="min-w-0 space-y-2">
                   <Label htmlFor="managed-user-timezone">Zona horaria</Label>
                   <Select value={timezone} onValueChange={(value) => { if (value) setTimezone(value); }}>
-                    <SelectTrigger aria-label="Zona horaria" aria-required="true" id="managed-user-timezone" className="min-h-11 w-full">
+                    <SelectTrigger aria-label="Zona horaria" aria-required="true" id="managed-user-timezone" className="min-h-11 w-full min-w-0">
                       <SelectValue>{timezoneLabel(timezone)}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
@@ -390,7 +390,7 @@ export function ManagedUserSheet({
                       ))}
                     </SelectContent>
                   </Select>
-                  <FieldError error={fieldErrors.roleId} />
+                  <FieldError error={fieldErrors.roleId} id="managed-user-roleId-error" />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="managed-user-scope">{isEditing ? "Alcance" : "Alcance inicial"}</Label>

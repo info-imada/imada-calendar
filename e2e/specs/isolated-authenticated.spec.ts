@@ -91,7 +91,7 @@ test.beforeAll(async () => {
   } });
   const clientId = 9007199254770000n + owner.id;
   await prisma.$executeRaw`INSERT INTO contacts (id,name) VALUES (${clientId}, 'Browser QA')`;
-  const customer = await prisma.customer.create({ data: { name: "Browser QA", legacySource: "control_horario", legacyId: String(clientId) } });
+  const customer = await prisma.customer.create({ data: { name: "Browser QA", code: `BROWSER-${run}`, legacySource: "control_horario", legacyId: String(clientId) } });
   const activity = await prisma.activity.create({ data: {
     title: `Synthetic browser activity ${run}`, startsAt: new Date(), endsAt: new Date(Date.now() + 3_600_000),
     countryId: country.id, typeId: type.id, statusId: status.id, priorityId: priority.id,
@@ -364,12 +364,25 @@ test("native technician completes an independent Calendar journey", async ({ pag
   }
 });
 
+async function selectActivityCatalogs(page: Page) {
+  const kind = await prisma.activityType.findFirstOrThrow({ where: { isActive: true } });
+  for (const [field, name] of [
+    ["country", "Panamá"],
+    ["type", kind.name],
+    ["customer", `Browser QA · BROWSER-${run}`],
+  ]) {
+    await page.locator(`#activity-${field}`).click();
+    await page.getByRole("option", { name, exact: true }).click();
+  }
+}
+
 test("global administrator creates an activity in the UI and sees its detail", async ({ page }) => {
   await login(page, "admin");
   await expect(page).toHaveURL(/\/calendar/);
   await page.getByRole("button", { name: "Nueva actividad" }).first().click();
   const title = `[E2E CALENDAR IMADA] Admin UI ${run}`;
   await page.locator("#activity-title").fill(title);
+  await selectActivityCatalogs(page);
   await page.locator("#activity-timezone").click();
   await page.getByRole("option", { name: "España peninsular (Madrid)" }).click();
   await page.getByRole("button", { name: "Guardar actividad" }).click();
@@ -512,6 +525,7 @@ test("global administrator creates a recurring activity from the UI", async ({ p
   await page.getByRole("button", { name: "Nueva actividad" }).first().click();
   const title = `[E2E CALENDAR IMADA] Recurrence ${run}`;
   await page.locator("#activity-title").fill(title);
+  await selectActivityCatalogs(page);
   await page.locator("#activity-timezone").click();
   await page.getByRole("option", { name: "España peninsular (Madrid)" }).click();
   await page.getByRole("checkbox", { name: "Todo el día" }).click();
@@ -910,7 +924,11 @@ test("administrator maintains the synthetic catalog and revokes an effective rol
   await login(page, "admin");
   await expect(page).toHaveURL(/\/calendar/);
   await page.goto("/settings");
-  const code = "Q" + [...run.slice(0, 2)].map((char) => String.fromCharCode(65 + Number.parseInt(char, 16))).join("");
+  const usedCodes = new Set((await prisma.country.findMany({ select: { code: true } })).map(({ code }) => code));
+  const alphabet = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+  const code = alphabet.flatMap(first => alphabet.map(second => `Q${first}${second}`))
+    .find(candidate => !usedCodes.has(candidate));
+  if (!code) throw new Error("No hay códigos de país libres para este fixture.");
   const countryName = `Territorio QA ${run}`;
   const teamName = `Equipo QA ${run}`;
   await page.getByRole("button", { name: "Agregar país", exact: true }).click();
@@ -959,8 +977,11 @@ test("administrator maintains the synthetic catalog and revokes an effective rol
   await dialog.getByRole("button", { name: "Guardar cliente" }).click();
 
   const input = page.getByRole("textbox", { name: `Nueva ubicación para ${renamedCustomer}` });
-  const locations = page.locator("details").filter({ has: page.locator(`input[aria-label="Nueva ubicación para ${renamedCustomer}"]`) });
-  await locations.locator("summary").click();
+  const customerRow = page.getByText(renamedCustomer, { exact: true }).locator("../..");
+  const locationsTrigger = customerRow.getByRole("button", { name: "Ubicaciones (0)", exact: true });
+  const locations = page.locator(`#${await locationsTrigger.getAttribute("aria-controls")}`);
+  await locationsTrigger.click();
+  await expect(locationsTrigger).toHaveAttribute("aria-expanded", "true");
   const location = `Ubicación QA ${run}`;
   await input.fill(location);
   await locations.getByRole("button", { name: "Añadir ubicación" }).click();
@@ -968,7 +989,6 @@ test("administrator maintains the synthetic catalog and revokes an effective rol
   await locations.getByRole("button", { name: `Guardar ubicación ${location}` }).click();
   await locations.getByRole("button", { name: `Desactivar ubicación ${location} editada` }).click();
   await expect(locations.getByRole("button", { name: `Activar ubicación ${location} editada` })).toBeVisible();
-  const customerRow = page.getByText(renamedCustomer, { exact: true }).locator("../..");
   await customerRow.getByRole("button", { name: `Más acciones de ${renamedCustomer}` }).click();
   await page.getByRole("menuitem", { name: "Desactivar cliente", exact: true }).click();
   await expect(customerRow.getByText("Inactivo", { exact: true })).toBeVisible();
