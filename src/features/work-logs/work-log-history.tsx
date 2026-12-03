@@ -164,7 +164,7 @@ export function WorkLogHistory({
   }
 
   const pagination = (model.previousCursor || model.nextCursor) ? <CollectionPagination
-    label="Páginas del historial" page={model.page} pending={isPending}
+    compact label="Páginas del historial" page={model.page} pending={isPending}
     pageSize={model.pageSize} visibleCount={model.items.length} total={model.total} noun="registros"
     canPrevious={Boolean(model.previousCursor)} canNext={Boolean(model.nextCursor)}
     onPrevious={() => applyFilters(filters, Math.max(1, model.page - 1), "before", model.previousCursor)}
@@ -182,17 +182,17 @@ export function WorkLogHistory({
         <li className="min-w-0" key={item.historyId}>
           <button
             aria-label={`Ver detalle de ${referenceLabel(item) ?? item.id} · ${customerLabel(item) ?? "Sin cliente"} · ${formatCivilDate(item.workDate)} · ${formatWorkLogStatus(item.status)}`}
-            className="flex min-h-20 w-full min-w-0 items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:px-4"
+            className="flex min-h-16 w-full min-w-0 items-center gap-2 px-2.5 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:px-4"
             onClick={() => setSelectedHistoryId(item.historyId)}
             type="button"
           >
-            <span className="min-w-0 flex-1 space-y-1">
+            <span className="grid min-w-0 flex-1 gap-0.5">
               <span className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-muted-foreground">{formatCivilDate(item.workDate)}</span>
                 <Badge className={statusClass(item.status)} variant="outline">{formatWorkLogStatus(item.status)}</Badge>
               </span>
               <span className="block wrap-anywhere text-sm font-semibold">{customerLabel(item) ?? "Sin cliente"}</span>
-              <span className="block wrap-anywhere text-sm">{referenceLabel(item) ?? "Sin referencia"}</span>
+              <span className="block wrap-anywhere text-sm text-muted-foreground">{referenceLabel(item) ?? "Sin referencia"}</span>
               <span className="flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 <span className="min-w-0 wrap-anywhere">{item.technician.name ?? item.technician.email ?? "Técnico sin nombre"}</span>
                 <span className="shrink-0 tabular-nums">{formatDuration(item.durationMinutes) ?? "En curso"}</span>
@@ -250,33 +250,21 @@ export function WorkLogHistory({
           El archivo histórico no está disponible en este momento. Puedes seguir consultando los registros de IMADA.
         </p>
       )}
-      <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-end md:justify-between">
-        <WorkLogFilters
-          onChange={applyFilters}
-          showClear={Boolean(model.items.length)}
-          value={filters}
-        />
-        <div className="grid grid-cols-2 gap-2 [&>button]:min-w-0 sm:flex sm:flex-wrap md:shrink-0">
-          <Button
-            aria-label="Actualizar historial ahora"
-            onClick={() => router.refresh()}
-            type="button"
-            variant="ghost"
-          >
-            <RefreshCwIcon /> Actualizar
+      <WorkLogFilters
+        onChange={applyFilters}
+        showClear={Boolean(model.items.length)}
+        value={filters}
+        actions={<div aria-label="Acciones del historial" className="flex shrink-0 items-center gap-1 md:ml-auto" role="group">
+          <Button aria-label="Actualizar historial ahora" title="Actualizar historial" className="size-11 sm:w-auto sm:px-2.5 xl:h-9" onClick={() => router.refresh()} type="button" variant="ghost">
+            <RefreshCwIcon aria-hidden="true" /> <span className="max-sm:sr-only">Actualizar</span>
           </Button>
-          <Button
-            disabled={exporting}
-            onClick={exportExcel}
-            type="button"
-            variant="outline"
-          >
-            <DownloadIcon /> {exporting ? "Generando…" : "Exportar Excel"}
+          <Button aria-label={exporting ? "Generando Excel" : "Exportar Excel"} aria-busy={exporting} title="Exportar Excel" className="size-11 sm:w-auto sm:px-2.5 xl:h-9" disabled={exporting} onClick={exportExcel} type="button" variant="secondary">
+            <DownloadIcon aria-hidden="true" /> <span className="max-sm:sr-only">{exporting ? "Generando…" : "Exportar Excel"}</span>
           </Button>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        {!pagination && <p aria-live="polite">{resultSummary}</p>}
+        </div>}
+      />
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground empty:hidden">
+        {pagination ? <p className="xl:sr-only" aria-live="polite">{resultSummary}</p> : <p aria-live="polite">{resultSummary}</p>}
         {filters.reference && <span>Modelo o serie: <strong className="font-medium text-foreground">{filters.reference}</strong></span>}
         {filters.status && <span>{formatWorkLogStatus(filters.status)}</span>}
         {(filters.dateFrom || filters.dateTo) && <span>{filters.dateFrom || "Cualquier inicio"} – {filters.dateTo || "Cualquier fin"}</span>}
@@ -317,7 +305,7 @@ export function WorkLogHistory({
         </div>
       ) : (
         <>
-          <div ref={resultsStart} className="scroll-mt-4">{pagination}</div>
+          <div ref={resultsStart} className="scroll-mt-16"><div className="hidden xl:block">{pagination}</div></div>
           <div aria-busy={isPending}>
           <ResponsiveDataView
             desktop={desktopHistoryTable}

@@ -53,10 +53,10 @@ export function FormSection({
   return (
     <section
       className={cn(
-        "min-w-0 space-y-4",
+        "min-w-0 space-y-3",
         surface === "card" && "rounded-xl border border-border bg-card p-4",
         surface === "plain" && "py-2",
-        density === "compact" && "space-y-3",
+        density === "compact" && "space-y-2.5",
         density === "compact" && surface === "card" && "form-section-compact",
         density === "compact" && surface === "card" && "p-3",
         className,
@@ -88,7 +88,7 @@ export function FormActions({
   return (
     <div
       className={cn(
-        "sticky bottom-0 z-10 -mx-4 mt-auto flex min-w-0 flex-row items-center gap-2 border-t border-border bg-background/96 px-4 pt-2 pb-[max(.75rem,env(safe-area-inset-bottom))] backdrop-blur *:min-h-11 *:min-w-0 *:flex-1 sm:justify-end sm:*:flex-none",
+        "sticky bottom-0 z-10 -mx-4 mt-auto flex min-w-0 flex-row items-center gap-2 border-t border-border-subtle bg-card/96 px-4 pt-2 pb-[max(.75rem,env(safe-area-inset-bottom))] backdrop-blur *:min-h-11 *:min-w-0 *:flex-1 sm:justify-end sm:*:flex-none",
         className,
       )}
       data-slot="sticky-form-actions"
@@ -179,7 +179,7 @@ export function ResponsiveSheet({
           )}
           data-scroll-surface="responsive"
         >
-          <DrawerHeader className="relative min-w-0 shrink-0 gap-1 border-b border-border px-4 py-3 pr-12 text-left *:min-w-0">
+          <DrawerHeader className="relative min-w-0 shrink-0 gap-1 border-b border-border-subtle px-4 py-2.5 pr-12 text-left *:min-w-0">
             {eyebrow ? <p className="label-overline">{eyebrow}</p> : null}
             <DrawerTitle className={cn(heading && "label-overline")}>
               {title}
@@ -221,7 +221,7 @@ export function ResponsiveSheet({
         )}
         data-scroll-surface="responsive"
       >
-        <SheetHeader className={cn("shrink-0 gap-1 border-b border-border pr-12", isEditor && "px-4 py-4 pr-16 md:px-6")}>
+        <SheetHeader className={cn("shrink-0 gap-1 border-b border-border-subtle pr-12", isEditor && "px-4 py-4 pr-16 md:px-6")}>
           {eyebrow ? <p className="label-overline">{eyebrow}</p> : null}
           <SheetTitle className={cn(heading && "label-overline", isEditor && "text-lg font-semibold tracking-tight")}>
             {title}

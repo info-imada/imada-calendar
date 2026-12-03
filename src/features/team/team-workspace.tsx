@@ -13,7 +13,6 @@ import {
   LockKeyholeIcon,
   PencilIcon,
   PlusIcon,
-  SearchIcon,
   ShieldCheckIcon,
   UserCheckIcon,
   UserCogIcon,
@@ -45,7 +44,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/product/search-input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -1014,19 +1013,16 @@ export function TeamWorkspace({
       <div className="min-w-0">
         <OperationalToolbar className="mb-3" controlsClassName="border-0 pt-0" label="Herramientas del equipo">
           <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-x-3 border-b md:gap-x-4" role="group" aria-label="Filtrar por estado">
+            <div className="flex flex-wrap gap-0.5 rounded-lg bg-muted/70 p-0.5" role="group" aria-label="Filtrar por estado">
               {statusOptions.map(([value, label]) => (
                 <button type="button" key={value} aria-pressed={status === value}
-                  className="min-h-11 border-b-2 border-transparent px-0.5 text-sm text-muted-foreground aria-pressed:border-brand aria-pressed:font-semibold aria-pressed:text-foreground"
+                  className="min-h-11 rounded-md px-2.5 text-sm text-muted-foreground aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground xl:min-h-9"
                   onClick={() => { if (directory) navigate({ query, status: value, order, page: 1 }); else { setStatus(value); setPage(1); } }}>{label}</button>
               ))}
             </div>
             <div className="flex w-full min-w-0 items-center gap-2 lg:w-auto">
-              <div className="relative min-w-0 flex-1 lg:w-72">
-                <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input aria-label="Buscar personas" className="min-h-11 pl-9 xl:min-h-9" disabled={!searchReady} placeholder="Nombre, correo o alcance" value={query} maxLength={160}
-                  onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
-              </div>
+              <SearchInput aria-label="Buscar personas" className="flex-1 lg:w-72" disabled={!searchReady} placeholder="Nombre, correo o alcance" value={query} maxLength={160}
+                onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
               <Select items={{ original: "Estado y nombre", asc: "Nombre A–Z", desc: "Nombre Z–A" }} value={order} onValueChange={(value) => { const next = value === "asc" || value === "desc" ? value : "original"; if (directory) navigate({ query, status, order: next, page: 1 }); else { setOrder(next); setPage(1); } }}>
                 <SelectTrigger aria-label="Ordenar personas" title="Ordenar personas" className="min-h-11 shrink-0 max-sm:size-11 max-sm:justify-center max-sm:p-0 max-sm:[&>svg:last-child]:hidden xl:min-h-9"><ArrowDownUpIcon aria-hidden="true" /><SelectValue className="max-sm:sr-only" /></SelectTrigger>
                 <SelectContent>

@@ -6,7 +6,7 @@ import { format } from "date-fns";
 import { FilterBar } from "@/components/product/page";
 import { Calendar } from "@/components/ui/calendar";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/product/search-input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -14,7 +14,7 @@ import type { WorkLogStatus } from "@/features/work-logs/work-log-types";
 import { formatWorkLogStatus } from "@/lib/presentation/formatters";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CalendarDaysIcon, SearchIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 export type WorkLogFilterState = { dateFrom: string; dateTo: string; reference: string; status: "" | WorkLogStatus };
 
@@ -35,7 +35,7 @@ function DateFilter({ id, label, value, onChange }: { id: string; label: string;
 
 const workLogStatuses: WorkLogStatus[] = ["IN_PROGRESS", "COMPLETION_PENDING", "COMPLETED", "CANCELLED"];
 
-export function WorkLogFilters({ value, onChange, showClear = true }: { value: WorkLogFilterState; onChange: (value: WorkLogFilterState) => void; showClear?: boolean }) {
+export function WorkLogFilters({ value, onChange, showClear = true, actions }: { value: WorkLogFilterState; onChange: (value: WorkLogFilterState) => void; showClear?: boolean; actions?: ReactNode }) {
   const isMobile = useIsMobile();
   const ready = useClientReady();
   const [reference, setReference] = useState(value.reference);
@@ -60,18 +60,18 @@ export function WorkLogFilters({ value, onChange, showClear = true }: { value: W
     </div>
   </>;
 
-  return <div className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
-    <form className="min-w-0 flex-1 basis-48 space-y-1.5" onSubmit={(event) => {
+  return <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 sm:gap-2">
+    <form className="min-w-32 flex-1 md:max-w-md" onSubmit={(event) => {
       event.preventDefault();
       if (reference.trim() !== value.reference) onChange({ ...value, reference: reference.trim() });
     }}>
-      <Label htmlFor="history-reference">Modelo o serie</Label>
-      <div className="flex min-w-0 gap-2">
-        <Input disabled={!ready} id="history-reference" onChange={(event) => setReference(event.target.value)} placeholder="Buscar por modelo o serie" value={reference} />
-        <Button aria-label="Buscar en el historial" disabled={!ready} type="submit" variant="outline"><SearchIcon aria-hidden="true" /></Button>
-      </div>
+      <Label htmlFor="history-reference" className="sr-only">Modelo o serie</Label>
+      <SearchInput disabled={!ready} id="history-reference" onChange={(event) => setReference(event.target.value)} placeholder="Modelo o serie" value={reference}
+        action={<Button aria-label="Buscar en el historial" className="size-11 xl:size-9" disabled={!ready} size="icon" type="submit" variant="ghost"><SearchIcon aria-hidden="true" /></Button>}
+      />
     </form>
-    <FilterBar activeCount={activeCount} progressive onReset={() => onChange({ ...emptyFilters, reference: value.reference })} triggerClassName="w-auto" label={isMobile ? "Abrir filtros" : "Mostrar filtros"} title="Filtrar historial">{secondaryFilters}</FilterBar>
+    <FilterBar activeCount={activeCount} progressive onReset={() => onChange({ ...emptyFilters, reference: value.reference })} triggerClassName="size-11 justify-center px-1.5 sm:w-auto sm:px-3 xl:h-9" shortLabel="Filtros" iconOnlyOnMobile label={isMobile ? "Abrir filtros" : "Mostrar filtros"} title="Filtrar historial">{secondaryFilters}</FilterBar>
+    {actions}
     {hasQuery && showClear ? <Button className="min-h-11 self-start sm:self-auto" onClick={() => { setReference(""); onChange(emptyFilters); }} type="button" variant="ghost"><XIcon aria-hidden="true" /> Limpiar filtros</Button> : null}
   </div>;
 }

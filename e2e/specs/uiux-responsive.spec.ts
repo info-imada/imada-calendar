@@ -58,7 +58,13 @@ async function login(page: Page, role: string, forceLightTheme = true) {
 }
 async function capture(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready);
-  if (/^(activity-form-820|calendar-agenda-tabs-320|customer-actions-320|customer-results-320|roles-groups-folded-390|timezone-user-(?:create|edit)-390|history-(results|filters|detail)-320)$/.test(name)) {
+  if (/^(account-(mobile|desktop)|activity-form-820|calendar-agenda-tabs-320|customer-actions-320|customer-results-320|roles-groups-folded-390|timezone-user-(?:create|edit)-390|history-(results|filters|detail)-320)$/.test(name)) {
+    await page.evaluate(async () => {
+      const transitions = document.getAnimations().filter((animation) =>
+        animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime),
+      );
+      await Promise.allSettled(transitions.map((animation) => animation.finished));
+    });
     await page.addScriptTag({ path: "node_modules/.pnpm/axe-core@4.12.1/node_modules/axe-core/axe.min.js" });
     const result = await page.evaluate(async () => {
       const axe = (window as unknown as { axe: { run: (context: Document, options: object) => Promise<{ violations: unknown[] }> } }).axe;
@@ -88,6 +94,12 @@ async function expectImadaLogo(page: Page, theme: "light" | "dark") {
   const rect = (await logo.boundingBox())!;
   expect(rect.width / rect.height).toBeCloseTo(480 / 300, 2);
   return rect;
+}
+
+function expectSameLogoBounds(actual: Awaited<ReturnType<typeof expectImadaLogo>>, expected: Awaited<ReturnType<typeof expectImadaLogo>>) {
+  for (const key of ["x", "y", "width", "height"] as const) {
+    expect(actual[key]).toBeCloseTo(expected[key], 1);
+  }
 }
 
 async function expectCenteredLogo(page: Page, container: string) {
@@ -148,8 +160,10 @@ test("official IMADA logo follows system and manual themes across the product", 
       } else if (theme === "dark") {
         const before = await expectImadaLogo(page, "light");
         const navigation = await page.evaluate(() => performance.timeOrigin);
+        await page.getByRole("button", { name: "Mi cuenta", exact: true }).click();
         await page.getByRole("button", { name: "Cambiar tema", exact: true }).click();
-        expect(await expectImadaLogo(page, "dark")).toEqual(before);
+        await page.getByRole("button", { name: "Cerrar opciones", exact: true }).click();
+        expectSameLogoBounds(await expectImadaLogo(page, "dark"), before);
         expect(await page.evaluate(() => performance.timeOrigin)).toBe(navigation);
       }
       for (const width of [...widths].reverse()) {
@@ -178,9 +192,32 @@ test("official IMADA logo follows system and manual themes across the product", 
   expect(compact.width).toBe(48);
   await expectCenteredLogo(page, "aside[aria-label='Barra lateral']");
   await capture(page, "brand-sidebar-compact-light");
+  await page.getByRole("button", { name: "Mi cuenta", exact: true }).click();
   await page.getByRole("button", { name: "Cambiar tema", exact: true }).click();
-  expect(await expectImadaLogo(page, "dark")).toEqual(compact);
+  await page.getByRole("button", { name: "Cerrar opciones", exact: true }).click();
+  expectSameLogoBounds(await expectImadaLogo(page, "dark"), compact);
   await capture(page, "brand-sidebar-compact-dark");
+});
+
+test("account actions fit narrow and wide screens and restore focus", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 540 });
+  await login(page, "admin");
+  for (const [width, trigger, state] of [[320, "Más", "mobile"], [1440, "Mi cuenta", "desktop"]] as const) {
+    await page.setViewportSize({ width, height: 540 });
+    const opener = page.getByRole("button", { name: trigger, exact: true });
+    await opener.click();
+    const panel = page.getByRole("dialog", { name: "Mi cuenta", exact: true });
+    await expect(panel.getByText(email("admin"), { exact: true })).toBeVisible();
+    await expect(panel.getByRole("link", { name: "Cambiar contraseña" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Cerrar sesión" })).toBeInViewport();
+    await capture(page, `account-${state}`);
+    await panel.getByRole("button", { name: "Cambiar tema" }).click();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await panel.getByRole("button", { name: "Cambiar tema" }).click();
+    await panel.getByRole("button", { name: "Cerrar opciones" }).click();
+    await expect(panel).toBeHidden();
+    await expect(opener).toBeFocused();
+  }
 });
 
 test("administrator routes reflow across every approved breakpoint", async ({ page }) => {

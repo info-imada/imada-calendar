@@ -280,6 +280,8 @@ type FilterBarProps = {
   progressive?: boolean;
   title?: string;
   triggerClassName?: string;
+  shortLabel?: string;
+  iconOnlyOnMobile?: boolean;
 };
 
 export function FilterBar({
@@ -291,6 +293,8 @@ export function FilterBar({
   onReset,
   progressive = false,
   title = "Filtros",
+  shortLabel = label,
+  iconOnlyOnMobile = false,
   triggerClassName,
 }: FilterBarProps) {
   const isMobile = useIsMobile();
@@ -301,7 +305,7 @@ export function FilterBar({
   if (!isMobile) {
     if (progressive) return (
       <Popover modal="trap-focus">
-        <PopoverTrigger render={<Button aria-label={`${label}${activeCount ? ` (${activeCount})` : ""}`} data-active-count={activeCount} className={triggerClassName} variant="outline" />}>
+        <PopoverTrigger render={<Button aria-label={`${label}${activeCount ? ` (${activeCount})` : ""}`} data-active-count={activeCount} className={cn("min-h-11 xl:min-h-9", triggerClassName)} variant="secondary" />}>
           <SlidersHorizontalIcon aria-hidden="true" /> {label}
           {activeCount > 0 && <span aria-hidden className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{activeCount}</span>}
         </PopoverTrigger>
@@ -333,21 +337,19 @@ export function FilterBar({
   return (
     <Drawer>
       <DrawerTrigger
-        render={<Button aria-label={`${label}${activeCount ? ` (${activeCount})` : ""}`} className={cn("w-full justify-between", triggerClassName)} variant="outline" />}
+        render={<Button aria-label={`${label}${activeCount ? ` (${activeCount})` : ""}`} className={cn("min-h-11 w-full justify-center gap-1.5", triggerClassName)} variant="secondary" />}
       >
-        <span className="flex items-center gap-2">
-          <SlidersHorizontalIcon aria-hidden="true" />
-          {label}
-        </span>
+        <SlidersHorizontalIcon aria-hidden="true" />
+        <span className={iconOnlyOnMobile ? "max-sm:sr-only" : undefined}>{shortLabel}</span>
         {activeCount ? (
-          <span className="rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">
+          <span aria-hidden className="rounded-full bg-primary/15 px-1.5 text-xs font-semibold text-(--brand-ink)">
             {activeCount}
           </span>
         ) : null}
       </DrawerTrigger>
       <DrawerContent className="max-h-[92dvh]">
-        <DrawerHeader className="shrink-0 border-b border-border-subtle py-2 text-left">
-          <div className="flex items-start justify-between gap-3">
+        <DrawerHeader className="shrink-0 border-b border-border-subtle px-4 py-1.5 text-left">
+          <div className="flex min-w-0 items-center justify-between gap-2">
             <div>
               <DrawerTitle>{title}</DrawerTitle>
               <DrawerDescription className={description ? undefined : "sr-only"}>{description || "Ajusta los criterios de la lista."}</DrawerDescription>
@@ -365,10 +367,10 @@ export function FilterBar({
             </DrawerClose>
           </div>
         </DrawerHeader>
-        <div className={cn("grid min-h-0 gap-3 overflow-y-auto overscroll-contain px-4 py-3", className)}>{children}</div>
-        <DrawerFooter className="shrink-0 flex-row justify-end border-t border-border pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className={cn("grid min-h-0 gap-3 overflow-y-auto overscroll-contain px-4 py-4", className)}>{children}</div>
+        <DrawerFooter className="shrink-0 flex-row items-center justify-end border-t border-border-subtle pt-2 pb-[max(.75rem,env(safe-area-inset-bottom))]">
           {reset}
-          <DrawerClose render={<Button variant="outline" />}>
+          <DrawerClose render={<Button className="min-h-11" />}>
             Ver resultados
           </DrawerClose>
         </DrawerFooter>

@@ -89,7 +89,7 @@ function NotificationItems({
 }) {
   if (!data.items.length) {
     return (
-      <p className="px-6 py-12 text-center text-sm leading-6 text-muted-foreground">
+      <p className="px-4 py-7 text-center text-sm leading-6 text-muted-foreground">
         No tienes notificaciones recientes.
       </p>
     );
@@ -199,7 +199,7 @@ function InboxBody({
   const pagination = page > 1 || data.hasNextPage ? <div className="px-4"><CollectionPagination label="Páginas de notificaciones" page={page} pending={loading} canNext={Boolean(data.hasNextPage)} onPrevious={() => onPage(page - 1)} onNext={() => onPage(page + 1)} /></div> : null;
   return (
     <>
-      {data.unreadCount > 0 && <div className="flex flex-wrap items-center justify-between gap-1 border-b border-border px-4 py-2">
+      {data.unreadCount > 0 && <div className="flex flex-wrap items-center justify-between gap-1 border-b border-border-subtle px-4 py-2">
         <p className="text-sm text-muted-foreground" aria-live="polite">
           {data.unreadCount} sin leer
         </p>
@@ -397,7 +397,7 @@ export function NotificationInbox({
             align="end"
             className="w-[min(26rem,calc(100vw-2rem))] gap-0 overflow-hidden p-0"
           >
-              <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2">
+              <div className="flex items-center justify-between gap-2 border-b border-border-subtle px-4 py-2">
                 <PopoverTitle className="font-display text-base font-semibold">Notificaciones</PopoverTitle>
                 <PopoverClose render={<Button aria-label="Cerrar notificaciones" size="icon" variant="ghost" />}><XIcon aria-hidden /></PopoverClose>
               </div>

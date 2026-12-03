@@ -36,13 +36,13 @@ export function CollectionPagination({
     : "";
 
   return (
-    <nav aria-label={label} aria-busy={pending} className={`flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 ${compact ? "py-1.5" : "py-3"}`}>
+    <nav aria-label={label} aria-busy={pending} className={`flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 ${compact ? "py-1" : "py-2"}`}>
       {total !== undefined && (
-        <span className="text-sm tabular-nums text-muted-foreground">{range}{number.format(total)} {noun}</span>
+        <span className="text-xs tabular-nums text-muted-foreground sm:text-sm">{range}{number.format(total)} {noun}</span>
       )}
       <ul className="ml-auto flex min-w-0 flex-wrap items-center gap-1">
         <li>
-          <Button aria-label="Página anterior" disabled={pending || !canPrevious} onClick={onPrevious} type="button" variant="outline" className="min-h-11 px-3 lg:min-h-9">
+          <Button aria-label="Página anterior" disabled={pending || !canPrevious} onClick={onPrevious} type="button" variant="ghost" className="min-h-11 min-w-11 px-2.5 lg:min-h-9 lg:min-w-9">
             <ChevronLeftIcon aria-hidden="true" /><span className="hidden lg:inline">Anterior</span>
           </Button>
         </li>
@@ -56,7 +56,7 @@ export function CollectionPagination({
           Página {page}{pageCount ? ` de ${pageCount}` : ""}
         </li>
         <li>
-          <Button aria-label="Página siguiente" disabled={pending || !canNext} onClick={onNext} type="button" variant="outline" className="min-h-11 px-3 lg:min-h-9">
+          <Button aria-label="Página siguiente" disabled={pending || !canNext} onClick={onNext} type="button" variant="ghost" className="min-h-11 min-w-11 px-2.5 lg:min-h-9 lg:min-w-9">
             <span className="hidden lg:inline">Siguiente</span><ChevronRightIcon aria-hidden="true" />
           </Button>
         </li>

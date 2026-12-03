@@ -59,7 +59,7 @@
   --brand-ink: #b3dc86;
   --content-max: none;
   --touch-target: 2.75rem;
-  --density-page-gap: clamp(1rem, 1.35vw, 1.5rem);
+  --density-page-gap: clamp(.75rem, 1.18vw, 1.25rem);
   --text-page-title: clamp(1.5rem, 1.25rem + 0.45vw, 1.75rem);
   --text-section-title: 0.875rem;
   --text-body: 0.875rem;
@@ -174,9 +174,9 @@
   --primary-foreground: #17220f;
   --secondary: #f2f2f2;
   --secondary-foreground: #171717;
-  --muted: #f2f2f2;
+  --muted: #f1f1f1;
   --muted-foreground: #666666;
-  --accent: #e9e9e9;
+  --accent: #eaeaea;
   --accent-foreground: #171717;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
@@ -202,7 +202,7 @@
   --info-rgb: 37 99 235;
 
   --surface-1: #ffffff;
-  --surface-2: #f2f2f2;
+  --surface-2: #f3f3f3;
   --surface-3: #e9e9e9;
   --surface-inset: #fafafa;
   --table-header: #f2f2f2;

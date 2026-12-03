@@ -240,7 +240,8 @@ test("native sign-in reaches Calendar and sign-out removes access", async ({ pag
   expect(pdf.ok()).toBe(true);
   expect(pdf.headers()["content-type"]).toBe("application/pdf");
   expect((await PDFDocument.load(await pdf.body())).getPageCount()).toBeGreaterThan(0);
-  await page.getByRole("button", { name: "Cerrar sesión" }).first().click();
+  await page.getByRole("button", { name: "Mi cuenta", exact: true }).click();
+  await page.getByRole("dialog", { name: "Mi cuenta" }).getByRole("button", { name: "Cerrar sesión" }).click();
   await expect(page).toHaveURL(/\/login/);
   await page.goto("/work-logs");
   await expect(page).toHaveURL(/\/login/);
@@ -940,7 +941,10 @@ test("administrator maintains the synthetic catalog and revokes an effective rol
   expect(await prisma.team.count({ where: { countryId: country.id } })).toBe(0);
   await territory.getByRole("button", { name: `Acciones de ${countryName}` }).click();
   await page.getByRole("menuitem", { name: `Eliminar país ${countryName}` }).click();
+  const countryDeletion = page.waitForResponse((response) => new URL(response.url()).pathname === "/settings" && response.request().method() === "POST");
   await confirmation.getByRole("button", { name: "Eliminar país", exact: true }).click();
+  expect((await countryDeletion).ok()).toBe(true);
+  await expect.poll(() => prisma.country.count({ where: { id: country.id } })).toBe(0);
   await expect(territory).toHaveCount(0);
 
   await page.getByRole("tab", { name: "Clientes", exact: true }).click();
@@ -1151,7 +1155,8 @@ test("a linked technician completes three IMADA activities while a PHP journey s
   expect(sheet.getCell("L2").value).toBe(records.map(({ description }) => description).join("\n"));
   expect(sheet.getCell("M2").value).toBe(records[0].journeyEvidence.length);
 
-  await page.getByRole("button", { name: "Cerrar sesión", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "Mi cuenta", exact: true }).click();
+  await page.getByRole("dialog", { name: "Mi cuenta" }).getByRole("button", { name: "Cerrar sesión" }).click();
   await expect(page).toHaveURL(/\/login/);
   await submitCredentials(page, "historical");
   await expect(page).toHaveURL(/\/calendar/);

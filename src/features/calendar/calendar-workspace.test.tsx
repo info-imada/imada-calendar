@@ -299,12 +299,18 @@ describe("CalendarWorkspace", () => {
     expect(screen.getByRole("tab", { name: "Semana" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("keeps the calendar and creation action available when filters have no events", () => {
+  it("distinguishes an empty period from a search and keeps one creation action", () => {
     render(<CalendarWorkspace initialMode="month" model={{ ...model, activities: [] }} />);
 
-    expect(screen.getByText("Sin actividades para estos filtros")).toBeVisible();
+    expect(screen.getByText("Sin actividades en este periodo")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Limpiar filtros" })).not.toBeInTheDocument();
     expect(screen.getByTestId("big-calendar")).toBeVisible();
-    expect(screen.getAllByRole("button", { name: "Nueva actividad" })[0]).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Nueva actividad" })).toBeEnabled();
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar actividades" }), { target: { value: "inspección" } });
+    expect(screen.getByText("Sin actividades para estos filtros")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+    expect(screen.getByText("Sin actividades en este periodo")).toBeVisible();
   });
 
   it("does not repeat a permanent status legend", () => {

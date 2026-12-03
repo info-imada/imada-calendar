@@ -7,6 +7,7 @@ import { SignOutButton } from "@/features/authentication/sign-out-button";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   CalendarDaysIcon,
+  ChevronRightIcon,
   ClipboardCheckIcon,
   KeyRoundIcon,
   MenuIcon,
@@ -31,6 +32,7 @@ import {
   DrawerTrigger,
   DrawerClose,
 } from "@/components/ui/drawer";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger, PopoverClose } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -86,9 +88,9 @@ function NavigationLink({ compact = false, iconOnly = false, onNavigate, href, i
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-        active && "bg-primary/12 text-foreground font-semibold ring-1 ring-inset ring-primary/25 [&>svg]:text-[var(--brand-ink)]",
+        active && "bg-primary/10 text-(--brand-ink) font-semibold",
         iconOnly && "justify-center px-2",
-        compact && "mx-1 my-1 min-h-12 flex-col justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.6875rem] leading-tight",
+        compact && "mx-0.5 my-1 min-h-12 flex-col justify-center gap-0.5 rounded-lg px-1 py-1 text-[0.6875rem] leading-tight",
       )}
       href={href}
       prefetch={false}
@@ -100,16 +102,33 @@ function NavigationLink({ compact = false, iconOnly = false, onNavigate, href, i
   return iconOnly ? <Tooltip><TooltipTrigger render={link} /><TooltipContent side="right">{label}</TooltipContent></Tooltip> : link;
 }
 
-function UserIdentity({ user }: { user: AppShellUser }) {
+function UserIdentity({ user, compact = false }: { user: AppShellUser; compact?: boolean }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <Avatar className="size-9 shrink-0">
-        <AvatarFallback className="bg-primary/12 text-xs font-semibold text-primary">{initials(user)}</AvatarFallback>
+      <Avatar className={cn("size-9 shrink-0", compact && "size-8")}>
+        <AvatarFallback className="bg-primary/12 text-xs font-semibold text-(--brand-ink)">{initials(user)}</AvatarFallback>
       </Avatar>
-      <div className="min-w-0">
-        <p className="truncate text-sm font-medium">{user.name || "Usuario"}</p>
-        <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+      {!compact && <div className="min-w-0">
+        <p className="wrap-anywhere text-sm font-semibold leading-snug">{user.name || "Usuario"}</p>
+        <p className="wrap-anywhere text-xs text-muted-foreground">{user.email}</p>
+      </div>}
+    </div>
+  );
+}
+
+function AccountOptions({ user, onNavigate }: { user: AppShellUser; onNavigate: () => void }) {
+  return (
+    <div className="min-h-0 overflow-y-auto overscroll-contain px-2 pb-[max(.5rem,env(safe-area-inset-bottom))]">
+      <div className="border-b border-border-subtle px-3 py-3"><UserIdentity user={user} /></div>
+      <div className="py-1">
+        <Link className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-3 text-sm font-medium hover:bg-muted" href="/change-password" onClick={onNavigate} prefetch={false}>
+          <KeyRoundIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          Cambiar contraseña
+          <ChevronRightIcon aria-hidden="true" className="ml-auto size-4 shrink-0 text-muted-foreground" />
+        </Link>
+        <ThemeToggle menuRow />
       </div>
+      <div className="border-t border-border-subtle pt-1"><SignOutButton menuRow /></div>
     </div>
   );
 }
@@ -127,6 +146,7 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
   const pathname = usePathname();
   const viewportMode = useViewportMode();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [expandedPath, setExpandedPath] = useState<string | null>(null);
   const collapsed = useSyncExternalStore(subscribePreference, readPreference, serverPreference);
   const tabletOpen = viewportMode === "tablet" && expandedPath === pathname;
@@ -163,12 +183,6 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
     { label: "Operación", items: navigationItems.filter(({ href }) => href === "/work-logs" || href === "/calendar") },
     { label: "Gestión", items: navigationItems.filter(({ href }) => href === "/team" || href === "/settings") },
   ];
-  const passwordLink = (
-    <Link aria-label="Cambiar contraseña" className={cn("flex min-h-11 items-center gap-2 rounded-lg text-sm text-muted-foreground hover:bg-muted hover:text-foreground", iconOnly ? "size-11 justify-center" : "px-3")} href="/change-password" prefetch={false}>
-      <KeyRoundIcon aria-hidden="true" className="size-4 shrink-0" />
-      {!iconOnly && "Cambiar contraseña"}
-    </Link>
-  );
 
   return (
     <QuickWorkLogProvider enabled={canQuickWorkLog}>
@@ -192,14 +206,23 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
             ))}
           </nav>
           <div className="mt-auto space-y-2 pt-4">
-            {!iconOnly ? <div className="px-2"><UserIdentity user={user} /></div> : null}
-            {iconOnly ? <Tooltip><TooltipTrigger render={passwordLink} /><TooltipContent side="right">Cambiar contraseña</TooltipContent></Tooltip> : passwordLink}
-            <div className={cn("flex items-center justify-center gap-1", iconOnly ? "flex-col" : "justify-start")}>
+            <div className={cn("flex items-center gap-1", iconOnly && "flex-col")}>
               {sidebarTools ? inbox : null}
               {sidebarTools && !currentIsWorkLog ? <QuickWorkLogButton /> : null}
-              <ThemeToggle />
-              <SignOutButton iconOnly />
             </div>
+            <Popover modal="trap-focus" open={sidebarTools && accountOpen} onOpenChange={setAccountOpen}>
+              <PopoverTrigger render={<Button aria-label="Mi cuenta" className={cn("h-auto min-h-11 w-full border-t border-border-subtle px-1.5 py-1.5", !iconOnly && "justify-between text-left")} variant="ghost" />}>
+                <UserIdentity compact={iconOnly} user={user} />
+                {!iconOnly && <ChevronRightIcon aria-hidden="true" className="text-muted-foreground" />}
+              </PopoverTrigger>
+              <PopoverContent aria-label="Mi cuenta" align="end" side="right" className="w-[min(18rem,calc(100vw-5rem))] gap-0 p-0">
+                <div className="flex items-center justify-between gap-1 px-4 pt-1">
+                  <PopoverTitle className="font-semibold">Mi cuenta</PopoverTitle>
+                  <PopoverClose render={<Button aria-label="Cerrar opciones" size="icon-sm" variant="ghost" />}><XIcon aria-hidden="true" /></PopoverClose>
+                </div>
+                <AccountOptions onNavigate={() => setAccountOpen(false)} user={user} />
+              </PopoverContent>
+            </Popover>
           </div>
         </aside>
 
@@ -214,27 +237,21 @@ export function AppShell({ canAccessAdministration, canAccessTeam, canAccessWork
         </main>
 
         <Drawer onOpenChange={setMoreOpen} open={moreOpen && viewportMode === "mobile"}>
-        <nav aria-label="Navegación móvil" className="fixed inset-x-0 bottom-0 z-40 grid border-t border-border bg-card pb-[env(safe-area-inset-bottom)] min-[768px]:hidden" style={{ gridTemplateColumns: `repeat(${navigationItems.length + 1}, minmax(0, 1fr))` }}>
+        <nav aria-label="Navegación móvil" className="fixed inset-x-0 bottom-0 z-40 grid border-t border-border-subtle bg-card pb-[env(safe-area-inset-bottom)] min-[768px]:hidden" style={{ gridTemplateColumns: `repeat(${navigationItems.length + 1}, minmax(0, 1fr))` }}>
           {navigationItems.map((item) => <NavigationLink compact key={item.href} {...item} pathname={pathname} />)}
-          <DrawerTrigger render={<Button aria-label="Más" className={cn("mx-1 my-1 flex h-auto min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.6875rem] font-medium text-muted-foreground")} type="button" variant="ghost" />}>
+          <DrawerTrigger render={<Button aria-label="Más" className={cn("mx-1 my-1 flex h-auto min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[0.6875rem] font-medium text-muted-foreground")} type="button" variant="ghost" />}>
             <MenuIcon aria-hidden="true" className="size-5" />
             Más
           </DrawerTrigger>
         </nav>
 
           <DrawerContent>
-            <DrawerHeader className="text-left">
-              <DrawerTitle>Cuenta y opciones</DrawerTitle>
-              <DrawerDescription className="sr-only">Destinos adicionales y preferencias de cuenta.</DrawerDescription>
-              <DrawerClose render={<Button className="absolute top-2 right-3" aria-label="Cerrar opciones" size="icon-sm" variant="ghost" />}><XIcon aria-hidden="true" /></DrawerClose>
+            <DrawerHeader className="flex-row items-center justify-between gap-2 px-5 pt-2 text-left">
+              <DrawerTitle>Mi cuenta</DrawerTitle>
+              <DrawerDescription className="sr-only">Preferencias y seguridad de la cuenta.</DrawerDescription>
+              <DrawerClose render={<Button aria-label="Cerrar opciones" className="size-11" size="icon" variant="ghost" />}><XIcon aria-hidden="true" /></DrawerClose>
             </DrawerHeader>
-            <div className="space-y-4 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              <UserIdentity user={user} /><Link className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href="/change-password" prefetch={false} onClick={() => setMoreOpen(false)}>Cambiar contraseña</Link>
-              <div className="flex items-center gap-2 border-t border-border pt-3">
-                <ThemeToggle />
-                <SignOutButton />
-              </div>
-            </div>
+            <AccountOptions onNavigate={() => setMoreOpen(false)} user={user} />
           </DrawerContent>
       </Drawer>
         {viewportMode === "tablet" ? <SheetContent aria-label="Navegación" className="w-60! max-w-60! gap-4 p-3" side="left">

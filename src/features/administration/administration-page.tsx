@@ -16,7 +16,6 @@ import {
   LoaderCircleIcon,
   PencilIcon,
   PlusIcon,
-  SearchIcon,
   ShieldCheckIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -58,6 +57,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { SearchInput } from "@/components/product/search-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -945,10 +945,7 @@ function CustomerCatalog({
         <CustomerSheet onSaved={name => updateFilters(name, "all")} />
       </header>
       <div className="flex min-w-0 flex-wrap items-center gap-2 py-2">
-        <div className="relative min-w-0 flex-1 basis-48">
-          <SearchIcon aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input disabled={!ready} aria-label="Buscar clientes" type="search" className="pl-9" placeholder="Nombre, código o ubicación" maxLength={160} value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
-        </div>
+        <SearchInput className="flex-1 basis-40 md:max-w-md" disabled={!ready} aria-label="Buscar clientes" type="search" placeholder="Nombre, código o ubicación" maxLength={160} value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
         <FilterBar activeCount={Number(status !== "all")} label="Filtros" title="Filtrar clientes" onReset={() => updateFilters(query, "all")} progressive triggerClassName="w-auto">
           <div className="grid gap-1.5">
             <Label htmlFor="customer-active-filter">Estado</Label>
@@ -1295,8 +1292,7 @@ function PermissionMatrix({ model }: { model: AdministrationModel }) {
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1 sm:max-w-sm">
-            <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input aria-label="Buscar permisos" className="min-h-11 pl-9 lg:min-h-9" onChange={(event) => setPermissionQuery(event.target.value)} placeholder="Buscar permiso" type="search" value={permissionQuery} />
+            <SearchInput aria-label="Buscar permisos" onChange={(event) => setPermissionQuery(event.target.value)} placeholder="Buscar permiso" type="search" value={permissionQuery} />
           </div>
           {permissionQuery ? <Button onClick={() => setPermissionQuery("")} variant="ghost">Limpiar</Button> : null}
         </div>
@@ -1407,8 +1403,8 @@ export function AdministrationPage({ model, initialSection = "catalog" }: { mode
                 <section className="min-w-0 border-t border-border" aria-label={country.name} key={country.id}>
                   <div className="flex items-center gap-1">
                   <h3 className="min-w-0 flex-1">
-                    <Button type="button" variant="ghost" className="h-auto min-h-16 w-full items-center justify-start gap-3 rounded-sm px-1 text-left whitespace-normal aria-expanded:bg-transparent hover:bg-muted/40" aria-expanded={expandedCountry === country.id} aria-controls={`teams-${country.id}`} onClick={() => setExpandedCountry(expandedCountry === country.id ? null : country.id)}>
-                      <span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted font-mono text-xs font-semibold">{country.code}</span>
+                    <Button type="button" variant="ghost" className="h-auto min-h-12 w-full items-center justify-start gap-3 rounded-sm px-1 text-left whitespace-normal aria-expanded:bg-transparent hover:bg-muted/40" aria-expanded={expandedCountry === country.id} aria-controls={`teams-${country.id}`} onClick={() => setExpandedCountry(expandedCountry === country.id ? null : country.id)}>
+                      <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted font-mono text-xs font-semibold">{country.code}</span>
                       <span className="min-w-0 flex-1 wrap-anywhere font-semibold">{country.name}</span>
                       <span className="text-xs font-normal text-muted-foreground">{country.teams.length} {country.teams.length === 1 ? "equipo" : "equipos"}</span>
                       <ChevronDownIcon aria-hidden="true" className={expandedCountry === country.id ? "size-4 rotate-180" : "size-4"} />
@@ -1416,7 +1412,7 @@ export function AdministrationPage({ model, initialSection = "catalog" }: { mode
                   </h3>
                   <CountryDeleteButton country={country} />
                   </div>
-                  <div id={`teams-${country.id}`} hidden={expandedCountry !== country.id} className="mb-3 ml-5 border-l border-border pl-4">
+                  <div id={`teams-${country.id}`} hidden={expandedCountry !== country.id} className="mb-2 ml-4 border-l border-border-subtle pl-3">
                   {country.teams.length ? (
                     <PagedCollection items={country.teams} label={`Páginas de equipos de ${country.name}`} pageSize={20}>{teams => <ul className="divide-y divide-border-subtle">
                       {teams.map((team) => (
@@ -1442,11 +1438,11 @@ export function AdministrationPage({ model, initialSection = "catalog" }: { mode
           )}
         </TabsContent>
 
-        <TabsContent className="mt-4" value="customers">
+        <TabsContent className="mt-2" value="customers">
           <CustomerCatalog customers={model.customers} customerDirectory={model.customerDirectory} />
         </TabsContent>
 
-        <TabsContent className="mt-4 space-y-4" value="permissions">
+        <TabsContent className="mt-2 space-y-3" value="permissions">
           <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
             <div>
               <h2 className="font-display text-base font-semibold">

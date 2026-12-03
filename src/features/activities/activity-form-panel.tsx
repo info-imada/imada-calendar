@@ -442,7 +442,7 @@ function ActivityForm({
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
       <ScrollArea className="min-h-0 flex-1 bg-card">
-        <div className="min-w-0 space-y-5 px-4 pt-5 pb-6 md:px-6">
+        <div className="min-w-0 space-y-3 px-4 py-3 md:px-6 md:py-4">
           {formError ? (
             <Alert aria-live="polite" role="alert" variant="destructive">
               <CalendarClockIcon className="size-4" />
@@ -551,7 +551,7 @@ function ActivityForm({
             </div>
             </details>
           </FormSection>
-          <FormSection density="compact" surface="plain" className="border-t pt-2" title="Programación" action={
+          <FormSection density="compact" surface="plain" className="border-t border-border-subtle pt-2" title="Programación" action={
             <div className="flex min-h-11 items-center gap-2">
               <Checkbox
                 aria-label={activityMessages.form.allDay}

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppShell } from "@/components/layout/app-shell";
@@ -34,9 +34,20 @@ describe("AppShell", () => {
     expect(screen.getAllByRole("link", { name: "Calendario" }).every((link) => link.getAttribute("aria-current") === "page")).toBe(true);
     expect(screen.getByText("Contenido operativo")).toBeVisible();
     expect(screen.getByTestId("mobile-brand")).toBeVisible();
-    expect(screen.getAllByRole("button", { name: "Cerrar sesión" })).not.toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Más" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Abrir notificaciones" })).not.toBeInTheDocument();
     expect(screen.queryByText("Equipo disponible")).not.toBeInTheDocument();
+  });
+
+  it("groups identity, appearance and session actions in the mobile account drawer", async () => {
+    render(<AppShell canAccessAdministration={false} canAccessTeam user={user}><p>Contenido</p></AppShell>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Más" }));
+    const account = within(await screen.findByRole("dialog", { name: "Mi cuenta" }));
+    expect(account.getByText(user.email)).toBeVisible();
+    expect(account.getByRole("link", { name: "Cambiar contraseña" })).toHaveAttribute("href", "/change-password");
+    expect(account.getByRole("button", { name: "Cambiar tema" })).toHaveTextContent("Apariencia");
+    expect(account.getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
   });
 
   it("keeps management routes in the same navigation hierarchy", () => {

@@ -881,10 +881,10 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
         {quickFilters.map((filter) => (
           <Button
             aria-pressed={quickFilter === filter.value}
-            className="min-h-11 shrink-0 px-2 text-xs whitespace-nowrap xl:min-h-8"
+            className="min-h-11 shrink-0 rounded-full px-3 text-xs whitespace-nowrap xl:min-h-8 aria-pressed:bg-primary/15 aria-pressed:text-(--brand-ink)"
             key={filter.value}
             onClick={() => updateFilters({ quickFilter: quickFilter === filter.value ? "all" : filter.value })}
-            variant={quickFilter === filter.value ? "default" : "outline"}
+            variant={quickFilter === filter.value ? "secondary" : "ghost"}
           >
             {filter.label} <span className="tabular-nums">{filter.count}</span>
           </Button>
@@ -902,20 +902,20 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2" role="group" aria-label="Herramientas de agenda">
             <div className="relative min-w-0">
               <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input disabled={!searchReady} aria-label="Buscar agenda" className="min-h-11 rounded-xl pr-10 pl-9" maxLength={160} onChange={(event) => updateFilters({ query: event.target.value })} placeholder="Buscar en toda la agenda" value={query} />
+              <Input disabled={!searchReady} aria-label="Buscar agenda" className="min-h-11 pr-10 pl-9 xl:min-h-9" maxLength={160} onChange={(event) => updateFilters({ query: event.target.value })} placeholder="Buscar agenda" value={query} />
               {query ? <Button aria-label="Borrar búsqueda" className="absolute inset-y-0 right-0 z-10 my-auto size-11" onClick={() => updateFilters({ query: "" })} size="icon-sm" variant="ghost"><XIcon aria-hidden="true" /></Button> : null}
             </div>
             <FilterBar activeCount={activeFilterCount + Number(quickFilter !== "all")} label="Filtros" title="Opciones de Agenda" onReset={clearFilters} progressive>
               <fieldset className="min-w-0 space-y-2">
                 <legend className="mb-1 text-sm font-semibold">Filtros rápidos</legend>
-                <div className="grid min-w-0 grid-cols-2 gap-2">
+                <div className="grid min-w-0 grid-cols-2 gap-1 rounded-xl bg-muted/65 p-1">
         {quickFilters.map((filter) => (
           <Button
             aria-pressed={quickFilter === filter.value}
-            className="min-h-11 min-w-0 justify-between px-3 text-xs"
+            className="min-h-11 min-w-0 justify-between rounded-full px-3 text-xs whitespace-normal xl:min-h-8 aria-pressed:bg-primary/15 aria-pressed:text-(--brand-ink)"
             key={filter.value}
             onClick={() => updateFilters({ quickFilter: quickFilter === filter.value ? "all" : filter.value })}
-            variant={quickFilter === filter.value ? "default" : "outline"}
+            variant={quickFilter === filter.value ? "secondary" : "ghost"}
           >
             {filter.label} <span className="tabular-nums">{filter.count}</span>
           </Button>

@@ -15,13 +15,15 @@ type StateProps = {
 
 export function EmptyState({ action, className, description, icon, title }: StateProps) {
   return (
-    <div className={cn("flex min-h-44 flex-col items-center justify-center rounded-xl border border-border bg-card px-5 py-8 text-center", className)}>
-      <span className="mb-3 grid size-10 place-items-center rounded-full bg-muted text-muted-foreground [&_svg]:size-5">
+    <div className={cn("flex min-w-0 flex-col items-start rounded-lg bg-muted/55 px-4 py-5 text-left sm:flex-row sm:gap-3", className)}>
+      <span className="mb-2 grid size-8 shrink-0 place-items-center rounded-md bg-card text-muted-foreground sm:mb-0 [&_svg]:size-4">
         {icon ?? <InboxIcon aria-hidden="true" />}
       </span>
-      <h2 className="font-display text-base font-semibold">{title}</h2>
-      <p className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">{description}</p>
-      {action ? <div className="mt-4 w-full max-w-xs sm:w-auto">{action}</div> : null}
+      <div className="min-w-0">
+        <h2 className="font-display text-sm font-semibold">{title}</h2>
+        <p className="mt-0.5 max-w-prose text-sm leading-5 text-muted-foreground">{description}</p>
+        {action ? <div className="mt-2">{action}</div> : null}
+      </div>
     </div>
   );
 }
