@@ -58,7 +58,7 @@ async function login(page: Page, role: string, forceLightTheme = true) {
 }
 async function capture(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready);
-  if (/^(account-(mobile|desktop)|activity-form-(820|publication-(360|1440))|settings-(country|customer)-form-390|calendar-agenda-tabs-320|customer-actions-320|customer-results-320|roles-groups-folded-390|timezone-user-(?:create|edit)-390|history-(results|filters|detail)-320)$/.test(name)) {
+  if (/^(account-(mobile|desktop)|activity-form-(820|publication-(360|1440))|settings-(country|customer)-form-390|calendar-agenda-tabs-320|calendar-dense-(week|day)-1440|registro-selector-390|customer-actions-320|customer-results-320|roles-groups-folded-390|timezone-user-(?:create|edit)-390|history-(results|filters|detail)-320)$/.test(name)) {
     await page.evaluate(async () => {
       const transitions = document.getAnimations().filter((animation) =>
         animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime),
@@ -790,6 +790,11 @@ test("Calendar events open from the keyboard in Month, Week and technician compa
       await expect(page.getByRole("button", { name: `${title} · Segundo técnico`, exact: true })).toBeVisible();
       await expect(page.getByText("1 en paralelo", { exact: true })).toHaveCount(2);
     }
+    const cluster = page.getByRole("button", { name: /2 en paralelo/ }).filter({ visible: true });
+    if (view === "week") {
+      await cluster.press(key);
+      await expect(page.getByRole("dialog", { name: "Actividades simultáneas" })).toBeVisible();
+    }
     const event = page.getByRole("button", { name: new RegExp(title) }).filter({ visible: true, hasNotText: "Segundo técnico" }).first();
     await expect(event).toBeVisible();
     await capture(page, `calendar-keyboard-${view}-1440`);
@@ -799,8 +804,61 @@ test("Calendar events open from the keyboard in Month, Week and technician compa
     await page.keyboard.press("Escape");
     await expect(detail).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`view=${view}`));
+    if (view === "week") {
+      await expect(page.getByRole("dialog", { name: "Actividades simultáneas" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(cluster).toBeFocused();
+      continue;
+    }
     await expect(event).toBeFocused();
   }
+});
+
+test("a busy month recovers from a real request failure and discards superseded reads", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await login(page, "admin");
+  const [admin, country, type, status, priority] = await Promise.all([
+    prisma.user.findUniqueOrThrow({ where: { email: email("admin") } }),
+    prisma.country.findUniqueOrThrow({ where: { code: "PA" } }),
+    prisma.activityType.findFirstOrThrow(),
+    prisma.activityStatus.findUniqueOrThrow({ where: { code: "PLANNED" } }),
+    prisma.priority.findFirstOrThrow(),
+  ]);
+  const prefix = `Intervención concentrada ${run}`;
+  await prisma.activity.createMany({ data: Array.from({ length: 20 }, (_, index) => ({
+    title: `${prefix} ${index + 1}`,
+    startsAt: new Date("2032-08-18T13:00:00Z"),
+    endsAt: new Date(Date.parse("2032-08-18T13:00:00Z") + (index + 2) * 60_000),
+    countryId: country.id, typeId: type.id, statusId: status.id, priorityId: priority.id, createdById: admin.id,
+  })) });
+  await page.route("**/api/calendar/period?*", route => route.abort("failed"), { times: 1 });
+  await page.goto(`/calendar?view=month&date=2032-08-18&search=${encodeURIComponent(prefix)}`);
+  await expect(page.getByText(/No se pudo actualizar el periodo/)).toBeVisible();
+  await page.getByRole("button", { name: "Reintentar" }).click();
+  await expect(page.getByText(/No se pudo actualizar el periodo/)).toBeHidden();
+  const more = page.getByRole("button", { name: /^\+\d+ más$/ });
+  await expect(more).toBeVisible();
+  await more.click();
+  const daily = page.getByRole("dialog", { name: "miércoles 18 de agosto" });
+  await expect(daily.getByRole("button", { name: new RegExp(prefix) })).toHaveCount(20);
+  await capture(page, "calendar-dense-day-1440");
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await page.route("**/api/calendar/period?*", async route => {
+    const start = new URL(route.request().url()).searchParams.get("start");
+    if (start?.startsWith("2032-06")) await route.fulfill({ status: 500, body: "" });
+    else await route.continue();
+  });
+  await page.getByRole("button", { name: "Periodo anterior" }).click();
+  await page.getByRole("button", { name: "Periodo siguiente" }).click();
+  await expect(more).toBeVisible();
+  await expect(page.getByText(/No se pudo actualizar el periodo/)).toBeHidden();
+  await page.getByRole("tab", { name: "Semana" }).click();
+  const block = page.getByRole("button", { name: /20 en paralelo/ });
+  await expect(block).toBeVisible();
+  await expect(block.locator(".rbc-event-label")).toBeHidden();
+  await expect(block).toHaveCSS("min-height", "0px");
+  await capture(page, "calendar-dense-week-1440");
 });
 
 test("long location and activity collections request the next page from the server", async ({ page }) => {
@@ -898,6 +956,55 @@ test("an authorized technician starts directly from Registro without visiting Ca
   });
   expect(fileOverlap).toBeLessThanOrEqual(0);
   await capture(page, "registro-jornada-activa-baja-320");
+});
+
+test("a technician can change or clear a scheduled activity and start only on confirmation", async ({ page }) => {
+  const [user, country, type, status, priority] = await Promise.all([
+    prisma.user.findUniqueOrThrow({ where: { email: email("admin") } }),
+    prisma.country.findUniqueOrThrow({ where: { code: "PA" } }),
+    prisma.activityType.findFirstOrThrow(),
+    prisma.activityStatus.findUniqueOrThrow({ where: { code: "PLANNED" } }),
+    prisma.priority.findFirstOrThrow(),
+  ]);
+  const titles = [`Inspección hidráulica ${run}`, `Revisión de cargador ${run}`, `Ajuste de mástil ${run}`];
+  const existingJourneys = await prisma.workLog.count({ where: { userId: user.id } });
+  await prisma.activity.createMany({ data: titles.map((title, index) => ({
+    title, startsAt: new Date(Date.now() + (index + 1) * 86_400_000),
+    endsAt: new Date(Date.now() + (index + 1) * 86_400_000 + 900_000),
+    countryId: country.id, typeId: type.id, statusId: status.id, priorityId: priority.id,
+    createdById: user.id, assignedToId: user.id, schedulingTimezone: "America/Panama",
+  })) });
+  await page.setViewportSize({ width: 390, height: 840 });
+  await login(page, "admin");
+  await page.goto("/work-logs");
+  const picker = page.getByRole("combobox", { name: "Actividad para registrar" });
+  await picker.click();
+  await page.getByRole("option", { name: new RegExp(titles[0]) }).click();
+  await expect(page.getByText("Actividad vinculada a la jornada")).toBeVisible();
+  await picker.click();
+  await expect(page.locator("[cmdk-item][data-checked=true]")).toHaveCount(1);
+  await capture(page, "registro-selector-390");
+  await page.getByRole("combobox", { name: "Buscar actividades programadas" }).fill("cargador");
+  await page.getByRole("option", { name: new RegExp(titles[1]) }).click();
+  await expect(picker).toContainText(titles[1]);
+  await page.getByRole("button", { name: "Quitar actividad vinculada" }).click();
+  await expect(picker).toHaveText("Selecciona una actividad");
+  await expect(page.locator("#work-log-territory")).toBeVisible();
+  expect(await prisma.workLog.count({ where: { userId: user.id } })).toBe(existingJourneys);
+  for (const width of [320, 360, 430, 768, 1024, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 850 });
+    await expect(page.getByRole("button", { name: "Iniciar jornada", exact: true })).toBeInViewport();
+    if (width === 768 || width === 1440) await capture(page, `registro-modalidades-${width}`);
+  }
+  await page.setViewportSize({ width: 390, height: 840 });
+  await picker.click();
+  await page.getByRole("option", { name: new RegExp(titles[1]) }).click();
+  const activity = await prisma.activity.findFirstOrThrow({ where: { title: titles[1], assignedToId: user.id } });
+  await page.getByRole("button", { name: "Iniciar jornada", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Jornada activa" })).toBeVisible();
+  await expect.poll(() => prisma.workLog.count({
+    where: { userId: user.id, countryId: country.id, activityId: activity.id, status: "IN_PROGRESS" },
+  })).toBe(1);
 });
 
 test("manages user zones and reads original journey times from a browser in another zone", async ({ browser }) => {

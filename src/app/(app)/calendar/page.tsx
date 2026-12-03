@@ -9,7 +9,7 @@ const calendarModes = ["agenda", "month", "week", "technician"] as const;
 export default async function CalendarPage({
   searchParams,
 }: {
-  searchParams: Promise<{ activityId?: string; view?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const currentUser = await getCurrentUser();
   if (!currentUser)
@@ -23,7 +23,13 @@ export default async function CalendarPage({
         </Alert>
       </section>
     );
-  const { activityId, view } = await searchParams;
+  const params = await searchParams;
+  const { activityId, view } = params;
+  const initialSearch = new URLSearchParams();
+  for (const key of ["view", "date", "countryId", "technicianId", "search", "statusId", "priorityId"]) {
+    const value = params[key];
+    if (typeof value === "string") initialSearch.set(key, value);
+  }
   const requestedId = typeof activityId === "string" && /^c[a-z0-9]{1,64}$/i.test(activityId) ? activityId : undefined;
   const model = await getActivityWorkspaceModel(currentUser.id, requestedId);
   const requestedActivity = model.activities.find(({ id }) => id === requestedId);
@@ -36,6 +42,7 @@ export default async function CalendarPage({
       initialActivityId={initialActivityId}
       initialDate={new Date().toISOString()}
       initialMode={initialMode}
+      initialSearch={initialSearch.toString()}
       model={model}
     />
   );

@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+
 const mocks = vi.hoisted(() => ({
   cancelWorkLog: vi.fn(),
   completeWorkLog: vi.fn(),

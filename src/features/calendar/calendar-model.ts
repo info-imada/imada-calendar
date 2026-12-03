@@ -15,6 +15,8 @@ export type CalendarFilters = {
 
 export type CalendarFilterState = CalendarFilters & {
   search: string;
+  statusId?: string;
+  priorityId?: string;
 };
 
 export type CalendarMode = "agenda" | "month" | "technician" | "week";
@@ -41,6 +43,8 @@ export function parseCalendarNavigation(search: string, fallbackDate: Date, fall
       countryId: params.get("countryId") || ALL_CALENDAR_FILTER,
       technicianId: params.get("technicianId") || ALL_CALENDAR_FILTER,
       search: params.get("search") ?? "",
+      ...(params.has("statusId") ? { statusId: params.get("statusId") ?? undefined } : {}),
+      ...(params.has("priorityId") ? { priorityId: params.get("priorityId") ?? undefined } : {}),
     },
   };
 }
@@ -58,6 +62,11 @@ export function storeCalendarNavigation(search: string, state: CalendarNavigatio
   params.set("technicianId", state.filters.technicianId);
   if (state.filters.search) params.set("search", state.filters.search);
   else params.delete("search");
+  for (const field of ["statusId", "priorityId"] as const) {
+    const value = state.filters[field];
+    if (value && value !== ALL_CALENDAR_FILTER) params.set(field, value);
+    else params.delete(field);
+  }
   return params;
 }
 
@@ -70,8 +79,8 @@ export function clearCalendarFilters(): CalendarFilterState {
 }
 
 export function countCalendarFilters(filters: CalendarFilterState): number {
-  return [filters.countryId, filters.technicianId].filter(
-    (value) => value !== ALL_CALENDAR_FILTER,
+  return [filters.countryId, filters.technicianId, filters.statusId, filters.priorityId].filter(
+    (value) => Boolean(value && value !== ALL_CALENDAR_FILTER),
   ).length + Number(Boolean(filters.search.trim()));
 }
 
@@ -97,11 +106,13 @@ export type CalendarEvent = {
   resourceId: string;
   start: Date;
   title: string;
+  occurrences?: CalendarEvent[];
 };
 
 export type TechnicianResource = {
   id: string;
   title: string;
+  timezone?: string;
 };
 
 /** Calendar intervals are half-open: an event ending at midnight does not occupy the next day. */
@@ -153,7 +164,57 @@ export function buildTechnicianResources(
     ...model.technicians.map((technician) => ({
       id: technician.id,
       title: technician.name || technician.email || "Sin nombre",
+      timezone: technician.timezone,
     })),
     { id: UNASSIGNED_RESOURCE_ID, title: "Sin asignar" },
   ];
+}
+
+/** One readable lane per day. Collisions become an inspectable interval with the
+ * exact original events, rather than horizontal slices of a narrow column. */
+export function weeklyTimeBlocks(events: CalendarEvent[], firstDay: Date, hours?: [number, number]): CalendarEvent[] {
+  const timed = events.filter(event => !event.allDay);
+  const blocks = events.filter(event => event.allDay);
+  for (let index = 0; index < 7; index++) {
+    const day = addDays(startOfDay(firstDay), index);
+    const nextDay = addDays(day, 1);
+    const from = startOfDay(day);
+    const to = hours ? startOfDay(day) : nextDay;
+    if (hours) {
+      from.setHours(hours[0]);
+      to.setHours(hours[1]);
+    }
+    let members: CalendarEvent[] = [];
+    let start = day;
+    let end = day;
+
+    function flush() {
+      if (!members.length) return;
+      const first = members[0];
+      blocks.push({
+        ...first,
+        id: `${first.id}:${index}`,
+        start,
+        end,
+        occurrences: members.length > 1 ? members : undefined,
+      });
+      members = [];
+    }
+
+    for (const event of calendarEventsOnDay(timed, day)) {
+      const segmentStart = event.start < from ? from : event.start;
+      const segmentEnd = event.end > to ? to : event.end;
+      if (segmentEnd <= segmentStart) continue;
+      if (members.length && segmentStart >= end) flush();
+      if (members.length === 0) {
+        start = segmentStart;
+        end = segmentEnd;
+      } else if (segmentEnd > end) {
+        end = segmentEnd;
+      }
+      members.push(event);
+    }
+    flush();
+  }
+  return blocks;
 }

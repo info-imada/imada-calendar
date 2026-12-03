@@ -23,6 +23,7 @@ export type ActivityTechnician = {
   id: string;
   email: string | null;
   name: string | null;
+  timezone?: string;
 };
 
 export type ActivityCommentPresentation = {

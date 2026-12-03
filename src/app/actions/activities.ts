@@ -10,10 +10,7 @@ import type {
 } from "@/features/activities/activity-types";
 import { getCurrentUser } from "@/lib/auth";
 import { civilDateAt, effectiveTimezone } from "@/lib/dates/timezone";
-import {
-  readCalendarPeriod,
-  searchAgendaActivities,
-} from "@/lib/activities/read-model";
+import { searchAgendaActivities } from "@/lib/activities/read-model";
 import { synchronizeActivityFromWorkLog } from "@/lib/activities/work-log-activity-sync";
 import {
   buildOccurrenceWindows,
@@ -768,33 +765,6 @@ export async function findAgendaActivities(
     return {
       success: true,
       ...(await searchAgendaActivities(user.id, parsed.data)),
-    } as const;
-  } catch {
-    return { success: false } as const;
-  }
-}
-
-const calendarPeriodSchema = z.object({
-  start: z.iso.datetime(),
-  end: z.iso.datetime(),
-});
-
-export async function findCalendarPeriod(
-  input: z.input<typeof calendarPeriodSchema>,
-) {
-  const parsed = calendarPeriodSchema.safeParse(input);
-  if (!parsed.success) return { success: false } as const;
-  const start = new Date(parsed.data.start);
-  const end = new Date(parsed.data.end);
-  const duration = end.getTime() - start.getTime();
-  if (duration <= 0 || duration > 43 * 86_400_000)
-    return { success: false } as const;
-  try {
-    const user = await getCurrentUser();
-    if (!user) return { success: false } as const;
-    return {
-      success: true,
-      activities: await readCalendarPeriod(user.id, start, end),
     } as const;
   } catch {
     return { success: false } as const;

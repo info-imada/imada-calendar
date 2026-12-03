@@ -4,6 +4,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { ActivityCombobox } from "@/features/work-logs/activity-combobox";
 import type { WorkLogActivityOption } from "@/features/work-logs/work-log-types";
 
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+
 class ResizeObserverStub {
   observe() {}
   unobserve() {}
@@ -53,6 +55,18 @@ const activities: WorkLogActivityOption[] = [
 ];
 
 describe("ActivityCombobox", () => {
+  it("marks only the linked activity when the active keyboard option changes", () => {
+    const onValueChange = vi.fn();
+    render(<ActivityCombobox activities={activities} onValueChange={onValueChange} value="activity-2" />);
+    fireEvent.click(screen.getByRole("combobox", { name: "Actividad para registrar" }));
+    const first = screen.getByRole("option", { name: /Revisión de montacargas/ });
+    const selected = screen.getByRole("option", { name: /Diagnóstico eléctrico/ });
+    expect(first).toHaveAttribute("data-checked", "false");
+    expect(selected).toHaveAttribute("data-checked", "true");
+    fireEvent.pointerMove(first);
+    expect(selected).toHaveAttribute("data-checked", "true");
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
   it("filters rich assigned activity options through the accessible combobox", () => {
     const onValueChange = vi.fn();
     render(<ActivityCombobox activities={activities} onValueChange={onValueChange} value="" />);

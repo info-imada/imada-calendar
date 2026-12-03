@@ -512,7 +512,7 @@ function ActivityList({
   return (
     <div className="space-y-5">
       {(newestFirst ? [...groups.entries()].reverse() : [...groups.entries()]).map(([date, groupedActivities]) => (
-        <section aria-labelledby={`agenda-date-${date}`} key={date}>
+        <section className="@container/agenda" aria-labelledby={`agenda-date-${date}`} key={date}>
           <h2 aria-label={agendaDateFormatter.format(new Date(`${date}T12:00:00Z`))} className="border-b border-border pb-2 font-display" id={`agenda-date-${date}`}>
             <time dateTime={date} className="flex items-center gap-2">
               <span className="text-3xl font-bold tracking-tight tabular-nums">{Number(date.slice(-2))}</span>
@@ -532,13 +532,13 @@ function ActivityList({
                       <time className="block text-muted-foreground" dateTime={activity.endsAt}>{zonedTime(activity.endsAt, timezone)}</time>
                     </>}
                   </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block line-clamp-2 wrap-anywhere font-medium leading-snug" title={normalizeActivityTitle(activity.title) ?? undefined}>{normalizeActivityTitle(activity.title)}</span>
-                    <span className="mt-1 block wrap-anywhere text-xs leading-5">
-                      {technicianName(activity)}
-                      {activity.customer ? <span className="text-muted-foreground"> · {normalizeCustomerDisplayName(activity.customer.name)}</span> : null}
+                  <span className="min-w-0 flex-1 @min-[54rem]/agenda:grid @min-[54rem]/agenda:grid-cols-[minmax(10rem,2fr)_minmax(8rem,1fr)_minmax(8rem,1fr)_minmax(9rem,1fr)] @min-[54rem]/agenda:items-start @min-[54rem]/agenda:gap-4">
+                    <span className="block line-clamp-2 wrap-anywhere font-semibold leading-snug" title={normalizeActivityTitle(activity.title) ?? undefined}>{normalizeActivityTitle(activity.title)}</span>
+                    <span className="mt-1 block wrap-anywhere text-xs leading-5 text-muted-foreground @min-[54rem]/agenda:mt-0 @min-[54rem]/agenda:text-sm">
+                      {activity.customer ? normalizeCustomerDisplayName(activity.customer.name) : <span className="hidden @min-[54rem]/agenda:inline">Sin cliente</span>}
                     </span>
-                    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="block wrap-anywhere text-xs leading-5 @min-[54rem]/agenda:text-sm">{technicianName(activity)}</span>
+                    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 @min-[54rem]/agenda:mt-0">
                       <StatusBadge label={activity.status.name} tone={statusTone(activity.status.code)} />
                       <span className="text-xs text-muted-foreground">Prioridad {activity.priority.name.toLocaleLowerCase()}</span>
                       <WorkLogIndicator activity={activity} />

@@ -4,12 +4,16 @@ import { useClientReady } from "@/hooks/use-client-ready";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
+  CalendarDaysIcon,
   CheckCircle2Icon,
   Clock3Icon,
   Link2OffIcon,
+  LoaderCircleIcon,
+  MapPinIcon,
   PlayCircleIcon,
   SquareIcon,
   XCircleIcon,
+  XIcon,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -52,7 +56,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { ActivityCombobox } from "@/features/work-logs/activity-combobox";
+import { ActivityCombobox, activityOptionSchedule } from "@/features/work-logs/activity-combobox";
 import { JourneyActivities } from "./journey-activities";
 import { WorkLogAttachments } from "@/features/work-logs/work-log-attachments";
 import { WorkLogTimer } from "@/features/work-logs/work-log-timer";
@@ -63,6 +67,7 @@ import {
   normalizeActivityTitle,
   normalizeCustomerDisplayName,
 } from "@/lib/presentation/formatters";
+import { formatCivilDate, timezoneLabel } from "@/lib/dates/timezone";
 import { formatWorkLogDateTime } from "@/lib/work-logs/time";
 import { useRouter } from "next/navigation";
 
@@ -142,6 +147,7 @@ export function WorkLogForm({
     historyId: string;
   } | null>(null);
   const [pending, startTransition] = useTransition();
+  const starting = useRef(false);
   const form = useForm<WorkLogFormValues>({
     defaultValues: defaultsFor(workspace, initialActivityId),
     resolver: zodResolver(workLogFormSchema),
@@ -155,7 +161,11 @@ export function WorkLogForm({
     lastSnapshot.current = { workspace, initialActivityId };
     const sameJourney = active && previous.workspace.activeWorkLog?.id === active.id &&
       previous.workspace.activeWorkLog.source === active.source;
-    form.reset(defaultsFor(workspace, initialActivityId), { keepDirtyValues: Boolean(sameJourney) });
+    const previousSelection = form.getValues("activityId");
+    const keepSelection = !active && !previous.workspace.activeWorkLog && previous.initialActivityId === initialActivityId
+      && (previousSelection === "" || workspace.activities.some(activity => activity.id === previousSelection));
+    const defaults = defaultsFor(workspace, initialActivityId);
+    form.reset({ ...defaults, activityId: keepSelection ? previousSelection : defaults.activityId }, { keepDirtyValues: Boolean(sameJourney) });
   }, [active, initialActivityId, workspace, form]);
 
   const watchedValues = useWatch({ control: form.control });
@@ -236,12 +246,21 @@ export function WorkLogForm({
   }
 
   function begin() {
+    if (starting.current || pending || (!selectedActivity && (!territory || values.activityId))) return;
+    const target = selectedActivity
+      ? { activityId: selectedActivity.id }
+      : { countryId: territory!.countryId, teamId: territory!.teamId };
+    starting.current = true;
     setCompletedRecord(null);
-    if (selectedActivity) {
-      run(() => startWorkLog({ activityId: selectedActivity.id }), "Jornada iniciada desde la actividad");
-    } else if (territory) {
-      run(() => startWorkLog({ countryId: territory.countryId, teamId: territory.teamId }), "Jornada iniciada");
-    }
+    run(async () => {
+      try {
+        return await startWorkLog(target);
+      } catch {
+        return { success: false };
+      } finally {
+        starting.current = false;
+      }
+    }, selectedActivity ? "Jornada iniciada desde la actividad" : "Jornada iniciada");
   }
 
   function save() {
@@ -389,7 +408,7 @@ export function WorkLogForm({
     >
       {completionNotice ? <div className="xl:col-span-2">{completionNotice}</div> : null}
       <FormSection
-        className={!active && !contextual ? "max-w-4xl py-2 sm:py-4" : contextual ? "border-b border-border-subtle pb-4" : "rounded-xl bg-muted/55 px-4 py-4 sm:px-5 xl:sticky xl:top-6 xl:col-start-1 xl:self-start"}
+        className={!active && !contextual ? "max-w-5xl py-2 sm:py-4" : contextual ? "border-b border-border-subtle pb-4" : "rounded-xl bg-muted/55 px-4 py-4 sm:px-5 xl:sticky xl:top-6 xl:col-start-1 xl:self-start"}
         density="compact"
         surface="plain"
         title={
@@ -415,87 +434,71 @@ export function WorkLogForm({
             </span>
           </div>
         ) : (
-          <div className="min-w-0 space-y-4">
-            <div className={!contextual && !selectedActivity ? "grid items-start gap-4 md:grid-cols-2" : "grid gap-4"}>
-            {!selectedActivity && territories.length > 0 && (
-              <div className="space-y-2">
-                <Label htmlFor="work-log-territory">Territorio del trabajo</Label>
-                <Select value={territory?.teamId ?? territory?.countryId ?? ""} onValueChange={(value) => setTerritoryId(value ?? "")}>
-                  <SelectTrigger id="work-log-territory" aria-describedby={startHelpId} className="min-h-11 w-full">
-                    <SelectValue placeholder="Selecciona un país o equipo">{territory?.label}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {territories.map((option) => <SelectItem key={option.teamId ?? option.countryId} value={option.teamId ?? option.countryId}>{option.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-            {workspace.activities.length > 0 && <div className="min-w-0 space-y-2">
-            <Label htmlFor="work-log-activity">Actividad{territories.length ? " (opcional)" : ""}</Label>
-            <ActivityCombobox
-              activities={workspace.activities}
-              disabled={pending}
-              id="work-log-activity"
-              onValueChange={(value) =>
-                form.setValue("activityId", value, {
-                  shouldDirty: true,
-                  shouldValidate: true,
-                })
-              }
-              value={values.activityId}
-            />
-            <FieldError message={form.formState.errors.activityId?.message} />
-            </div>}
+          <div className="min-w-0">
+            <p className="mb-4 max-w-prose text-sm text-muted-foreground">Vincula un servicio previsto o inicia desde un territorio para registrar los trabajos durante la jornada.</p>
+            <div className={`grid min-w-0 divide-y divide-border-subtle border-y border-border-subtle ${!contextual ? "lg:grid-cols-2 lg:divide-x lg:divide-y-0" : ""}`}>
+              {workspace.activities.length > 0 && <section className="min-w-0 py-4 lg:pr-4" aria-label="Desde una actividad programada">
+                <div className="mb-3 flex items-start gap-2.5">
+                  <CalendarDaysIcon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0">
+                    <Label className="font-semibold" htmlFor="work-log-activity">Desde una actividad programada</Label>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{workspace.activities.length} {workspace.activities.length === 1 ? "actividad para registrar" : "actividades para registrar"}</p>
+                  </div>
+                </div>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <ActivityCombobox activities={workspace.activities} disabled={pending} id="work-log-activity"
+                      onValueChange={(value) => form.setValue("activityId", value, { shouldDirty: true, shouldValidate: true })}
+                      value={values.activityId} viewerTimezone={workspace.currentUser.timezone} />
+                  </div>
+                  {values.activityId && <Button aria-label="Quitar actividad vinculada" disabled={pending} onClick={() => form.setValue("activityId", "", { shouldDirty: true })} size="icon" type="button" variant="ghost"><XIcon aria-hidden="true" /></Button>}
+                </div>
+                <FieldError message={form.formState.errors.activityId?.message} />
+              </section>}
+              {territories.length > 0 && <section className={`min-w-0 py-4 ${!contextual && workspace.activities.length ? "lg:pl-4" : ""}`} aria-label="Jornada sin actividad programada">
+                <div className="mb-3 flex items-start gap-2.5">
+                  <MapPinIcon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold">Jornada sin actividad programada</h3>
+                    <p className="mt-0.5 text-xs text-muted-foreground">Añade intervenciones cuando la jornada esté en curso.</p>
+                  </div>
+                </div>
+                {selectedActivity
+                  ? <Button className="min-h-11 px-2" onClick={() => form.setValue("activityId", "", { shouldDirty: true })} type="button" variant="ghost">Registrar sin actividad</Button>
+                  : <Select disabled={pending} value={territory?.teamId ?? territory?.countryId ?? ""} onValueChange={(value) => setTerritoryId(value ?? "")}>
+                      <SelectTrigger id="work-log-territory" aria-label="Territorio del trabajo" aria-describedby={startHelpId} className="min-h-11 w-full">
+                        <SelectValue placeholder="Selecciona un país o equipo">{territory?.label}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {territories.map((option) => <SelectItem key={option.teamId ?? option.countryId} value={option.teamId ?? option.countryId}>{option.label}</SelectItem>)}
+                      </SelectContent>
+                    </Select>}
+              </section>}
             </div>
-            {selectedActivity && territories.length > 0 && <Button onClick={() => form.setValue("activityId", "")} variant="ghost">Registrar sin actividad</Button>}
-            {selectedActivity ? (
-              <dl
-                aria-label="Contexto de la actividad"
-                className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 border-t border-border-subtle pt-3 text-sm sm:grid-cols-4"
-              >
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">Cliente</dt>
-                  <dd className="truncate font-medium">
-                    {normalizeCustomerDisplayName(
-                      selectedActivity.customer?.name,
-                    ) ?? "Sin cliente"}
-                  </dd>
+            {selectedActivity && (() => {
+              const schedule = activityOptionSchedule(selectedActivity, workspace.currentUser.timezone);
+              return <div className="mt-4 min-w-0 rounded-lg bg-muted/55 p-3 sm:p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold">Actividad vinculada a la jornada</h3>
+                  <StatusBadge label={selectedActivity.status.name} tone={selectedActivity.status.code === "IN_PROGRESS" ? "warning" : "info"} />
                 </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">Técnico</dt>
-                  <dd className="truncate font-medium">
-                    {selectedActivity.assignedTo?.name ||
-                      selectedActivity.assignedTo?.email ||
-                      "Sin asignar"}
-                  </dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">Referencia</dt>
-                  <dd className="truncate font-medium">
-                    {selectedActivity.partNumber || "Sin referencia"}
-                  </dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">Territorio</dt>
-                  <dd className="truncate font-medium">
-                    {selectedActivity.country.name}
-                    {selectedActivity.team
-                      ? ` · ${selectedActivity.team.name}`
-                      : ""}
-                  </dd>
-                </div>
-              </dl>
-            ) : null}
-            <div className="flex flex-col items-start gap-3 pt-1 sm:flex-row-reverse sm:justify-end sm:items-center">
-              <p id={startHelpId} aria-live="polite" className="text-sm leading-5 text-muted-foreground">
-                {selectedActivity || territory
-                  ? "El cronómetro comienza al iniciar."
-                  : territories.length
-                    ? workspace.activities.length ? "Selecciona un territorio o una actividad para continuar." : "Selecciona un país o equipo para iniciar."
+                <dl aria-label="Contexto de la actividad" className="mt-3 grid min-w-0 gap-x-4 gap-y-2 text-sm min-[360px]:grid-cols-2">
+                  <div className="min-w-0"><dt className="text-xs text-muted-foreground">Cliente</dt><dd className="wrap-anywhere font-medium">{normalizeCustomerDisplayName(selectedActivity.customer?.name) ?? "Sin cliente"}</dd></div>
+                  <div className="min-w-0"><dt className="text-xs text-muted-foreground">Territorio</dt><dd className="wrap-anywhere font-medium">{selectedActivity.country.name}{selectedActivity.team ? ` · ${selectedActivity.team.name}` : ""}</dd></div>
+                  <div className="min-w-0"><dt className="text-xs text-muted-foreground">Horario</dt><dd className="wrap-anywhere font-medium">{formatCivilDate(schedule.start)} · {schedule.label} · {timezoneLabel(selectedActivity.schedulingTimezone ?? workspace.currentUser.timezone)}</dd></div>
+                  <div className="min-w-0"><dt className="text-xs text-muted-foreground">Técnico</dt><dd className="wrap-anywhere font-medium">{selectedActivity.assignedTo?.name || selectedActivity.assignedTo?.email || "Sin asignar"}</dd></div>
+                  {selectedActivity.partNumber && <div className="min-w-0"><dt className="text-xs text-muted-foreground">Referencia</dt><dd className="wrap-anywhere font-medium">{selectedActivity.partNumber}</dd></div>}
+                </dl>
+              </div>;
+            })()}
+            <div className="mt-4 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <p id={startHelpId} aria-live="polite" className="min-w-0 text-sm text-muted-foreground">
+                {selectedActivity || (territory && !values.activityId) ? "El cronómetro comienza al iniciar."
+                  : territories.length ? "Selecciona un territorio o una actividad para continuar."
                     : "Selecciona la actividad que vas a registrar."}
               </p>
-              <Button aria-describedby={startHelpId} className="min-h-11 w-full sm:w-fit" disabled={pending || (!selectedActivity && !territory)} type="submit">
-                <PlayCircleIcon /> {pending ? "Iniciando…" : "Iniciar jornada"}
+              <Button aria-describedby={startHelpId} className="min-h-11 w-full shrink-0 sm:w-fit" disabled={pending || (!selectedActivity && (!territory || Boolean(values.activityId)))} type="submit">
+                {pending ? <LoaderCircleIcon aria-hidden="true" className="animate-spin" /> : <PlayCircleIcon aria-hidden="true" />} {pending ? "Iniciando…" : "Iniciar jornada"}
               </Button>
             </div>
           </div>

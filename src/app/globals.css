@@ -601,6 +601,20 @@
     font-size: 0.65rem;
   }
 
+  .calendar-surface .calendar-event-overlap {
+    border-style: dashed;
+    border-left-style: solid;
+    background: var(--muted) !important;
+  }
+
+  .calendar-surface .rbc-month-view .rbc-event {
+    box-shadow: none;
+  }
+
+  .calendar-surface .rbc-month-view .rbc-event-content > div > p {
+    display: none;
+  }
+
   .calendar-surface .calendar-event-status-planned {
     border-color: rgb(var(--info-rgb) / 0.34);
     background: rgb(var(--info-rgb) / 0.16) !important;
@@ -743,6 +757,18 @@
 }
 
 .text-primary { color: var(--brand-ink); }
+
+/* Match the calendar library's unlayered styles to retain the exact time-block height. */
+.calendar-surface[data-mode="week"] .rbc-time-content .rbc-event {
+  display: block;
+  min-height: 0;
+  overflow: clip;
+  padding: 0.125rem 0.3rem;
+}
+
+.calendar-surface[data-mode="week"] .rbc-time-content .rbc-event-label {
+  display: none;
+}
 
 [data-imada-logo] [data-logo-theme="dark"],
 .dark [data-imada-logo] [data-logo-theme="light"] { display: none; }

@@ -290,6 +290,8 @@ export async function getWorkLogWorkspaceModel(
         title: true,
         startsAt: true,
         endsAt: true,
+        allDay: true,
+        schedulingTimezone: true,
         country: { select: { id: true, code: true, name: true } },
         team: { select: { id: true, name: true } },
         customer: { select: { id: true, name: true, code: true, isActive: true } },
@@ -303,7 +305,7 @@ export async function getWorkLogWorkspaceModel(
     }),
   ]);
 
-  const permittedActivities = activities.map((activity) => {
+  const permittedActivities = activities.map((activity): WorkLogActivityOption | null => {
     const permissions = context.resolve({ countryId: activity.country.id, teamId: activity.team?.id });
     if (!permissions.can("worklog:create")) return null;
     return {
@@ -321,6 +323,8 @@ export async function getWorkLogWorkspaceModel(
         title: true,
         startsAt: true,
         endsAt: true,
+        allDay: true,
+        schedulingTimezone: true,
         partNumber: true,
         country: { select: { id: true, code: true, name: true } },
         team: { select: { id: true, name: true } },

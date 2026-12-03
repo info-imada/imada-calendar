@@ -123,7 +123,7 @@ export async function getActivityWorkspaceModel(userId: string, requestedActivit
     }),
     prisma.user.findMany({
       where: technicianWhere,
-      select: { id: true, email: true, name: true },
+      select: { id: true, email: true, name: true, timezone: true },
       orderBy: [{ name: "asc" }, { email: "asc" }],
     }),
     prisma.activityType.findMany({ where: { isActive: true }, select: { id: true, code: true, name: true, color: true }, orderBy: { sortOrder: "asc" } }),

@@ -44,6 +44,7 @@ import { activityMessages } from "@/messages/common";
 
 type ActivityFormPanelProps = {
   activity?: ActivityPresentation | null;
+  initialCountryId?: string;
   initialEndsAt?: Date;
   initialStartsAt?: Date;
   model: ActivityWorkspaceModel;
@@ -148,6 +149,7 @@ function ActivitySelectField({
 
 function ActivityForm({
   activity,
+  initialCountryId,
   initialEndsAt,
   initialStartsAt,
   model,
@@ -183,7 +185,7 @@ function ActivityForm({
   const [endsTime, setEndsTime] = useState(initialEndTime);
   const [allDay, setAllDay] = useState(activity?.allDay ?? false);
   const [countryId, setCountryId] = useState(
-    activity?.country.id ?? (model.countries.length === 1 ? model.countries[0].id : ""),
+    activity?.country.id ?? model.countries.find(country => country.id === initialCountryId)?.id ?? (model.countries.length === 1 ? model.countries[0].id : ""),
   );
   const [teamId, setTeamId] = useState(activity?.team?.id ?? NONE);
   const [customerId, setCustomerId] = useState(
@@ -883,6 +885,7 @@ function ActivityEditor(props: ActivityFormPanelProps) {
     <ActivityForm
       activity={props.activity}
       initialEndsAt={props.initialEndsAt}
+      initialCountryId={props.initialCountryId}
       initialStartsAt={props.initialStartsAt}
       model={props.model}
       onCompleted={() => {

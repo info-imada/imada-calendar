@@ -19,6 +19,8 @@ export type WorkLogActivityOption = {
   title: string;
   startsAt: string;
   endsAt: string;
+  allDay?: boolean;
+  schedulingTimezone?: string | null;
   country: { id: string; code: string; name: string };
   team: { id: string; name: string } | null;
   customer: { id: string; name: string; code: string | null; isActive: boolean } | null;
