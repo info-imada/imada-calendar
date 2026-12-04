@@ -14,19 +14,17 @@ describe("WorkLogTimer", () => {
     vi.setSystemTime(new Date("2026-09-04T10:00:05.000Z"));
     render(<WorkLogTimer disabled={false} onReset={vi.fn()} serverNow="2026-09-04T10:00:00.000Z" startedAt="2026-09-04T09:59:00.000Z" startResetUsedAt={null} />);
     expect(screen.getByLabelText("Tiempo transcurrido")).toHaveTextContent("00:01:00");
-    expect(screen.getByText(/Reinicio disponible/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Reiniciar inicio, disponible durante 00:01:00/i })).toBeVisible();
   });
 
   it("shows the timer alone for records without update permission", () => {
     render(<WorkLogTimer allowReset={false} disabled={false} onReset={vi.fn()} serverNow="2026-09-04T10:00:00.000Z" startedAt="2026-09-04T09:59:00.000Z" startResetUsedAt={null} />);
     expect(screen.getByLabelText("Tiempo transcurrido")).toBeVisible();
-    expect(screen.queryByText(/Reinicio disponible/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /reiniciar inicio/i })).not.toBeInTheDocument();
   });
 
-  it("communicates when the one-time reset is unavailable", () => {
+  it("hides the one-time reset action after it has been used", () => {
     render(<WorkLogTimer disabled={false} onReset={vi.fn()} serverNow="2026-09-04T10:03:00.000Z" startedAt="2026-09-04T10:00:00.000Z" startResetUsedAt="2026-09-04T10:01:00.000Z" />);
-    expect(screen.getByText("Reinicio ya utilizado")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /reiniciar inicio/i })).not.toBeInTheDocument();
   });
 });

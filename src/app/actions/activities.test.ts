@@ -142,8 +142,8 @@ describe("activity actions", () => {
     });
 
     expect(result).toEqual({ success: true, activityId: "cmrl0x4sa001180o3h9q67awx", createdCount: 3 });
-    expect(mocks.requirePermission).toHaveBeenCalledWith(expect.any(String), "activity:create", expect.objectContaining({ countryId: input.countryId, teamId: input.teamId }));
-    expect(mocks.requirePermission).toHaveBeenCalledWith(expect.any(String), "activity:assign", expect.objectContaining({ countryId: input.countryId, teamId: input.teamId }));
+    expect(mocks.requirePermission).toHaveBeenCalledWith(expect.any(String), "activity:create", expect.objectContaining({ countryId: input.countryId, teamId: input.teamId }), expect.any(Object));
+    expect(mocks.requirePermission).toHaveBeenCalledWith(expect.any(String), "activity:assign", expect.objectContaining({ countryId: input.countryId, teamId: input.teamId }), expect.any(Object));
     expect(mocks.activityCreate).toHaveBeenCalledTimes(3);
     expect(mocks.auditCreate).toHaveBeenCalledTimes(3);
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/activities");

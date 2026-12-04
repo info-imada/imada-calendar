@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClockIcon, ChevronDownIcon, LoaderCircleIcon, Repeat2Icon } from "lucide-react";
+import { CalendarClockIcon, LoaderCircleIcon, Repeat2Icon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -37,14 +37,21 @@ import type {
   ActivityWorkspaceModel,
 } from "@/features/activities/activity-types";
 import { calendarCivilDay } from "@/lib/dates/activity-time";
-import { addCivilDays, civilDateAt, effectiveTimezone, resolveCivilTime, timezoneLabel, timezoneOptions, zonedTime } from "@/lib/dates/timezone";
+import {
+  addCivilDays,
+  civilDateAt,
+  effectiveTimezone,
+  resolveCivilTime,
+  timezoneLabel,
+  timezoneOptions,
+  zonedTime,
+} from "@/lib/dates/timezone";
 import { validateActivityTimeRange } from "@/lib/dates/validate-activity-time-range";
 import { normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 import { activityMessages } from "@/messages/common";
 
 type ActivityFormPanelProps = {
   activity?: ActivityPresentation | null;
-  initialCountryId?: string;
   initialEndsAt?: Date;
   initialStartsAt?: Date;
   model: ActivityWorkspaceModel;
@@ -67,7 +74,9 @@ function pickerDay(date: Date) {
 function newActivityDates(zone: string) {
   const now = new Date();
   const nextHour = new Date(now.getTime() + 3_600_000);
-  const start = new Date(nextHour.getTime() - Number(zonedTime(nextHour, zone).slice(3)) * 60_000);
+  const start = new Date(
+    nextHour.getTime() - Number(zonedTime(nextHour, zone).slice(3)) * 60_000,
+  );
   start.setUTCSeconds(0, 0);
   return { start, end: new Date(start.getTime() + 7_200_000) };
 }
@@ -75,10 +84,12 @@ function newActivityDates(zone: string) {
 function actionErrorMessage(
   result: Extract<ActivityActionResult, { success: false }>,
 ) {
+  if (result.errorCode === "WORK_CONTEXT_REQUIRED")
+    return "Pide a Administración que configure el registro de la persona asignada o el tuyo.";
   if (result.errorCode === "CONFLICT")
     return activityMessages.feedback.conflict;
   if (result.errorCode === "STALE_ACTIVITY")
-    return "Otra sesión modificó esta actividad. Vuelve a abrirla antes de guardar.";
+    return "Otra sesión modificó esta tarea. Vuelve a abrirla antes de guardar.";
   if (result.errorCode === "RECURRENCE_LIMIT")
     return activityMessages.feedback.recurrenceLimit;
   return activityMessages.feedback.unexpected;
@@ -121,7 +132,10 @@ function ActivitySelectField({
           className="control-surface w-full min-w-0 whitespace-normal data-[size=default]:h-auto data-[size=default]:min-h-11 *:data-[slot=select-value]:line-clamp-none"
           id={id}
         >
-          <SelectValue className="min-w-0 wrap-anywhere leading-snug" placeholder={label}>
+          <SelectValue
+            className="min-w-0 wrap-anywhere leading-snug"
+            placeholder={label}
+          >
             {options.find((option) => option.value === value)?.label}
           </SelectValue>
         </SelectTrigger>
@@ -149,7 +163,6 @@ function ActivitySelectField({
 
 function ActivityForm({
   activity,
-  initialCountryId,
   initialEndsAt,
   initialStartsAt,
   model,
@@ -160,16 +173,28 @@ function ActivityForm({
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const router = useRouter();
-  const initialZone = effectiveTimezone(activity?.schedulingTimezone ?? activity?.series?.recurrenceRule?.timezone ?? model.viewerTimezone);
+  const initialZone = effectiveTimezone(
+    activity?.schedulingTimezone ??
+      activity?.series?.recurrenceRule?.timezone ??
+      model.viewerTimezone,
+  );
   const [schedulingTimezone, setSchedulingTimezone] = useState(initialZone);
   const [defaults] = useState(() => newActivityDates(initialZone));
-  const initialStart = activity ? new Date(activity.startsAt) : (initialStartsAt ?? defaults.start);
-  const initialEnd = activity ? new Date(activity.endsAt) : (initialEndsAt ?? defaults.end);
+  const initialStart = activity
+    ? new Date(activity.startsAt)
+    : (initialStartsAt ?? defaults.start);
+  const initialEnd = activity
+    ? new Date(activity.endsAt)
+    : (initialEndsAt ?? defaults.end);
   const initialStartDay = civilDateAt(initialStart, initialZone);
-  const initialEndDay = civilDateAt(activity?.allDay && activity.schedulingTimezone ? initialEnd.getTime() - 1 : initialEnd, initialZone);
+  const initialEndDay = civilDateAt(
+    activity?.allDay && activity.schedulingTimezone
+      ? initialEnd.getTime() - 1
+      : initialEnd,
+    initialZone,
+  );
   const initialStartTime = zonedTime(initialStart, initialZone);
   const initialEndTime = zonedTime(initialEnd, initialZone);
-  const activeCustomers = (model.customers ?? []).filter((customer) => customer.isActive);
   const defaultStatus =
     model.statuses.find((status) => status.code === "PLANNED") ??
     model.statuses[0];
@@ -179,20 +204,36 @@ function ActivityForm({
 
   const [title, setTitle] = useState(activity?.title ?? "");
   const [description, setDescription] = useState(activity?.description ?? "");
-  const [startsOn, setStartsOn] = useState<Date | undefined>(pickerDate(initialStartDay));
+  const [startsOn, setStartsOn] = useState<Date | undefined>(
+    pickerDate(initialStartDay),
+  );
   const [startsTime, setStartsTime] = useState(initialStartTime);
-  const [endsOn, setEndsOn] = useState<Date | undefined>(pickerDate(initialEndDay));
+  const [endsOn, setEndsOn] = useState<Date | undefined>(
+    pickerDate(initialEndDay),
+  );
+  const [differentEndDate, setDifferentEndDate] = useState(
+    initialStartDay !== initialEndDay,
+  );
   const [endsTime, setEndsTime] = useState(initialEndTime);
   const [allDay, setAllDay] = useState(activity?.allDay ?? false);
-  const [countryId, setCountryId] = useState(
-    activity?.country.id ?? model.countries.find(country => country.id === initialCountryId)?.id ?? (model.countries.length === 1 ? model.countries[0].id : ""),
+  const [customerId, setCustomerId] = useState(activity?.customer?.id ?? NONE);
+  const [locationId, setLocationId] = useState(
+    activity?.customerLocation?.id ?? NONE,
   );
-  const [teamId, setTeamId] = useState(activity?.team?.id ?? NONE);
-  const [customerId, setCustomerId] = useState(
-    activity
-      ? (activity.customer?.id ?? NONE)
-      : (activeCustomers.length === 1 ? activeCustomers[0].id : NONE),
+  const [machineReference, setMachineReference] = useState(
+    activity?.machineReference ?? "",
   );
+  const customerLocations =
+    model.customers?.find((customer) => customer.id === customerId)
+      ?.locations ?? [];
+  const locationOptions =
+    activity?.customerLocation &&
+    activity.customer?.id === customerId &&
+    !customerLocations.some(
+      (location) => location.id === activity.customerLocation?.id,
+    )
+      ? [...customerLocations, activity.customerLocation]
+      : customerLocations;
   const [typeId, setTypeId] = useState(
     activity?.type.id ?? (model.types.length === 1 ? model.types[0].id : ""),
   );
@@ -203,7 +244,11 @@ function ActivityForm({
     activity?.priority.id ?? defaultPriority?.id ?? "",
   );
   const [assignedToId, setAssignedToId] = useState(
-    activity?.assignedTo?.id ?? NONE,
+    activity
+      ? (activity.assignedTo?.id ?? NONE)
+      : model.canAssign && !model.showTechnicians
+        ? model.currentUserId
+        : NONE,
   );
   const [partNumber, setPartNumber] = useState(activity?.partNumber ?? "");
   const [partUrl, setPartUrl] = useState(activity?.partUrl ?? "");
@@ -219,11 +264,8 @@ function ActivityForm({
     Record<string, string[] | undefined>
   >({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [detailsOpen, setDetailsOpen] = useState(Boolean(activity?.description));
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [pending, startTransition] = useTransition();
-  const teams =
-    model.countries.find((country) => country.id === countryId)?.teams ?? [];
 
   function markDirty() {
     onDirtyChange(true);
@@ -232,20 +274,16 @@ function ActivityForm({
   function getStepErrors(stepToValidate: number) {
     const nextErrors: Record<string, string[]> = {};
     if (stepToValidate === 1 && title.trim().length < 3) {
-      nextErrors.title = ["Indica un título para la actividad."];
+      nextErrors.title = ["Indica un título para la tarea."];
     }
     if (stepToValidate === 2) {
       if (!startsOn) nextErrors.startsAt = ["Selecciona la fecha de inicio."];
       if (!endsOn) nextErrors.endsAt = ["Selecciona la fecha de fin."];
     }
     if (stepToValidate === 3) {
-      if (!countryId) nextErrors.countryId = ["Selecciona un país."];
-      if (!typeId) nextErrors.typeId = ["Selecciona un tipo de actividad."];
+      if (!typeId) nextErrors.typeId = ["Selecciona un tipo de tarea."];
       if (!statusId) nextErrors.statusId = ["Selecciona un estado."];
       if (!priorityId) nextErrors.priorityId = ["Selecciona una prioridad."];
-      if (customerRequiredMissing) {
-        nextErrors.customerId = ["Selecciona un cliente."];
-      }
     }
     return nextErrors;
   }
@@ -255,7 +293,6 @@ function ActivityForm({
     if (!firstField) return;
     const selectors: Record<string, string> = {
       customerId: "#activity-customer",
-      countryId: "#activity-country",
       endsAt: "#activity-end-date",
       priorityId: "#activity-priority",
       startsAt: "#activity-start-date",
@@ -303,26 +340,45 @@ function ActivityForm({
     try {
       const startDay = pickerDay(startsOn);
       const endDay = pickerDay(endsOn);
-      const unchanged = activity && schedulingTimezone === initialZone && activity.allDay === allDay
-        && startDay === initialStartDay && endDay === initialEndDay
-        && startsTime === initialStartTime && endsTime === initialEndTime;
+      const unchanged =
+        activity &&
+        schedulingTimezone === initialZone &&
+        activity.allDay === allDay &&
+        startDay === initialStartDay &&
+        endDay === initialEndDay &&
+        startsTime === initialStartTime &&
+        endsTime === initialEndTime;
       if (unchanged) {
         startsAt = initialStart;
         endsAt = initialEnd;
       } else if (allDay) {
-        startsAt = new Date(calendarCivilDay(startDay, schedulingTimezone).getTime());
-        endsAt = new Date(calendarCivilDay(addCivilDays(endDay, 1), schedulingTimezone).getTime());
+        startsAt = new Date(
+          calendarCivilDay(startDay, schedulingTimezone).getTime(),
+        );
+        endsAt = new Date(
+          calendarCivilDay(
+            addCivilDays(endDay, 1),
+            schedulingTimezone,
+          ).getTime(),
+        );
       } else {
         startsAt = resolveCivilTime(startDay, startsTime, schedulingTimezone);
         endsAt = resolveCivilTime(endDay, endsTime, schedulingTimezone);
       }
       if (recurring && recurrenceEndsOn) {
-        recurrenceEnd = new Date(calendarCivilDay(addCivilDays(pickerDay(recurrenceEndsOn), 1), schedulingTimezone).getTime() - 1);
+        recurrenceEnd = new Date(
+          calendarCivilDay(
+            addCivilDays(pickerDay(recurrenceEndsOn), 1),
+            schedulingTimezone,
+          ).getTime() - 1,
+        );
       }
     } catch (error) {
-      setFormError(error instanceof Error && error.message === "AMBIGUOUS_CIVIL_TIME"
-        ? "La hora seleccionada ocurre dos veces por el cambio horario. Elige otra hora."
-        : "La hora seleccionada no existe en esa fecha y zona. Elige otra hora.");
+      setFormError(
+        error instanceof Error && error.message === "AMBIGUOUS_CIVIL_TIME"
+          ? "La hora seleccionada ocurre dos veces por el cambio horario. Elige otra hora."
+          : "La hora seleccionada no existe en esa fecha y zona. Elige otra hora.",
+      );
       return;
     }
 
@@ -342,20 +398,37 @@ function ActivityForm({
         startsAt,
         endsAt,
         allDay,
-        schedulingTimezone: activity && !activity.schedulingTimezone && schedulingTimezone === initialZone && activity.allDay === allDay
-          && startsAt.getTime() === initialStart.getTime() && endsAt.getTime() === initialEnd.getTime() ? undefined : schedulingTimezone,
-        countryId,
-        teamId: teamId === NONE ? undefined : teamId,
+        schedulingTimezone:
+          activity &&
+          !activity.schedulingTimezone &&
+          schedulingTimezone === initialZone &&
+          activity.allDay === allDay &&
+          startsAt.getTime() === initialStart.getTime() &&
+          endsAt.getTime() === initialEnd.getTime()
+            ? undefined
+            : schedulingTimezone,
         typeId,
         statusId,
         priorityId,
         assignedToId: assignedToId === NONE ? undefined : assignedToId,
         customerId: customerId === NONE ? undefined : customerId,
+        customerLocationId:
+          locationId === NONE
+            ? null
+            : locationId === activity?.customerLocation?.id &&
+                customerId === activity.customer?.id
+              ? undefined
+              : locationId,
+        machineReference: machineReference.trim() || null,
         partNumber: partNumber.trim() || undefined,
         partUrl: partUrl.trim() || undefined,
       };
       const result = activity
-        ? await updateActivity({ activityId: activity.id, expectedUpdatedAt: activity.updatedAt, ...baseInput })
+        ? await updateActivity({
+            activityId: activity.id,
+            expectedUpdatedAt: activity.updatedAt,
+            ...baseInput,
+          })
         : await createActivity({
             ...baseInput,
             recurrence:
@@ -373,7 +446,7 @@ function ActivityForm({
         const nextErrors = result.fieldErrors ?? {};
         setFieldErrors(nextErrors);
         setFormError(actionErrorMessage(result));
-        if (nextErrors.description) setDetailsOpen(true);
+        if (nextErrors.priorityId) setAdvancedOpen(true);
         const firstField = Object.keys(nextErrors)[0];
         if (firstField) {
           if (
@@ -386,11 +459,9 @@ function ActivityForm({
             const selectors: Record<string, string> = {
               assignedToId: "#activity-technician",
               customerId: "#activity-customer",
-              countryId: "#activity-country",
               description: "#activity-description",
               priorityId: "#activity-priority",
               statusId: "#activity-status",
-              teamId: "#activity-team",
               title: "#activity-title",
               typeId: "#activity-type",
               partNumber: "#activity-part-number",
@@ -423,23 +494,20 @@ function ActivityForm({
     });
   }
 
-  const customerRequiredMissing = !activity && activeCustomers.length > 0 && customerId === NONE;
   const canSave = Boolean(
     title.trim().length >= 3 &&
     startsOn &&
     endsOn &&
-    countryId &&
     typeId &&
     statusId &&
     priorityId &&
-    !customerRequiredMissing &&
     (!recurring || recurrenceEndsOn),
   );
 
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
       <ScrollArea className="min-h-0 flex-1 bg-card">
-        <div className="@container/activity min-w-0 space-y-3 px-4 py-3 md:px-6 md:py-4">
+        <div className="@container/activity min-w-0 space-y-4 px-4 py-3 pb-12 md:px-6 md:py-4 md:pb-8">
           {formError ? (
             <Alert aria-live="polite" role="alert" variant="destructive">
               <CalendarClockIcon className="size-4" />
@@ -447,10 +515,18 @@ function ActivityForm({
               <AlertDescription>{formError}</AlertDescription>
             </Alert>
           ) : null}
-          <FormSection density="compact" surface="plain" className="py-0" title="Trabajo">
+          <FormSection
+            density="compact"
+            surface="plain"
+            className="py-0"
+            title="Qué trabajo"
+          >
             <div className="space-y-2">
               <Label htmlFor="activity-title">
-                {activityMessages.form.title}<span aria-hidden="true" className="text-muted-foreground">*</span>
+                {activityMessages.form.title}
+                <span aria-hidden="true" className="text-muted-foreground">
+                  *
+                </span>
               </Label>
               <Input
                 aria-describedby={
@@ -478,7 +554,7 @@ function ActivityForm({
                 </p>
               ) : null}
             </div>
-            <div className="grid items-start gap-2.5 @min-[24rem]/activity:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+            <div className="max-w-sm">
               <ActivitySelectField
                 error={fieldErrors.typeId}
                 id="activity-type"
@@ -493,30 +569,13 @@ function ActivityForm({
                 }))}
                 value={typeId}
               />
-              <ActivitySelectField
-                error={fieldErrors.priorityId}
-                id="activity-priority"
-                label={activityMessages.form.priority}
-                onChange={(value) => {
-                  markDirty();
-                  setPriorityId(value);
-                }}
-                options={model.priorities.map((item) => ({
-                  label: item.name,
-                  value: item.id,
-                }))}
-                value={priorityId}
-              />
             </div>
-            <details open={detailsOpen} onToggle={(event) => setDetailsOpen(event.currentTarget.open)} className="group/details">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm [&::-webkit-details-marker]:hidden">
-                <span className="font-medium text-muted-foreground">{description ? "Descripción del trabajo" : "Añadir descripción"}</span>
-                <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 group-open/details:rotate-180" />
-              </summary>
-
             <div className="space-y-2">
               <Label htmlFor="activity-description">
-                {activityMessages.form.details}
+                Descripción prevista{" "}
+                <span className="font-normal text-muted-foreground">
+                  (opcional)
+                </span>
               </Label>
               <Textarea
                 aria-describedby={
@@ -546,87 +605,315 @@ function ActivityForm({
                 </p>
               ) : null}
             </div>
-            </details>
           </FormSection>
-          <FormSection density="compact" surface="plain" className="border-t border-border-subtle pt-3" title="Programación" action={
-            <div className="flex min-h-11 items-center gap-2">
-              <Checkbox
-                aria-label={activityMessages.form.allDay}
-                checked={allDay}
-                id="activity-all-day"
-                onCheckedChange={(value) => {
-                  markDirty();
-                  setAllDay(value);
-                }}
-              />
-              <Label htmlFor="activity-all-day">
-                {activityMessages.form.allDay}
-              </Label>
-            </div>
-          }>
+          <FormSection
+            density="compact"
+            surface="plain"
+            className="border-t border-border-subtle pt-3"
+            title="Cuándo"
+            action={
+              <div className="flex min-h-11 items-center gap-2">
+                <Checkbox
+                  aria-label={activityMessages.form.allDay}
+                  checked={allDay}
+                  id="activity-all-day"
+                  onCheckedChange={(value) => {
+                    markDirty();
+                    setAllDay(value);
+                  }}
+                />
+                <Label htmlFor="activity-all-day">
+                  {activityMessages.form.allDay}
+                </Label>
+              </div>
+            }
+          >
             <div className="grid min-w-0 gap-3 @min-[30rem]/activity:grid-cols-2">
-              <div className="grid min-w-0 grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] content-start items-center gap-x-2 gap-y-1">
-                <Label className="col-span-2" htmlFor="activity-start-date">{activityMessages.form.startsAt}</Label>
+              <div
+                className={`grid min-w-0 content-start items-center gap-x-2 gap-y-1 ${allDay ? "grid-cols-1" : "grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"}`}
+              >
+                <Label
+                  className={allDay ? undefined : "col-span-2"}
+                  htmlFor="activity-start-date"
+                >
+                  {activityMessages.form.startsAt}
+                </Label>
                 <ResponsiveDatePicker
                   className="control-surface min-w-0 px-2 [&_svg]:hidden min-[365px]:[&_svg]:inline"
                   id="activity-start-date"
                   label={activityMessages.form.startsAt}
                   onChange={(value) => {
                     markDirty();
+                    if (!differentEndDate) setEndsOn(value);
                     setStartsOn(value);
                   }}
                   value={startsOn}
                 />
-                {!allDay && <TimePicker
-                  className="control-surface min-w-0 px-2 [&>span:last-child]:hidden [&_svg]:hidden @min-[21rem]/activity:[&_svg]:inline"
-                  id="activity-start-time"
-                  label="Hora de inicio"
-                  onChange={(value) => {
-                    markDirty();
-                    setStartsTime(value);
-                  }}
-                  value={startsTime}
-                />}
-                <div className="col-span-2 empty:hidden"><FieldError errors={fieldErrors.startsAt} /></div>
+                {!allDay && (
+                  <TimePicker
+                    className="control-surface min-w-0 px-2 [&>span:last-child]:hidden [&_svg]:hidden @min-[21rem]/activity:[&_svg]:inline"
+                    id="activity-start-time"
+                    label="Hora de inicio"
+                    onChange={(value) => {
+                      markDirty();
+                      setStartsTime(value);
+                    }}
+                    value={startsTime}
+                  />
+                )}
+                <div className="empty:hidden">
+                  <FieldError errors={fieldErrors.startsAt} />
+                </div>
               </div>
-              <div className="grid min-w-0 grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] content-start items-center gap-x-2 gap-y-1">
-                <Label className="col-span-2" htmlFor="activity-end-date">{activityMessages.form.endsAt}</Label>
-                <ResponsiveDatePicker
-                  className="control-surface min-w-0 px-2 [&_svg]:hidden min-[365px]:[&_svg]:inline"
-                  id="activity-end-date"
-                  label={activityMessages.form.endsAt}
-                  onChange={(value) => {
-                    markDirty();
-                    setEndsOn(value);
-                  }}
-                  value={endsOn}
-                />
-                {!allDay && <TimePicker
-                  className="control-surface min-w-0 px-2 [&>span:last-child]:hidden [&_svg]:hidden @min-[21rem]/activity:[&_svg]:inline"
-                  id="activity-end-time"
-                  label="Hora de fin"
-                  onChange={(value) => {
-                    markDirty();
-                    setEndsTime(value);
-                  }}
-                  value={endsTime}
-                />}
-                <div className="col-span-2 empty:hidden"><FieldError errors={fieldErrors.endsAt} /></div>
-              </div>
+              {(!allDay || differentEndDate) && (
+                <div
+                  className={`grid min-w-0 content-start items-center gap-x-2 gap-y-1 ${differentEndDate ? "grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]" : "grid-cols-1"}`}
+                >
+                  <Label
+                    className={differentEndDate ? "col-span-2" : undefined}
+                    htmlFor={
+                      differentEndDate
+                        ? "activity-end-date"
+                        : "activity-end-time"
+                    }
+                  >
+                    {activityMessages.form.endsAt}
+                  </Label>
+                  {differentEndDate && (
+                    <ResponsiveDatePicker
+                      className="control-surface min-w-0 px-2 [&_svg]:hidden min-[365px]:[&_svg]:inline"
+                      id="activity-end-date"
+                      label={activityMessages.form.endsAt}
+                      onChange={(value) => {
+                        markDirty();
+                        setEndsOn(value);
+                      }}
+                      value={endsOn}
+                    />
+                  )}
+                  {!allDay && (
+                    <TimePicker
+                      className="control-surface min-w-0 px-2 [&>span:last-child]:hidden [&_svg]:hidden @min-[21rem]/activity:[&_svg]:inline"
+                      id="activity-end-time"
+                      label="Hora de fin"
+                      onChange={(value) => {
+                        markDirty();
+                        setEndsTime(value);
+                      }}
+                      value={endsTime}
+                    />
+                  )}
+                  <div className="empty:hidden">
+                    <FieldError errors={fieldErrors.endsAt} />
+                  </div>
+                </div>
+              )}
             </div>
-            <ActivitySelectField
-              id="activity-timezone"
-              label="Zona de programación"
-              onChange={(zone) => {
-                if (!zone) return;
+
+            <Button
+              aria-pressed={differentEndDate}
+              className="h-auto min-h-8 px-0 text-xs text-muted-foreground"
+              onClick={() => {
                 markDirty();
-                setSchedulingTimezone(zone);
+                setDifferentEndDate((current) => {
+                  if (current) setEndsOn(startsOn);
+                  return !current;
+                });
               }}
-              options={timezoneOptions.some(option => option.value === schedulingTimezone)
-                ? [...timezoneOptions]
-                : [{ value: schedulingTimezone, label: timezoneLabel(schedulingTimezone) }, ...timezoneOptions]}
-              value={schedulingTimezone}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              {differentEndDate ? "Mismo día" : "Finaliza otro día"}
+            </Button>
+          </FormSection>
+          <FormSection
+            density="compact"
+            surface="plain"
+            className="border-t border-border-subtle pt-3"
+            title="Para quién"
+          >
+            <ActivitySelectField
+              error={fieldErrors.customerId}
+              id="activity-customer"
+              label="Cliente"
+              onChange={(value) => {
+                markDirty();
+                setCustomerId(value);
+                setLocationId(NONE);
+              }}
+              options={[
+                { label: "Sin cliente", value: NONE },
+                ...(model.customers ?? [])
+                  .filter(
+                    (customer) =>
+                      customer.isActive ||
+                      customer.id === activity?.customer?.id,
+                  )
+                  .map((customer) => ({
+                    label: customer.code
+                      ? `${normalizeCustomerDisplayName(customer.name)} · ${customer.code}`
+                      : (normalizeCustomerDisplayName(customer.name) ??
+                        customer.name),
+                    value: customer.id,
+                  })),
+              ]}
+              value={customerId}
             />
+            {customerId !== NONE && locationOptions.length > 0 && (
+              <ActivitySelectField
+                id="activity-location"
+                label="Ubicación (opcional)"
+                error={fieldErrors.customerLocationId}
+                value={locationId}
+                options={[
+                  { label: "Sin ubicación", value: NONE },
+                  ...locationOptions.map((location) => ({
+                    label: location.name,
+                    value: location.id,
+                  })),
+                ]}
+                onChange={(value) => {
+                  markDirty();
+                  setLocationId(value);
+                }}
+              />
+            )}
+            <div className="space-y-2">
+              <Label htmlFor="activity-machine">
+                Modelo o número de serie{" "}
+                <span className="font-normal text-muted-foreground">
+                  (opcional)
+                </span>
+              </Label>
+              <Input
+                className="control-surface"
+                id="activity-machine"
+                placeholder="Se usará al registrar el trabajo"
+                value={machineReference}
+                onChange={(event) => {
+                  markDirty();
+                  setMachineReference(event.target.value);
+                }}
+              />
+              <FieldError errors={fieldErrors.machineReference} />
+            </div>
+            {model.canAssign !== false &&
+              (model.showTechnicians !== false || Boolean(activity)) && (
+                <ActivitySelectField
+                  error={fieldErrors.assignedToId}
+                  id="activity-technician"
+                  label={activityMessages.form.technician}
+                  onChange={(value) => {
+                    markDirty();
+                    setAssignedToId(value);
+                  }}
+                  options={[
+                    { label: activityMessages.form.none, value: NONE },
+                    ...model.technicians.map((technician) => ({
+                      label:
+                        technician.name || technician.email || "Sin nombre",
+                      value: technician.id,
+                    })),
+                  ]}
+                  value={assignedToId}
+                />
+              )}
+          </FormSection>
+          <details
+            className="min-w-0 border-t border-border py-2"
+            onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+            open={advancedOpen}
+          >
+            <summary className="min-h-11 cursor-pointer py-2 font-medium">
+              Más opciones
+            </summary>
+            <div className="mt-3 space-y-3 border-t border-border pt-3">
+              <ActivitySelectField
+                error={fieldErrors.priorityId}
+                id="activity-priority"
+                label={activityMessages.form.priority}
+                onChange={(value) => {
+                  markDirty();
+                  setPriorityId(value);
+                }}
+                options={model.priorities.map((item) => ({
+                  label: item.name,
+                  value: item.id,
+                }))}
+                value={priorityId}
+              />
+              <div className="grid min-w-0 grid-cols-1 gap-2.5 min-[390px]:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="activity-part-number">
+                    Número de parte (opcional)
+                  </Label>
+                  <Input
+                    className="control-surface"
+                    id="activity-part-number"
+                    onChange={(event) => {
+                      markDirty();
+                      setPartNumber(event.target.value);
+                    }}
+                    placeholder="Ej. 1234"
+                    value={partNumber}
+                  />
+                  <FieldError errors={fieldErrors.partNumber} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="activity-part-url">
+                    URL del parte (opcional)
+                  </Label>
+                  <Input
+                    className="control-surface"
+                    id="activity-part-url"
+                    onChange={(event) => {
+                      markDirty();
+                      setPartUrl(event.target.value);
+                    }}
+                    placeholder="https://…"
+                    type="url"
+                    value={partUrl}
+                  />
+                  <FieldError errors={fieldErrors.partUrl} />
+                </div>
+              </div>
+              <ActivitySelectField
+                error={fieldErrors.statusId}
+                id="activity-status"
+                label={activityMessages.form.status}
+                onChange={(value) => {
+                  markDirty();
+                  setStatusId(value);
+                }}
+                options={model.statuses
+                  .filter((item) => item.code !== "CANCELLED")
+                  .map((item) => ({ label: item.name, value: item.id }))}
+                value={statusId}
+              />
+              <ActivitySelectField
+                id="activity-timezone"
+                label="Zona de programación"
+                onChange={(zone) => {
+                  if (!zone) return;
+                  markDirty();
+                  setSchedulingTimezone(zone);
+                }}
+                options={
+                  timezoneOptions.some(
+                    (option) => option.value === schedulingTimezone,
+                  )
+                    ? [...timezoneOptions]
+                    : [
+                        {
+                          value: schedulingTimezone,
+                          label: timezoneLabel(schedulingTimezone),
+                        },
+                        ...timezoneOptions,
+                      ]
+                }
+                value={schedulingTimezone}
+              />
               {!activity ? (
                 <div className="space-y-3 pt-1">
                   <div className="flex min-h-11 items-center gap-2">
@@ -683,9 +970,7 @@ function ActivityForm({
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label>
-                          {activityMessages.form.recurrenceEndsAt}
-                        </Label>
+                        <Label>{activityMessages.form.recurrenceEndsAt}</Label>
                         <ResponsiveDatePicker
                           className="control-surface"
                           label={activityMessages.form.recurrenceEndsAt}
@@ -705,154 +990,21 @@ function ActivityForm({
                   Los cambios se aplican a esta ocurrencia.
                 </p>
               ) : null}
-          </FormSection>
-          <FormSection
-            density="compact"
-            surface="plain"
-            className="border-t border-border-subtle pt-3"
-            title="Asignación"
-          >
-            <ActivitySelectField
-              error={
-                fieldErrors.customerId
-              }
-              id="activity-customer"
-              label="Cliente"
-              onChange={(value) => {
-                markDirty();
-                setCustomerId(value);
-              }}
-              options={[
-                { label: !activity && activeCustomers.length ? "Selecciona un cliente" : "Sin cliente", value: NONE },
-                ...(model.customers ?? []).filter(customer => customer.isActive || customer.id === activity?.customer?.id).map((customer) => ({
-                  label: customer.code
-                    ? `${normalizeCustomerDisplayName(customer.name)} · ${customer.code}`
-                    : (normalizeCustomerDisplayName(customer.name) ??
-                      customer.name),
-                  value: customer.id,
-                })),
-              ]}
-              value={customerId}
-            />
-            <div className="grid grid-cols-2 gap-2.5">
-              <ActivitySelectField
-                error={fieldErrors.countryId}
-                id="activity-country"
-                label={activityMessages.form.country}
-                onChange={(value) => {
-                  markDirty();
-                  setCountryId(value);
-                  setTeamId(NONE);
-                  setAssignedToId(NONE);
-                }}
-                options={model.countries.map((country) => ({
-                  label: country.name,
-                  value: country.id,
-                }))}
-                value={countryId}
-              />
-              <ActivitySelectField
-                error={fieldErrors.teamId}
-                id="activity-team"
-                label={activityMessages.form.team}
-                onChange={(value) => {
-                  markDirty();
-                  setTeamId(value);
-                  setAssignedToId(NONE);
-                }}
-                options={[
-                  { label: activityMessages.form.noTeam, value: NONE },
-                  ...teams.map((team) => ({
-                    label: team.name,
-                    value: team.id,
-                  })),
-                ]}
-                value={teamId}
-              />
-            </div>
-            <ActivitySelectField
-              error={fieldErrors.assignedToId}
-              id="activity-technician"
-              label={activityMessages.form.technician}
-              onChange={(value) => {
-                markDirty();
-                setAssignedToId(value);
-              }}
-              options={[
-                { label: activityMessages.form.none, value: NONE },
-                ...model.technicians.map((technician) => ({
-                  label: technician.name || technician.email || "Sin nombre",
-                  value: technician.id,
-                })),
-              ]}
-              value={assignedToId}
-            />
-          </FormSection>
-          <details
-            className="min-w-0 border-t border-border py-2"
-            onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
-            open={advancedOpen}
-          >
-            <summary className="min-h-11 cursor-pointer py-2 font-medium">
-              Opciones
-            </summary>
-            <div className="mt-3 space-y-3 border-t border-border pt-3">
-              <div className="grid min-w-0 grid-cols-1 gap-2.5 min-[390px]:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="activity-part-number">
-                    Número de parte (opcional)
-                  </Label>
-                  <Input
-                    className="control-surface"
-                    id="activity-part-number"
-                    onChange={(event) => {
-                      markDirty();
-                      setPartNumber(event.target.value);
-                    }}
-                    placeholder="Ej. 1234"
-                    value={partNumber}
-                  />
-                  <FieldError errors={fieldErrors.partNumber} />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="activity-part-url">
-                    URL del parte (opcional)
-                  </Label>
-                  <Input
-                    className="control-surface"
-                    id="activity-part-url"
-                    onChange={(event) => {
-                      markDirty();
-                      setPartUrl(event.target.value);
-                    }}
-                    placeholder="https://…"
-                    type="url"
-                    value={partUrl}
-                  />
-                  <FieldError errors={fieldErrors.partUrl} />
-                </div>
-              </div>
-              <ActivitySelectField
-                error={fieldErrors.statusId}
-                id="activity-status"
-                label={activityMessages.form.status}
-                onChange={(value) => {
-                  markDirty();
-                  setStatusId(value);
-                }}
-                options={model.statuses
-                  .filter((item) => item.code !== "CANCELLED")
-                  .map((item) => ({ label: item.name, value: item.id }))}
-                value={statusId}
-              />
             </div>
           </details>
         </div>
       </ScrollArea>
       <FormActions className="mx-0 mt-0 shrink-0 flex-col! bg-card px-4 md:flex-row! md:items-center md:px-6">
-        {!canSave && <p className="min-h-0! w-auto! text-xs text-muted-foreground md:mr-auto" id="activity-save-requirements">
-          {title.trim().length < 3 ? "Escribe un título de al menos 3 caracteres." : customerRequiredMissing ? "Selecciona un cliente." : "Completa los campos obligatorios."}
-        </p>}
+        {!canSave && (
+          <p
+            className="min-h-0! w-auto! text-xs text-muted-foreground md:mr-auto"
+            id="activity-save-requirements"
+          >
+            {title.trim().length < 3
+              ? "Escribe un título de al menos 3 caracteres."
+              : "Completa los campos obligatorios."}
+          </p>
+        )}
         <Button
           className="w-full sm:min-w-44 sm:w-auto"
           aria-describedby={!canSave ? "activity-save-requirements" : undefined}
@@ -861,7 +1013,11 @@ function ActivityForm({
           type="submit"
         >
           {pending ? <LoaderCircleIcon className="animate-spin" /> : null}
-          {pending ? "Guardando actividad…" : activityMessages.actions.save}
+          {pending
+            ? "Guardando tarea…"
+            : activity
+              ? activityMessages.actions.save
+              : "Agendar tarea"}
         </Button>
       </FormActions>
     </form>
@@ -885,7 +1041,6 @@ function ActivityEditor(props: ActivityFormPanelProps) {
     <ActivityForm
       activity={props.activity}
       initialEndsAt={props.initialEndsAt}
-      initialCountryId={props.initialCountryId}
       initialStartsAt={props.initialStartsAt}
       model={props.model}
       onCompleted={() => {
@@ -917,7 +1072,7 @@ function ActivityEditor(props: ActivityFormPanelProps) {
       <ConfirmActionDialog
         cancelLabel="Seguir editando"
         confirmLabel="Descartar"
-        description="Los cambios realizados en esta actividad se perderán."
+        description="Los cambios realizados en esta tarea se perderán."
         destructive
         onConfirm={() => {
           setDirty(false);

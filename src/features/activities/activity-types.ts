@@ -17,6 +17,7 @@ export type ActivityCustomer = {
   name: string;
   code?: string | null;
   isActive?: boolean;
+  locations?: { id: string; name: string }[];
 };
 
 export type ActivityTechnician = {
@@ -51,6 +52,8 @@ export type ActivityPresentation = {
   country: Omit<ActivityCountry, "teams">;
   team: { id: string; name: string } | null;
   customer?: ActivityCustomer | null;
+  customerLocation?: { id: string; name: string; isActive: boolean } | null;
+  machineReference?: string | null;
   type: ActivityCatalogItem;
   status: ActivityCatalogItem;
   priority: ActivityCatalogItem & { level: number };
@@ -70,7 +73,12 @@ export type ActivityPresentation = {
   workLog?: {
     id: string;
     source?: "CALENDAR" | "CONTROL_HORARIO";
-    status: "IN_PROGRESS" | "COMPLETION_PENDING" | "COMPLETED" | "CANCELLED" | null;
+    status:
+      | "IN_PROGRESS"
+      | "COMPLETION_PENDING"
+      | "COMPLETED"
+      | "CANCELLED"
+      | null;
     sync: {
       gateActive: boolean;
       isOutOfSync: boolean;
@@ -97,6 +105,8 @@ export type ActivityWorkspaceModel = {
   currentUserId: string;
   viewerTimezone?: string;
   canCreate: boolean;
+  canAssign?: boolean;
+  showTechnicians?: boolean;
   activities: ActivityPresentation[];
   countries: ActivityCountry[];
   customers?: ActivityCustomer[];

@@ -28,6 +28,8 @@ export type WorkLogActivityOption = {
   status: { code: string; name: string; color: string };
   priority: { code: string; name: string; color: string; level: number };
   partNumber: string | null;
+  machineReference?: string | null;
+  customerLocation?: { name: string } | null;
 };
 
 export type WorkLogAttachmentPresentation = {
@@ -61,7 +63,7 @@ export type WorkLogPresentation = {
   userId: string;
   technician: { id: string; name: string | null; email: string | null };
   activityId: string | null;
-  activity: { id: string; title: string } | null;
+  activity: { id: string; title: string; description?: string | null; partNumber?: string | null } | null;
   recordedActivities?: JourneyActivity[];
   country: { id: string; code: string; name: string };
   team: { id: string; name: string } | null;
@@ -130,7 +132,7 @@ export type WorkLogWorkspaceModel = {
   customers: WorkLogCustomer[];
   activities: WorkLogActivityOption[];
   journeyActivityCatalog?: { types: { id: string; name: string }[]; priorities: { id: string; name: string }[] };
-  manualTerritories?: { countryId: string; teamId?: string; label: string }[];
+  canStartDirectly?: boolean;
   capabilities: {
     canRead: boolean;
     canCreate: boolean;

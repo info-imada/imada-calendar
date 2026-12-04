@@ -150,6 +150,25 @@ export async function requireAdministrationAccess(
   return effectivePermissions;
 }
 
+export async function canAccessUserAdministration(userId: string) {
+  const prisma = getPrisma();
+  const context = await getPermissionContext(userId, prisma);
+  const teamIds = context.assignments.flatMap(assignment => assignment.teamId ? [assignment.teamId] : []);
+  const teams = teamIds.length ? await prisma.team.findMany({
+    where: { id: { in: teamIds } },
+    select: { id: true, countryId: true },
+  }) : [];
+  return context.assignments.some(assignment => {
+    const team = teams.find(item => item.id === assignment.teamId);
+    const scope = assignment.scopeType === "GLOBAL" ? undefined : {
+      countryId: team?.countryId ?? assignment.countryId,
+      teamId: assignment.teamId,
+    };
+    const permissions = context.resolve(scope);
+    return permissions.can("availability:read") && permissions.can("team:manage");
+  });
+}
+
 export async function canAccessPermissionAnywhere(
   userId: string,
   permission: PermissionKey | string,

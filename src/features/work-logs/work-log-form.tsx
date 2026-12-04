@@ -9,7 +9,6 @@ import {
   Clock3Icon,
   Link2OffIcon,
   LoaderCircleIcon,
-  MapPinIcon,
   PlayCircleIcon,
   SquareIcon,
   XCircleIcon,
@@ -122,21 +121,21 @@ export function WorkLogForm({
   workspace,
   initialActivityId,
   onRefresh,
+  onUnsavedChanges,
+  onCompletionNavigate,
   contextual = false,
 }: {
   workspace: WorkLogWorkspaceModel;
   initialActivityId?: string;
   initialWorkLogId?: string;
   onRefresh?: () => Promise<void>;
+  onUnsavedChanges?: (dirty: boolean) => void;
+  onCompletionNavigate?: () => void;
   contextual?: boolean;
 }) {
   const ready = useClientReady();
   const active = workspace.activeWorkLog;
   const startHelpId = useId();
-  const territories = workspace.manualTerritories ?? [];
-  const [territoryId, setTerritoryId] = useState("");
-  const territory = territories.find((option) => (option.teamId ?? option.countryId) === territoryId)
-    ?? (territories.length === 1 ? territories[0] : undefined);
   const router = useRouter();
   const [finishOpen, setFinishOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -146,6 +145,7 @@ export function WorkLogForm({
     activityId: string | null;
     historyId: string;
   } | null>(null);
+  const [manualLocationOpen, setManualLocationOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const starting = useRef(false);
   const form = useForm<WorkLogFormValues>({
@@ -154,6 +154,10 @@ export function WorkLogForm({
   });
   const lastSnapshot = useRef({ workspace, initialActivityId });
   const hasUnsavedChanges = Object.keys(form.formState.dirtyFields).length > 0;
+
+  useEffect(() => {
+    onUnsavedChanges?.(Boolean(active) && hasUnsavedChanges);
+  }, [active, hasUnsavedChanges, onUnsavedChanges]);
 
   useEffect(() => {
     const previous = lastSnapshot.current;
@@ -209,18 +213,6 @@ export function WorkLogForm({
   const canComplete = Boolean(
     active?.capabilities.canComplete && active.status === "COMPLETION_PENDING",
   );
-  const nextStep = !active
-    ? "Selecciona el territorio o vincula una actividad."
-    : canFinish
-      ? "Siguiente paso: marcar finalización cuando termine el trabajo."
-      : canComplete
-        ? "Siguiente paso: completar los datos y cerrar el registro."
-        : active.status === "COMPLETED"
-          ? "Registro completado."
-          : active.status === "CANCELLED"
-            ? "Jornada cancelada."
-            : "Consulta el estado de esta jornada.";
-
   function run(
     action: () => Promise<{ success: boolean; errorCode?: string }>,
     successMessage: string,
@@ -235,8 +227,14 @@ export function WorkLogForm({
         router.refresh();
         return;
       }
+      if (result.errorCode === "CONFLICT") {
+        if (onRefresh) await onRefresh();
+        router.refresh();
+      }
       toast.error(
-        result.errorCode === "FORBIDDEN"
+        result.errorCode === "WORK_CONTEXT_REQUIRED"
+          ? "Pide a Administración que configure tu registro de tarea."
+          : result.errorCode === "FORBIDDEN"
           ? "No tienes permisos para esta operación."
           : result.errorCode === "CONFLICT"
             ? "El registro cambió o ya fue procesado."
@@ -245,22 +243,21 @@ export function WorkLogForm({
     });
   }
 
+  const canStart = Boolean(selectedActivity || (!values.activityId && workspace.canStartDirectly));
+
   function begin() {
-    if (starting.current || pending || (!selectedActivity && (!territory || values.activityId))) return;
-    const target = selectedActivity
-      ? { activityId: selectedActivity.id }
-      : { countryId: territory!.countryId, teamId: territory!.teamId };
+    if (starting.current || pending || !canStart) return;
     starting.current = true;
     setCompletedRecord(null);
     run(async () => {
       try {
-        return await startWorkLog(target);
+        return await startWorkLog(selectedActivity ? { activityId: selectedActivity.id } : {});
       } catch {
         return { success: false };
       } finally {
         starting.current = false;
       }
-    }, selectedActivity ? "Jornada iniciada desde la actividad" : "Jornada iniciada");
+    }, "Hora de inicio marcada");
   }
 
   function save() {
@@ -274,17 +271,35 @@ export function WorkLogForm({
             ...(active.source === "CONTROL_HORARIO"
               ? { source: active.source }
               : {}),
-            customerId: values.customerId || undefined,
-            customerLocationId: values.customerLocationId || undefined,
-            machineReference: values.machineReference,
-            location: values.location,
-            description: values.description,
-            attachmentIds: values.attachmentIds,
+            ...draftFields(),
           }),
         "Borrador guardado",
         () => form.reset(values),
       );
     });
+  }
+
+  function draftFields() {
+    return {
+      customerId: values.customerId || undefined,
+      customerLocationId: values.customerLocationId || undefined,
+      machineReference: values.machineReference,
+      location: values.location,
+      description: values.description,
+      attachmentIds: values.attachmentIds,
+    };
+  }
+
+  function finish() {
+    if (!active) return;
+    const draft = active.source === "CALENDAR" && canSave && hasUnsavedChanges
+      ? draftFields()
+      : undefined;
+    run(
+      () => finishWorkLog({ workLogId: active.id, source: active.source, ...(draft && { draft }) }),
+      "Hora de finalización marcada",
+      draft ? () => form.reset(values) : undefined,
+    );
   }
 
   function complete() {
@@ -305,7 +320,7 @@ export function WorkLogForm({
         message: "Describe el trabajo realizado.",
       });
     if (!values.customerLocationId && !values.location.trim()) {
-      form.setError("customerLocationId", {
+      form.setError(manualLocationOpen || !selectedCustomer?.locations.length ? "location" : "customerLocationId", {
         message: "Selecciona una ubicación o indica una ubicación manual.",
       });
     }
@@ -343,7 +358,7 @@ export function WorkLogForm({
     setCancelOpen(false);
     run(
       () => cancelWorkLog({ workLogId: active.id, reason }),
-      "Jornada cancelada",
+      "Registro cancelado",
     );
   }
 
@@ -352,7 +367,7 @@ export function WorkLogForm({
     setUnlinkOpen(false);
     run(
       () => unlinkWorkLog({ workLogId: active.id }),
-      "Actividad desvinculada",
+      "Tarea desvinculada",
     );
   }
 
@@ -361,13 +376,14 @@ export function WorkLogForm({
       <CheckCircle2Icon aria-hidden="true" />
       <AlertTitle>Registro completado</AlertTitle>
       <AlertDescription className="flex flex-wrap gap-x-4 gap-y-2">
-        <span>{completedRecord.activityId ? "La jornada quedó guardada y vinculada a la actividad." : "La jornada quedó guardada en el historial."}</span>
+        <span>{completedRecord.activityId ? "El registro quedó guardado y vinculado a la tarea." : "El registro quedó guardado en el historial."}</span>
         {completedRecord.activityId ? (
           <Link
             className="font-medium text-primary underline underline-offset-4"
             href={`/calendar?activityId=${completedRecord.activityId}`}
+            onNavigate={onCompletionNavigate}
           >
-            Volver a la actividad
+            Volver a la tarea
           </Link>
         ) : null}
         {pending ? (
@@ -376,6 +392,7 @@ export function WorkLogForm({
           <Link
             className="font-medium text-primary underline underline-offset-4"
             href={`/work-logs?record=${encodeURIComponent(completedRecord.historyId)}`}
+            onNavigate={onCompletionNavigate}
           >
             Ver registro completado
           </Link>
@@ -388,62 +405,69 @@ export function WorkLogForm({
     return <div className="space-y-4">
       {completionNotice}
       <section className="max-w-xl space-y-2 rounded-xl bg-muted px-4 py-4 sm:px-5">
-        <h2 className="font-display text-base font-semibold">Inicio de jornada no disponible</h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">Solicita a Administración acceso a un país o equipo para registrar trabajo.</p>
+        <h2 className="font-display text-base font-semibold">Inicio no disponible</h2>
+        <p className="text-sm leading-relaxed text-muted-foreground">Solicita a Administración acceso para registrar trabajo.</p>
       </section>
     </div>;
 
   return (
     <>
-      {active?.source === "CALENDAR" && <JourneyActivities key={active.id} journey={active} catalog={workspace.journeyActivityCatalog} customers={workspace.customers} onRefresh={onRefresh} />}
     <form
-      className={`min-w-0 ${contextual ? "flex min-h-full flex-col gap-4" : active ? "grid items-start gap-6 xl:grid-cols-[minmax(16rem,0.55fr)_minmax(0,1.45fr)]" : "w-full"}`}
+      className={`min-w-0 ${contextual ? "flex min-h-full flex-col gap-3" : active ? "mx-auto flex w-full max-w-4xl flex-col gap-3" : "w-full"}`}
       onSubmit={(event) => {
         event.preventDefault();
         if (!active) begin();
         else if (canComplete) complete();
         else if (canSave) save();
       }}
-      aria-label="Registro de jornada"
+      aria-label="Registro de tarea"
     >
       {completionNotice ? <div className="xl:col-span-2">{completionNotice}</div> : null}
       <FormSection
-        className={!active && !contextual ? "max-w-5xl py-2 sm:py-4" : contextual ? "border-b border-border-subtle pb-4" : "rounded-xl bg-muted/55 px-4 py-4 sm:px-5 xl:sticky xl:top-6 xl:col-start-1 xl:self-start"}
+        className={!active && !contextual ? "max-w-3xl border-b border-border-subtle pb-4" : "border-b border-border-subtle pb-3"}
         density="compact"
         surface="plain"
         title={
           active?.status === "COMPLETION_PENDING"
-            ? "Jornada pendiente de completar"
+            ? "Registro pendiente de completar"
             : active?.status === "COMPLETED"
               ? "Registro completado"
               : active?.status === "CANCELLED"
-                ? "Jornada cancelada"
+                ? "Registro cancelado"
                 : active
-                  ? "Jornada activa"
-                  : "Iniciar jornada"
+                  ? "Tarea en curso"
+                  : "Hora de inicio pendiente"
         }
       >
         {active ? (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <StatusBadge
+            {active.status !== "IN_PROGRESS" && <StatusBadge
               label={formatWorkLogStatus(active.status)}
               tone={active.status === "COMPLETED" ? "success" : active.status === "CANCELLED" ? "danger" : active.status === "COMPLETION_PENDING" ? "warning" : "info"}
-            />
+            />}
             <span className="text-xs text-muted-foreground">
-              Hora del servidor · {active.timezone}
+              Hora de {timezoneLabel(active.timezone)}
             </span>
           </div>
         ) : (
-          <div className="min-w-0">
-            <p className="mb-4 max-w-prose text-sm text-muted-foreground">Vincula un servicio previsto o inicia desde un territorio para registrar los trabajos durante la jornada.</p>
-            <div className={`grid min-w-0 divide-y divide-border-subtle border-y border-border-subtle ${!contextual ? "lg:grid-cols-2 lg:divide-x lg:divide-y-0" : ""}`}>
-              {workspace.activities.length > 0 && <section className="min-w-0 py-4 lg:pr-4" aria-label="Desde una actividad programada">
-                <div className="mb-3 flex items-start gap-2.5">
-                  <CalendarDaysIcon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0">
-                    <Label className="font-semibold" htmlFor="work-log-activity">Desde una actividad programada</Label>
-                    <p className="mt-0.5 text-xs text-muted-foreground">{workspace.activities.length} {workspace.activities.length === 1 ? "actividad para registrar" : "actividades para registrar"}</p>
-                  </div>
+          <div className="min-w-0 space-y-4">
+            <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p id={startHelpId} aria-live="polite" className="min-w-0 text-sm text-muted-foreground">
+                {selectedActivity ? `Registrarás ${normalizeActivityTitle(selectedActivity.title)}.`
+                  : canStart ? "Marca la hora de inicio para registrar el trabajo."
+                  : workspace.activities.length ? "Elige una tarea agendada o pide a Administración que habilite el registro directo."
+                  : "Pide a Administración que configure tu registro de tarea."}
+              </p>
+              <Button aria-describedby={startHelpId} className="min-h-11 w-full shrink-0 sm:w-fit" disabled={pending || !canStart} type="submit">
+                {pending ? <LoaderCircleIcon aria-hidden="true" className="animate-spin" /> : <PlayCircleIcon aria-hidden="true" />}
+                {pending ? "Marcando hora…" : "Marcar hora de inicio"}
+              </Button>
+            </div>
+            {workspace.activities.length > 0 && (
+              <section className="min-w-0 space-y-2 border-t border-border-subtle pt-3" aria-label="Tareas agendadas">
+                <div className="flex items-center gap-2">
+                  <CalendarDaysIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                  <Label htmlFor="work-log-activity">Tarea agendada <span className="font-normal text-muted-foreground">(opcional)</span></Label>
                 </div>
                 <div className="flex min-w-0 items-center gap-1.5">
                   <div className="min-w-0 flex-1">
@@ -451,57 +475,27 @@ export function WorkLogForm({
                       onValueChange={(value) => form.setValue("activityId", value, { shouldDirty: true, shouldValidate: true })}
                       value={values.activityId} viewerTimezone={workspace.currentUser.timezone} />
                   </div>
-                  {values.activityId && <Button aria-label="Quitar actividad vinculada" disabled={pending} onClick={() => form.setValue("activityId", "", { shouldDirty: true })} size="icon" type="button" variant="ghost"><XIcon aria-hidden="true" /></Button>}
+                  {values.activityId && <Button aria-label="Quitar tarea agendada" disabled={pending} onClick={() => form.setValue("activityId", "", { shouldDirty: true })} size="icon" type="button" variant="ghost"><XIcon aria-hidden="true" /></Button>}
                 </div>
                 <FieldError message={form.formState.errors.activityId?.message} />
-              </section>}
-              {territories.length > 0 && <section className={`min-w-0 py-4 ${!contextual && workspace.activities.length ? "lg:pl-4" : ""}`} aria-label="Jornada sin actividad programada">
-                <div className="mb-3 flex items-start gap-2.5">
-                  <MapPinIcon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-semibold">Jornada sin actividad programada</h3>
-                    <p className="mt-0.5 text-xs text-muted-foreground">Añade intervenciones cuando la jornada esté en curso.</p>
-                  </div>
-                </div>
-                {selectedActivity
-                  ? <Button className="min-h-11 px-2" onClick={() => form.setValue("activityId", "", { shouldDirty: true })} type="button" variant="ghost">Registrar sin actividad</Button>
-                  : <Select disabled={pending} value={territory?.teamId ?? territory?.countryId ?? ""} onValueChange={(value) => setTerritoryId(value ?? "")}>
-                      <SelectTrigger id="work-log-territory" aria-label="Territorio del trabajo" aria-describedby={startHelpId} className="min-h-11 w-full">
-                        <SelectValue placeholder="Selecciona un país o equipo">{territory?.label}</SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {territories.map((option) => <SelectItem key={option.teamId ?? option.countryId} value={option.teamId ?? option.countryId}>{option.label}</SelectItem>)}
-                      </SelectContent>
-                    </Select>}
-              </section>}
-            </div>
-            {selectedActivity && (() => {
-              const schedule = activityOptionSchedule(selectedActivity, workspace.currentUser.timezone);
-              return <div className="mt-4 min-w-0 rounded-lg bg-muted/55 p-3 sm:p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold">Actividad vinculada a la jornada</h3>
-                  <StatusBadge label={selectedActivity.status.name} tone={selectedActivity.status.code === "IN_PROGRESS" ? "warning" : "info"} />
-                </div>
-                <dl aria-label="Contexto de la actividad" className="mt-3 grid min-w-0 gap-x-4 gap-y-2 text-sm min-[360px]:grid-cols-2">
-                  <div className="min-w-0"><dt className="text-xs text-muted-foreground">Cliente</dt><dd className="wrap-anywhere font-medium">{normalizeCustomerDisplayName(selectedActivity.customer?.name) ?? "Sin cliente"}</dd></div>
-                  <div className="min-w-0"><dt className="text-xs text-muted-foreground">Territorio</dt><dd className="wrap-anywhere font-medium">{selectedActivity.country.name}{selectedActivity.team ? ` · ${selectedActivity.team.name}` : ""}</dd></div>
-                  <div className="min-w-0"><dt className="text-xs text-muted-foreground">Horario</dt><dd className="wrap-anywhere font-medium">{formatCivilDate(schedule.start)} · {schedule.label} · {timezoneLabel(selectedActivity.schedulingTimezone ?? workspace.currentUser.timezone)}</dd></div>
-                  <div className="min-w-0"><dt className="text-xs text-muted-foreground">Técnico</dt><dd className="wrap-anywhere font-medium">{selectedActivity.assignedTo?.name || selectedActivity.assignedTo?.email || "Sin asignar"}</dd></div>
-                  {selectedActivity.partNumber && <div className="min-w-0"><dt className="text-xs text-muted-foreground">Referencia</dt><dd className="wrap-anywhere font-medium">{selectedActivity.partNumber}</dd></div>}
-                </dl>
-              </div>;
-            })()}
-            <div className="mt-4 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <p id={startHelpId} aria-live="polite" className="min-w-0 text-sm text-muted-foreground">
-                {selectedActivity || (territory && !values.activityId) ? "El cronómetro comienza al iniciar."
-                  : territories.length ? "Selecciona un territorio o una actividad para continuar."
-                    : "Selecciona la actividad que vas a registrar."}
-              </p>
-              <Button aria-describedby={startHelpId} className="min-h-11 w-full shrink-0 sm:w-fit" disabled={pending || (!selectedActivity && (!territory || Boolean(values.activityId)))} type="submit">
-                {pending ? <LoaderCircleIcon aria-hidden="true" className="animate-spin" /> : <PlayCircleIcon aria-hidden="true" />} {pending ? "Iniciando…" : "Iniciar jornada"}
-              </Button>
-            </div>
+                {selectedActivity && (() => {
+                  const schedule = activityOptionSchedule(selectedActivity, workspace.currentUser.timezone);
+                  return <div className="min-w-0 space-y-1 border-l-2 border-primary/50 pl-3 text-sm">
+                    <p className="font-medium">{normalizeActivityTitle(selectedActivity.title)}</p>
+                    <p className="wrap-anywhere text-muted-foreground">
+                      {[normalizeCustomerDisplayName(selectedActivity.customer?.name), selectedActivity.customerLocation?.name, selectedActivity.machineReference ?? selectedActivity.partNumber].filter(Boolean).join(" · ") || "Puedes añadir los datos después de marcar el inicio."}
+                    </p>
+                    <p className="text-xs text-muted-foreground">{formatCivilDate(schedule.start)} · {schedule.label} · {timezoneLabel(selectedActivity.schedulingTimezone ?? workspace.currentUser.timezone)}</p>
+                  </div>;
+                })()}
+              </section>
+            )}
           </div>
+        )}
+        {active?.status === "IN_PROGRESS" && (
+          <p className="text-sm text-muted-foreground">
+            Inicio · {formatWorkLogDateTime(active.startedAt, active.timezone)}
+          </p>
         )}
         {active?.status === "IN_PROGRESS" ? (
           <WorkLogTimer
@@ -549,11 +543,6 @@ export function WorkLogForm({
               : ""}
           </p>
         ) : null}
-        {active ? (
-          <p className="text-sm font-medium" role="status">
-            {nextStep}
-          </p>
-        ) : null}
       </FormSection>
 
       {active ? (
@@ -562,9 +551,16 @@ export function WorkLogForm({
             <FormSection
               density="compact"
               surface="plain"
-              title={completeWithActivities ? "Resumen general de la jornada" : "Datos del trabajo"}
+              title={completeWithActivities ? "Resumen del registro" : "Datos del trabajo"}
             >
-              <div className="grid min-w-0 gap-3 md:grid-cols-2">
+              {(active.activity?.description || active.activity?.partNumber) && (
+                <details className="border-b border-border-subtle pb-2 text-sm">
+                  <summary className="cursor-pointer font-medium">Trabajo previsto</summary>
+                  {active.activity.partNumber && <p className="mt-2 break-words text-muted-foreground">Referencia · {active.activity.partNumber}</p>}
+                  {active.activity.description && <p className="mt-2 whitespace-pre-wrap text-muted-foreground">{active.activity.description}</p>}
+                </details>
+              )}
+              <div className="grid min-w-0 gap-3 sm:grid-cols-2">
                 <div className="min-w-0 space-y-2">
                   <Label htmlFor="work-log-customer">Cliente</Label>
                   <Select
@@ -599,7 +595,7 @@ export function WorkLogForm({
                     message={form.formState.errors.customerId?.message}
                   />
                 </div>
-                <div className="min-w-0 space-y-2">
+                {!manualLocationOpen && !values.location && selectedCustomer?.locations.length ? <div className="min-w-0 space-y-2">
                   <Label htmlFor="work-log-location">Ubicación</Label>
                   <Select
                     disabled={!selectedCustomer?.locations.length}
@@ -638,7 +634,8 @@ export function WorkLogForm({
                   <FieldError
                     message={form.formState.errors.customerLocationId?.message}
                   />
-                </div>
+                  <Button className="h-auto min-h-8 px-0 text-xs text-muted-foreground" onClick={() => { form.setValue("customerLocationId", "", { shouldDirty: true }); setManualLocationOpen(true); }} size="sm" type="button" variant="ghost">Escribir otra ubicación</Button>
+                </div> : null}
                 <div className="min-w-0 space-y-2">
                   <Label htmlFor="work-log-reference">
                     Modelo o número de serie
@@ -653,12 +650,9 @@ export function WorkLogForm({
                     message={form.formState.errors.machineReference?.message}
                   />
                 </div>
-                <div className="min-w-0 space-y-2">
+                {(manualLocationOpen || Boolean(values.location) || (selectedCustomer && !selectedCustomer.locations.length)) && <div className="min-w-0 space-y-2">
                   <Label htmlFor="work-log-manual-location">
-                    Ubicación manual{" "}
-                    <span className="font-normal text-muted-foreground">
-                      (si no está en catálogo)
-                    </span>
+                    Ubicación
                   </Label>
                   <Input
                     id="work-log-manual-location"
@@ -666,14 +660,15 @@ export function WorkLogForm({
                     {...form.register("location")}
                   />
                   <FieldError message={form.formState.errors.location?.message} />
-                </div>
-                <div className="min-w-0 space-y-2 md:col-span-2">
-                  <Label htmlFor="work-log-description">Descripción</Label>
+                  {Boolean(selectedCustomer?.locations.length) && <Button className="h-auto min-h-8 px-0 text-xs text-muted-foreground" onClick={() => { form.setValue("location", "", { shouldDirty: true }); setManualLocationOpen(false); }} size="sm" type="button" variant="ghost">Elegir ubicación del cliente</Button>}
+                </div>}
+                <div className="min-w-0 space-y-2 sm:col-span-2">
+                  <Label htmlFor="work-log-description">Descripción del trabajo realizado</Label>
                   <Textarea
                     aria-invalid={Boolean(form.formState.errors.description)}
                     className="min-h-28"
                     id="work-log-description"
-                    placeholder="Describe las actividades, revisiones y resultados de la tarea"
+                    placeholder="Describe el trabajo, las revisiones y los resultados"
                     {...form.register("description")}
                   />
                   <FieldError
@@ -683,7 +678,7 @@ export function WorkLogForm({
               </div>
             </FormSection>
           </fieldset>
-          <section aria-label="Evidencia de la jornada" className="min-w-0 border-t border-border py-4">
+          <section aria-label="Adjuntos del registro" className="min-w-0 border-t border-border py-4">
             <WorkLogAttachments
               attachments={active.attachments}
               onChange={(ids) => form.setValue("attachmentIds", ids, { shouldDirty: true, shouldValidate: true })}
@@ -706,7 +701,7 @@ export function WorkLogForm({
               type="button"
               variant="ghost"
             >
-              <Link2OffIcon /> Desvincular actividad
+              <Link2OffIcon /> Desvincular tarea agendada
             </Button>
           ) : null}
           {active.capabilities.canCancel ? (
@@ -716,7 +711,7 @@ export function WorkLogForm({
               type="button"
               variant="ghost"
             >
-              <XCircleIcon /> Cancelar jornada
+              <XCircleIcon /> Cancelar registro
             </Button>
           ) : null}
         </div>
@@ -725,65 +720,60 @@ export function WorkLogForm({
       {canSave ||
       canFinish ||
       canComplete ? (
-        <FormActions className={contextual ? "bottom-0 mx-0 flex-col! sm:flex-row! sm:items-center xl:col-span-2" : "bottom-[calc(4.5rem+env(safe-area-inset-bottom))] mx-0 flex-col! md:bottom-0 sm:flex-row! sm:items-center xl:col-span-2"}>
-          {hasUnsavedChanges && <p className="flex items-center justify-center text-xs text-muted-foreground sm:mr-auto sm:justify-start" role="status">Cambios sin guardar</p>}
+        <FormActions className={contextual ? "bottom-0 mx-0 flex-nowrap! sm:items-center" : "bottom-[calc(4.5rem+env(safe-area-inset-bottom))] mx-0 flex-nowrap! md:bottom-0 sm:items-center"}>
+          {hasUnsavedChanges && <p className="sr-only" role="status">Cambios sin guardar</p>}
           {canSave ? (
-            <Button disabled={pending} type="submit" variant="outline">
-              <Clock3Icon /> Guardar borrador
+            <Button aria-label="Guardar como borrador" className="min-w-0 shrink! px-2.5 sm:px-4" disabled={pending} type="submit" variant="outline">
+              <Clock3Icon className="hidden sm:inline" /> <span className="sm:hidden">Borrador</span><span className="hidden sm:inline">Guardar como borrador</span>
             </Button>
           ) : null}
           {canFinish ? (
             <Button
+              aria-label="Marcar hora de finalización"
+              className="min-w-0 flex-1! px-2.5 sm:flex-none! sm:px-4"
               disabled={pending}
               onClick={() => setFinishOpen(true)}
               type="button"
             >
-              <SquareIcon /> Marcar finalización
+              <SquareIcon className="hidden sm:inline" /> <span className="sm:hidden">Marcar hora de fin</span><span className="hidden sm:inline">Marcar hora de finalización</span>
             </Button>
           ) : null}
           {canComplete ? (
             <Button disabled={pending || !completionReady} type="submit">
-              <CheckCircle2Icon /> Completar registro
+              <CheckCircle2Icon /> Guardar registro de tarea
             </Button>
           ) : null}
         </FormActions>
       ) : null}
 
       <ConfirmActionDialog
-        confirmLabel="Marcar finalización"
+        confirmLabel="Marcar hora de finalización"
         description="La hora de finalización se tomará del servidor y ya no podrá modificarse. Después podrás completar los datos del registro."
         destructive
         onConfirm={() => {
           setFinishOpen(false);
-          if (active)
-            run(
-              () =>
-                finishWorkLog({ workLogId: active.id, source: active.source }),
-              "Finalización marcada",
-            );
+          finish();
         }}
         onOpenChange={setFinishOpen}
         open={finishOpen}
-        title="¿Marcar finalización?"
+        title="¿Marcar hora de finalización?"
       />
       <ConfirmActionDialog
         confirmLabel="Desvincular"
-        description="La jornada y sus evidencias se conservarán. La actividad volverá al estado previo salvo que un administrador haya fijado un override manual."
+        description="El registro y sus evidencias se conservarán. La tarea recuperará el estado previo, salvo si se fijó un estado manual."
         destructive
         onConfirm={unlink}
         onOpenChange={setUnlinkOpen}
         open={unlinkOpen}
-        title="¿Desvincular actividad?"
+        title="¿Desvincular tarea agendada?"
       />
 
       <Dialog onOpenChange={setCancelOpen} open={cancelOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>¿Cancelar jornada?</DialogTitle>
+            <DialogTitle>¿Cancelar registro?</DialogTitle>
             <DialogDescription>
-              La jornada conservará evidencia e historial, liberará la jornada
-              activa y se desvinculará de la actividad. Indica el motivo para la
-              auditoría.
+              El registro conservará los adjuntos y el historial. Indica el motivo de la cancelación.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -793,7 +783,7 @@ export function WorkLogForm({
             <Textarea
               id="work-log-cancel-reason"
               onChange={(event) => setCancelReason(event.target.value)}
-              placeholder="Ej. Jornada iniciada por error"
+              placeholder="Ej. Inicio marcado por error"
               value={cancelReason}
             />
           </div>
@@ -811,12 +801,13 @@ export function WorkLogForm({
               type="button"
               variant="destructive"
             >
-              Cancelar jornada
+              Cancelar registro
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </form>
+    {active?.source === "CALENDAR" && <JourneyActivities key={active.id} journey={active} catalog={workspace.journeyActivityCatalog} customers={workspace.customers} onRefresh={onRefresh} />}
     </>
   );
 }

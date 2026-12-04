@@ -1,7 +1,16 @@
 "use client";
 
-import { activityCivilDay, calendarCivilDay, pickerCivilDay } from "@/lib/dates/activity-time";
-import { addCivilDays, civilDateAt, effectiveTimezone, zonedTime } from "@/lib/dates/timezone";
+import {
+  activityCivilDay,
+  calendarCivilDay,
+  pickerCivilDay,
+} from "@/lib/dates/activity-time";
+import {
+  addCivilDays,
+  civilDateAt,
+  effectiveTimezone,
+  zonedTime,
+} from "@/lib/dates/timezone";
 
 import { useClientReady } from "@/hooks/use-client-ready";
 
@@ -32,10 +41,21 @@ import {
   XIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useOptimistic, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useOptimistic,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 
-import { changeActivityStatus, findAgendaActivities } from "@/app/actions/activities";
+import {
+  changeActivityStatus,
+  findAgendaActivities,
+} from "@/app/actions/activities";
 import { CollectionPagination } from "@/components/product/collection-pagination";
 import {
   ResponsiveDateRangePicker,
@@ -75,7 +95,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { ActivityDetailPanel } from "@/features/activities/activity-detail-panel";
 import { ActivityFormPanel } from "@/features/activities/activity-form-panel";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -169,13 +193,14 @@ function WorkLogIndicator({ activity }: { activity: ActivityPresentation }) {
     activity.workLog.status,
     activity.workLog.sync.isOutOfSync,
   );
-  const toneClass = indicator.tone === "danger"
-    ? "status-danger"
-    : indicator.tone === "success"
-      ? "status-success"
-      : indicator.tone === "warning"
-        ? "status-warning"
-        : "status-subtle";
+  const toneClass =
+    indicator.tone === "danger"
+      ? "status-danger"
+      : indicator.tone === "success"
+        ? "status-success"
+        : indicator.tone === "warning"
+          ? "status-warning"
+          : "status-subtle";
   return (
     <Tooltip>
       <TooltipTrigger
@@ -229,7 +254,7 @@ function ActivityActions({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuLabel>Mover actividad</DropdownMenuLabel>
+              <DropdownMenuLabel>Mover tarea</DropdownMenuLabel>
               {statuses.map((status) => (
                 <DropdownMenuItem
                   disabled={status.id === activity.status.id}
@@ -315,12 +340,14 @@ function ActivityCard({
           type="button"
           variant="ghost"
         >
-          <span className="line-clamp-2 max-w-full break-words font-medium leading-snug">
+          <span className="line-clamp-2 max-w-full wrap-break-word font-medium leading-snug">
             {normalizeActivityTitle(activity.title)}
           </span>
           <span className="mt-1 block text-xs text-muted-foreground">
-            {activity.allDay ? activityCivilDay(activity, timezone) + " · Todo el día" : formatActivityDateTime(activity.startsAt, timezone)} ·{" "}
-            {formatDuration(activity)}
+            {activity.allDay
+              ? activityCivilDay(activity, timezone) + " · Todo el día"
+              : formatActivityDateTime(activity.startsAt, timezone)}{" "}
+            · {formatDuration(activity)}
           </span>
         </Button>
         <div className="flex items-center gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
@@ -329,7 +356,7 @@ function ActivityCard({
             {technicianName(activity)}
           </span>
           <span className="font-mono text-[0.6875rem]">
-            {activity.country.code}
+            {activity.customer?.name ?? "Sin cliente"}
           </span>
         </div>
       </CardContent>
@@ -373,8 +400,8 @@ function StatusColumn({
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {activities.length === 1
-              ? "1 actividad"
-              : `${activities.length} actividades`}
+              ? "1 tarea"
+              : `${activities.length} tareas`}
           </p>
         </div>
         <StatusBadge
@@ -395,7 +422,7 @@ function StatusColumn({
         ))}
         {!activities.length ? (
           <div className="kanban-empty-dropzone grid min-h-20 place-items-center rounded-lg border border-dashed px-4 text-center text-xs text-muted-foreground">
-            Arrastra una actividad aquí
+            Arrastra una tarea aquí
           </div>
         ) : null}
       </div>
@@ -417,10 +444,13 @@ function ActivityKanban({
   timezone: string;
 }) {
   const isMobile = useIsMobile();
-  const [mobileStatusId, setMobileStatusId] = useState(() =>
-    statuses.find((item) => activities.some((activity) => activity.status.id === item.id))?.id
-      ?? statuses[0]?.id
-      ?? "",
+  const [mobileStatusId, setMobileStatusId] = useState(
+    () =>
+      statuses.find((item) =>
+        activities.some((activity) => activity.status.id === item.id),
+      )?.id ??
+      statuses[0]?.id ??
+      "",
   );
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
@@ -438,21 +468,50 @@ function ActivityKanban({
   }
 
   if (isMobile) {
-    const selectedStatus = statuses.find((item) => item.id === mobileStatusId) ?? statuses[0];
-    const selectedActivities = activities.filter((activity) => activity.status.id === selectedStatus?.id);
+    const selectedStatus =
+      statuses.find((item) => item.id === mobileStatusId) ?? statuses[0];
+    const selectedActivities = activities.filter(
+      (activity) => activity.status.id === selectedStatus?.id,
+    );
     return (
       <div className="min-w-0 space-y-3">
-        <Select onValueChange={(value) => setMobileStatusId(value ?? "")} value={selectedStatus?.id ?? ""}>
-          <SelectTrigger aria-label="Estado a mostrar" className="min-h-11 w-full min-w-0">
+        <Select
+          onValueChange={(value) => setMobileStatusId(value ?? "")}
+          value={selectedStatus?.id ?? ""}
+        >
+          <SelectTrigger
+            aria-label="Estado a mostrar"
+            className="min-h-11 w-full min-w-0"
+          >
             <SelectValue>{selectedStatus?.name}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {statuses.map((status) => <SelectItem key={status.id} value={status.id}>{status.name}</SelectItem>)}
+            {statuses.map((status) => (
+              <SelectItem key={status.id} value={status.id}>
+                {status.name}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
-        <section aria-label={`Actividades ${selectedStatus?.name ?? "por estado"}`} className="space-y-2">
-          {selectedActivities.map((activity) => <ActivityCard timezone={timezone} activity={activity} key={activity.id} onMove={onMove} onOpen={onOpen} statuses={statuses} />)}
-          {!selectedActivities.length ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No hay actividades en este estado.</p> : null}
+        <section
+          aria-label={`Tareas ${selectedStatus?.name ?? "por estado"}`}
+          className="space-y-2"
+        >
+          {selectedActivities.map((activity) => (
+            <ActivityCard
+              timezone={timezone}
+              activity={activity}
+              key={activity.id}
+              onMove={onMove}
+              onOpen={onOpen}
+              statuses={statuses}
+            />
+          ))}
+          {!selectedActivities.length ? (
+            <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+              No hay tareas en este estado.
+            </p>
+          ) : null}
         </section>
       </div>
     );
@@ -511,41 +570,107 @@ function ActivityList({
 
   return (
     <div className="space-y-5">
-      {(newestFirst ? [...groups.entries()].reverse() : [...groups.entries()]).map(([date, groupedActivities]) => (
-        <section className="@container/agenda" aria-labelledby={`agenda-date-${date}`} key={date}>
-          <h2 aria-label={agendaDateFormatter.format(new Date(`${date}T12:00:00Z`))} className="border-b border-border pb-2 font-display" id={`agenda-date-${date}`}>
+      {(newestFirst
+        ? [...groups.entries()].reverse()
+        : [...groups.entries()]
+      ).map(([date, groupedActivities]) => (
+        <section
+          className="@container/agenda"
+          aria-labelledby={`agenda-date-${date}`}
+          key={date}
+        >
+          <h2
+            aria-label={agendaDateFormatter.format(
+              new Date(`${date}T12:00:00Z`),
+            )}
+            className="border-b border-border pb-2 font-display"
+            id={`agenda-date-${date}`}
+          >
             <time dateTime={date} className="flex items-center gap-2">
-              <span className="text-3xl font-bold tracking-tight tabular-nums">{Number(date.slice(-2))}</span>
+              <span className="text-3xl font-bold tracking-tight tabular-nums">
+                {Number(date.slice(-2))}
+              </span>
               <span className="flex flex-col text-xs leading-tight">
-                <span className="font-semibold capitalize">{agendaWeekdayFormatter.format(new Date(`${date}T12:00:00Z`))}</span>
-                <span className="text-muted-foreground">{agendaMonthFormatter.format(new Date(`${date}T12:00:00Z`))}</span>
+                <span className="font-semibold capitalize">
+                  {agendaWeekdayFormatter.format(new Date(`${date}T12:00:00Z`))}
+                </span>
+                <span className="text-muted-foreground">
+                  {agendaMonthFormatter.format(new Date(`${date}T12:00:00Z`))}
+                </span>
               </span>
             </time>
           </h2>
           <div className="divide-y divide-border-subtle">
             {groupedActivities.map((activity) => (
-              <article className="flex min-w-0 items-start gap-1 py-3 md:gap-4" key={activity.id}>
-                <Button className="h-auto min-h-11 min-w-0 flex-1 items-start justify-start gap-3 whitespace-normal p-0 text-left hover:bg-transparent" onClick={() => onOpen(activity)} type="button" variant="ghost">
+              <article
+                className="flex min-w-0 items-start gap-1 py-3 md:gap-4"
+                key={activity.id}
+              >
+                <Button
+                  className="h-auto min-h-11 min-w-0 flex-1 items-start justify-start gap-3 whitespace-normal p-0 text-left hover:bg-transparent"
+                  onClick={() => onOpen(activity)}
+                  type="button"
+                  variant="ghost"
+                >
                   <span className="w-12 shrink-0 pt-0.5 text-xs leading-5 tabular-nums md:w-16">
-                    {activity.allDay ? "Todo el día" : <>
-                      <time className="block font-semibold" dateTime={activity.startsAt}>{zonedTime(activity.startsAt, timezone)}</time>
-                      <time className="block text-muted-foreground" dateTime={activity.endsAt}>{zonedTime(activity.endsAt, timezone)}</time>
-                    </>}
+                    {activity.allDay ? (
+                      "Todo el día"
+                    ) : (
+                      <>
+                        <time
+                          className="block font-semibold"
+                          dateTime={activity.startsAt}
+                        >
+                          {zonedTime(activity.startsAt, timezone)}
+                        </time>
+                        <time
+                          className="block text-muted-foreground"
+                          dateTime={activity.endsAt}
+                        >
+                          {zonedTime(activity.endsAt, timezone)}
+                        </time>
+                      </>
+                    )}
                   </span>
                   <span className="min-w-0 flex-1 @min-[54rem]/agenda:grid @min-[54rem]/agenda:grid-cols-[minmax(10rem,2fr)_minmax(8rem,1fr)_minmax(8rem,1fr)_minmax(9rem,1fr)] @min-[54rem]/agenda:items-start @min-[54rem]/agenda:gap-4">
-                    <span className="block line-clamp-2 wrap-anywhere font-semibold leading-snug" title={normalizeActivityTitle(activity.title) ?? undefined}>{normalizeActivityTitle(activity.title)}</span>
-                    <span className="mt-1 block wrap-anywhere text-xs leading-5 text-muted-foreground @min-[54rem]/agenda:mt-0 @min-[54rem]/agenda:text-sm">
-                      {activity.customer ? normalizeCustomerDisplayName(activity.customer.name) : <span className="hidden @min-[54rem]/agenda:inline">Sin cliente</span>}
+                    <span
+                      className="block line-clamp-2 wrap-anywhere font-semibold leading-snug"
+                      title={
+                        normalizeActivityTitle(activity.title) ?? undefined
+                      }
+                    >
+                      {normalizeActivityTitle(activity.title)}
                     </span>
-                    <span className="block wrap-anywhere text-xs leading-5 @min-[54rem]/agenda:text-sm">{technicianName(activity)}</span>
+                    <span className="mt-1 block wrap-anywhere text-xs leading-5 text-muted-foreground @min-[54rem]/agenda:mt-0 @min-[54rem]/agenda:text-sm">
+                      {activity.customer ? (
+                        normalizeCustomerDisplayName(activity.customer.name)
+                      ) : (
+                        <span className="hidden @min-[54rem]/agenda:inline">
+                          Sin cliente
+                        </span>
+                      )}
+                    </span>
+                    <span className="block wrap-anywhere text-xs leading-5 @min-[54rem]/agenda:text-sm">
+                      {technicianName(activity)}
+                    </span>
                     <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 @min-[54rem]/agenda:mt-0">
-                      <StatusBadge label={activity.status.name} tone={statusTone(activity.status.code)} />
-                      <span className="text-xs text-muted-foreground">Prioridad {activity.priority.name.toLocaleLowerCase()}</span>
+                      <StatusBadge
+                        label={activity.status.name}
+                        tone={statusTone(activity.status.code)}
+                      />
+                      <span className="text-xs text-muted-foreground">
+                        Prioridad {activity.priority.name.toLocaleLowerCase()}
+                      </span>
                       <WorkLogIndicator activity={activity} />
                     </span>
                   </span>
                 </Button>
-                <ActivityActions activity={activity} onMove={onMove} onOpen={onOpen} statuses={statuses} />
+                <ActivityActions
+                  activity={activity}
+                  onMove={onMove}
+                  onOpen={onOpen}
+                  statuses={statuses}
+                />
               </article>
             ))}
           </div>
@@ -556,9 +681,20 @@ function ActivityList({
 }
 
 // Match the timezone already used by activity details and date/time formatting.
-const agendaDateFormatter = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-const agendaWeekdayFormatter = new Intl.DateTimeFormat("es-ES", { weekday: "long", timeZone: "UTC" });
-const agendaMonthFormatter = new Intl.DateTimeFormat("es-ES", { month: "long", timeZone: "UTC" });
+const agendaDateFormatter = new Intl.DateTimeFormat("es-ES", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  timeZone: "UTC",
+});
+const agendaWeekdayFormatter = new Intl.DateTimeFormat("es-ES", {
+  weekday: "long",
+  timeZone: "UTC",
+});
+const agendaMonthFormatter = new Intl.DateTimeFormat("es-ES", {
+  month: "long",
+  timeZone: "UTC",
+});
 function FilterSelect({
   allLabel,
   className,
@@ -576,7 +712,10 @@ function FilterSelect({
 }) {
   return (
     <Select onValueChange={(next) => onChange(next ?? "ALL")} value={value}>
-      <SelectTrigger aria-label={label} className={cn("min-h-11 w-full min-w-0 xl:min-h-8", className)}>
+      <SelectTrigger
+        aria-label={label}
+        className={cn("min-h-11 w-full min-w-0 xl:min-h-8", className)}
+      >
         <SelectValue>
           {value === "ALL"
             ? allLabel
@@ -598,6 +737,7 @@ function FilterSelect({
 type AgendaHistoryFilters = {
   query: string;
   country: string;
+  customer?: string;
   technician: string;
   status: string;
   priority: string;
@@ -607,7 +747,12 @@ type AgendaHistoryFilters = {
 };
 
 const defaultAgendaFilters: AgendaHistoryFilters = {
-  query: "", country: "ALL", technician: "ALL", status: "ALL", priority: "ALL", quickFilter: "all",
+  query: "",
+  country: "ALL",
+  technician: "ALL",
+  status: "ALL",
+  priority: "ALL",
+  quickFilter: "all",
 };
 const agendaFiltersEvent = "imada:agenda-filters";
 function subscribeAgendaFilters(listener: () => void) {
@@ -619,61 +764,162 @@ function subscribeAgendaFilters(listener: () => void) {
   };
 }
 function readAgendaFilters() {
-  try { return sessionStorage.getItem("imada:agenda:" + window.location.pathname + window.location.search) ?? undefined; } catch { return window.history.state?.imadaAgenda as string | undefined; }
+  try {
+    return (
+      sessionStorage.getItem(
+        "imada:agenda:" + window.location.pathname + window.location.search,
+      ) ?? undefined
+    );
+  } catch {
+    return window.history.state?.imadaAgenda as string | undefined;
+  }
 }
-function serverAgendaFilters() { return undefined; }
+function serverAgendaFilters() {
+  return undefined;
+}
 
-export function AgendaView({ embedded = false, initialActivityId, leadingContent, model }: AgendaViewProps) {
+export function AgendaView({
+  embedded = false,
+  initialActivityId,
+  leadingContent,
+  model,
+}: AgendaViewProps) {
   const timezone = effectiveTimezone(model.viewerTimezone);
+  const personalAgenda = model.showTechnicians === false;
   const router = useRouter();
   const [isPersisting, startPersisting] = useTransition();
   const searchReady = useClientReady();
-  const [localFilters, setLocalFilters] = useState(defaultAgendaFilters);
-  const historyFilters = useSyncExternalStore(subscribeAgendaFilters, readAgendaFilters, serverAgendaFilters);
+  const [localFilters, setLocalFilters] = useState<AgendaHistoryFilters>(
+    () => ({
+      ...defaultAgendaFilters,
+      quickFilter: personalAgenda ? "mine" : defaultAgendaFilters.quickFilter,
+    }),
+  );
+  const historyFilters = useSyncExternalStore(
+    subscribeAgendaFilters,
+    readAgendaFilters,
+    serverAgendaFilters,
+  );
   const filters = useMemo(
-    () => embedded && historyFilters ? JSON.parse(historyFilters) as AgendaHistoryFilters : localFilters,
+    () =>
+      embedded && historyFilters
+        ? (JSON.parse(historyFilters) as AgendaHistoryFilters)
+        : localFilters,
     [embedded, historyFilters, localFilters],
   );
-  const { query, country, technician, status, priority, quickFilter, from, to } = filters;
-  const dateRange = useMemo(() => from === undefined ? undefined : {
-    from: new Date(from), to: to === undefined ? undefined : new Date(to),
-  }, [from, to]);
-  const globalSearch = Boolean(model.supportsServerSearch && query.trim());
+  const {
+    query,
+    country,
+    customer,
+    technician,
+    status,
+    priority,
+    quickFilter,
+    from,
+    to,
+  } = filters;
+  const dateRange = useMemo(
+    () =>
+      from === undefined
+        ? undefined
+        : {
+            from: new Date(from),
+            to: to === undefined ? undefined : new Date(to),
+          },
+    [from, to],
+  );
+  const globalSearch = Boolean(
+    model.supportsServerSearch &&
+    (query.trim() ||
+      customer ||
+      quickFilter === "mine" ||
+      quickFilter === "today"),
+  );
   const searchKey = JSON.stringify(filters);
   const [position, setPosition] = useState({ key: "", page: 1 });
   const searchPage = position.key === searchKey ? position.page : 1;
   const [searchRevision, retrySearch] = useState(0);
   const [search, setSearch] = useState<{
-    key: string; page: number; revision: number; overview: ActivityPresentation[];
+    key: string;
+    page: number;
+    revision: number;
+    overview: ActivityPresentation[];
     result: Awaited<ReturnType<typeof findAgendaActivities>>;
   }>();
-  const matchingSearch = search?.key === searchKey && search.page === searchPage &&
-    search.revision === searchRevision && search.overview === model.activities ? search.result : undefined;
-  const searchResults = globalSearch && matchingSearch?.success ? matchingSearch : undefined;
+  const matchingSearch =
+    search?.key === searchKey &&
+    search.page === searchPage &&
+    search.revision === searchRevision &&
+    search.overview === model.activities
+      ? search.result
+      : undefined;
+  const searchResults =
+    globalSearch && matchingSearch?.success ? matchingSearch : undefined;
   const searchPending = globalSearch && !matchingSearch;
 
   useEffect(() => {
     if (!globalSearch) return;
     let cancelled = false;
-    const start = dateRange?.from ? calendarCivilDay(pickerCivilDay(dateRange.from), timezone) : undefined;
-    const end = dateRange?.to ? calendarCivilDay(addCivilDays(pickerCivilDay(dateRange.to), 1), timezone) : undefined;
-    const settle = (result: Awaited<ReturnType<typeof findAgendaActivities>>) => {
-      if (!cancelled) setSearch({ key: searchKey, page: searchPage, revision: searchRevision, overview: model.activities, result });
+    const start = dateRange?.from
+      ? calendarCivilDay(pickerCivilDay(dateRange.from), timezone)
+      : undefined;
+    const end = dateRange?.to
+      ? calendarCivilDay(
+          addCivilDays(pickerCivilDay(dateRange.to), 1),
+          timezone,
+        )
+      : undefined;
+    const settle = (
+      result: Awaited<ReturnType<typeof findAgendaActivities>>,
+    ) => {
+      if (!cancelled)
+        setSearch({
+          key: searchKey,
+          page: searchPage,
+          revision: searchRevision,
+          overview: model.activities,
+          result,
+        });
     };
     const timer = setTimeout(() => {
       findAgendaActivities({
-        query: query.trim(), country: country === "ALL" ? undefined : country,
-        technician: technician === "ALL" ? undefined : technician, status: status === "ALL" ? undefined : status,
-        priority: priority === "ALL" ? undefined : priority, quickFilter,
-        from: start?.getTime(), to: end ? end.getTime() - 1 : undefined, page: searchPage,
+        query: query.trim(),
+        country: country === "ALL" ? undefined : country,
+        customer,
+        technician: technician === "ALL" ? undefined : technician,
+        status: status === "ALL" ? undefined : status,
+        priority: priority === "ALL" ? undefined : priority,
+        quickFilter,
+        from: start?.getTime(),
+        to: end ? end.getTime() - 1 : undefined,
+        page: searchPage,
       }).then(settle, () => settle({ success: false }));
     }, 250);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [country, dateRange, globalSearch, model.activities, priority, query, quickFilter, searchKey, searchPage, searchRevision, status, technician, timezone]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    country,
+    customer,
+    dateRange,
+    globalSearch,
+    model.activities,
+    priority,
+    query,
+    quickFilter,
+    searchKey,
+    searchPage,
+    searchRevision,
+    status,
+    technician,
+    timezone,
+  ]);
 
   const [activities, applyOptimisticStatus] = useOptimistic(
-    globalSearch ? searchResults?.activities ?? [] : model.activities,
-    (current, update: { activityId: string; status: ActivityCatalogItem }) => applyAgendaStatus(current, update.activityId, update.status),
+    globalSearch ? (searchResults?.activities ?? []) : model.activities,
+    (current, update: { activityId: string; status: ActivityCatalogItem }) =>
+      applyAgendaStatus(current, update.activityId, update.status),
   );
 
   function updateFilters(patch: Partial<AgendaHistoryFilters>) {
@@ -682,8 +928,18 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
       setLocalFilters(next);
       return;
     }
-    try { sessionStorage.setItem("imada:agenda:" + window.location.pathname + window.location.search, JSON.stringify(next)); } catch { /* Session storage may be restricted. */ }
-    window.history.replaceState({ ...window.history.state, imadaAgenda: JSON.stringify(next) }, "");
+    try {
+      sessionStorage.setItem(
+        "imada:agenda:" + window.location.pathname + window.location.search,
+        JSON.stringify(next),
+      );
+    } catch {
+      /* Session storage may be restricted. */
+    }
+    window.history.replaceState(
+      { ...window.history.state, imadaAgenda: JSON.stringify(next) },
+      "",
+    );
     window.dispatchEvent(new Event(agendaFiltersEvent));
   }
   const view = useSyncExternalStore(
@@ -692,9 +948,12 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
     getServerAgendaViewSnapshot,
   );
   const [formOpen, setFormOpen] = useState(false);
-  const [editingActivity, setEditingActivity] = useState<ActivityPresentation | null>(null);
+  const [editingActivity, setEditingActivity] =
+    useState<ActivityPresentation | null>(null);
   const [detailOpen, setDetailOpen] = useState(Boolean(initialActivityId));
-  const [selectedId, setSelectedId] = useState<string | null>(initialActivityId ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialActivityId ?? null,
+  );
 
   const operationalStatuses = useMemo(
     () => model.statuses.filter((item) => item.code !== "CANCELLED"),
@@ -713,47 +972,90 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
         !normalized ||
         [
           activity.title,
-          activity.country.name,
-          activity.country.code,
           activity.customer?.name ?? "",
           technicianName(activity),
         ].some((value) => value.toLocaleLowerCase().includes(normalized));
       return (
         matchesQuery &&
         (country === "ALL" || activity.country.id === country) &&
+        (!customer || activity.customer?.id === customer) &&
         (technician === "ALL" || activity.assignedTo?.id === technician) &&
         (status === "ALL" || activity.status.id === status) &&
         (priority === "ALL" || activity.priority.id === priority) &&
-        matchesAgendaQuickFilter(activity, quickFilter, model.currentUserId, new Date(), timezone) &&
+        matchesAgendaQuickFilter(
+          activity,
+          quickFilter,
+          model.currentUserId,
+          new Date(),
+          timezone,
+        ) &&
         (!from || startsAt >= from) &&
         (!to || startsAt <= to)
       );
     });
-  }, [country, dateRange, globalSearch, model.currentUserId, operationalActivities, priority, query, quickFilter, status, technician, timezone]);
+  }, [
+    country,
+    customer,
+    dateRange,
+    globalSearch,
+    model.currentUserId,
+    operationalActivities,
+    priority,
+    query,
+    quickFilter,
+    status,
+    technician,
+    timezone,
+  ]);
 
   const selectedActivity =
     activities.find((activity) => activity.id === selectedId) ??
-      model.activities.find((activity) => activity.id === selectedId) ?? null;
+    model.activities.find((activity) => activity.id === selectedId) ??
+    null;
   const today = civilDateAt(new Date(), timezone);
-  const todayCount = operationalActivities.filter(activity => activityCivilDay(activity, timezone) === today).length;
-  const quickFilters: { count: number; label: string; value: AgendaQuickFilter }[] = [
+  const todayCount = operationalActivities.filter(
+    (activity) => activityCivilDay(activity, timezone) === today,
+  ).length;
+  const quickFilters: {
+    count: number;
+    label: string;
+    value: AgendaQuickFilter;
+  }[] = [
     { count: todayCount, label: "Hoy", value: "today" },
     {
-      count: operationalActivities.filter((activity) => activity.assignedTo?.id === model.currentUserId).length,
-      label: "Mis actividades",
+      count: operationalActivities.filter(
+        (activity) => activity.assignedTo?.id === model.currentUserId,
+      ).length,
+      label: "Mis tareas",
       value: "mine",
     },
-    ...(operationalActivities.some((activity) => activity.capabilities.canUpdate)
-      ? [{ count: operationalActivities.filter((activity) => !activity.assignedTo).length, label: "Sin asignar", value: "unassigned" as const }]
+    ...(operationalActivities.some(
+      (activity) => activity.capabilities.canUpdate,
+    )
+      ? [
+          {
+            count: operationalActivities.filter(
+              (activity) => !activity.assignedTo,
+            ).length,
+            label: "Sin asignar",
+            value: "unassigned" as const,
+          },
+        ]
       : []),
     {
-      count: operationalActivities.filter((activity) => activity.status.code !== "COMPLETED" && activity.status.code !== "CANCELLED").length,
+      count: operationalActivities.filter(
+        (activity) =>
+          activity.status.code !== "COMPLETED" &&
+          activity.status.code !== "CANCELLED",
+      ).length,
       label: "Pendientes",
       value: "pending",
     },
   ];
   const activeFilterCount =
-    [country, technician, status, priority].filter((item) => item !== "ALL").length +
+    [country, technician, status, priority].filter((item) => item !== "ALL")
+      .length +
+    Number(Boolean(customer)) +
     (dateRange?.from ? 1 : 0);
 
   function setPreferredView(nextView: AgendaViewMode) {
@@ -762,7 +1064,14 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
   }
 
   function clearFilters() {
-    updateFilters({ ...defaultAgendaFilters, query, from: undefined, to: undefined });
+    updateFilters({
+      ...defaultAgendaFilters,
+      quickFilter: personalAgenda ? "mine" : "all",
+      query,
+      customer: undefined,
+      from: undefined,
+      to: undefined,
+    });
   }
 
   function openDetail(activity: ActivityPresentation) {
@@ -787,109 +1096,166 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
       });
       if (!result.success) {
         toast.error("No se pudo cambiar el estado", {
-          description: "Se restauró la actividad a su columna anterior.",
+          description: "Se restauró la tarea a su columna anterior.",
         });
         return;
       }
 
       toast.success("Estado actualizado", {
-        description: `La actividad ahora está ${nextStatus.name.toLocaleLowerCase()}.`,
+        description: `La tarea ahora está ${nextStatus.name.toLocaleLowerCase()}.`,
       });
       router.refresh();
     });
   }
 
-  const hasFilters = globalSearch || Boolean(activeFilterCount || quickFilter !== "all");
-  const emptyTitle = operationalActivities.length || hasFilters
-    ? "No hay actividades para estos filtros"
-    : "Aún no hay actividades";
-  const emptyDescription = operationalActivities.length || hasFilters
-    ? "Ajusta los filtros o limpia la búsqueda para recuperar resultados."
-    : "Crea la primera actividad para comenzar a coordinar al equipo.";
+  const hasFilters =
+    globalSearch || Boolean(activeFilterCount || quickFilter !== "all");
+  const emptyTitle =
+    operationalActivities.length || hasFilters
+      ? "No hay tareas para estos filtros"
+      : "Aún no hay tareas";
+  const emptyDescription =
+    operationalActivities.length || hasFilters
+      ? "Ajusta los filtros o limpia la búsqueda para recuperar resultados."
+      : "Crea la primera tarea para comenzar a coordinar al equipo.";
 
   const filterControls = (
     <>
+      {model.showTechnicians !== false && (
+        <FilterSelect
+          allLabel="Todos los técnicos"
+          items={model.technicians.map((item) => ({
+            id: item.id,
+            label: item.name || item.email || "Sin nombre",
+          }))}
+          label="Todos los técnicos"
+          onChange={(technician) => updateFilters({ technician })}
+          value={technician}
+        />
+      )}
       <FilterSelect
-        allLabel="Todos los países"
-        items={model.countries.map((item) => ({ id: item.id, label: item.name }))}
-        label="Todos los países"
-        onChange={(country) => updateFilters({ country })}
-        value={country}
-      />
-      <FilterSelect
-        allLabel="Todos los técnicos"
-        items={model.technicians.map((item) => ({ id: item.id, label: item.name || item.email || "Sin nombre" }))}
-        label="Todos los técnicos"
-        onChange={(technician) => updateFilters({ technician })}
-        value={technician}
+        allLabel="Todos los clientes"
+        items={(model.customers ?? []).map((item) => ({
+          id: item.id,
+          label: normalizeCustomerDisplayName(item.name) ?? item.name,
+        }))}
+        label="Todos los clientes"
+        onChange={(value) =>
+          updateFilters({ customer: value === "ALL" ? undefined : value })
+        }
+        value={customer ?? "ALL"}
       />
       <FilterSelect
         allLabel="Todos los estados"
-        items={operationalStatuses.map((item) => ({ id: item.id, label: item.name }))}
+        items={operationalStatuses.map((item) => ({
+          id: item.id,
+          label: item.name,
+        }))}
         label="Todos los estados"
         onChange={(status) => updateFilters({ status })}
         value={status}
       />
       <FilterSelect
         allLabel="Todas las prioridades"
-        items={model.priorities.map((item) => ({ id: item.id, label: item.name }))}
+        items={model.priorities.map((item) => ({
+          id: item.id,
+          label: item.name,
+        }))}
         label="Todas las prioridades"
         onChange={(priority) => updateFilters({ priority })}
         value={priority}
       />
-      <ResponsiveDateRangePicker className="w-full min-w-0" label="Seleccionar rango de fechas" onChange={(range: DateRange | undefined) => updateFilters({ from: range?.from?.getTime(), to: range?.to?.getTime() })} value={dateRange} />
+      <ResponsiveDateRangePicker
+        className="w-full min-w-0"
+        label="Seleccionar rango de fechas"
+        onChange={(range: DateRange | undefined) =>
+          updateFilters({
+            from: range?.from?.getTime(),
+            to: range?.to?.getTime(),
+          })
+        }
+        value={dateRange}
+      />
     </>
   );
-  const pageCount = searchResults ? Math.ceil(searchResults.total / searchResults.pageSize) : 0;
-  const searchPager = searchResults && pageCount > 1 ? (
-    <CollectionPagination label="Páginas de búsqueda de actividades" page={searchResults.page} pageCount={pageCount}
-      total={searchResults.total} pageSize={searchResults.pageSize} noun="actividades" canNext={searchResults.page < pageCount}
-      onPage={(page) => setPosition({ key: searchKey, page })}
-      onPrevious={() => setPosition({ key: searchKey, page: searchResults.page - 1 })}
-      onNext={() => setPosition({ key: searchKey, page: searchResults.page + 1 })} />
-  ) : null;
+  const pageCount = searchResults
+    ? Math.ceil(searchResults.total / searchResults.pageSize)
+    : 0;
+  const searchPager =
+    searchResults && pageCount > 1 ? (
+      <CollectionPagination
+        label="Páginas de búsqueda de tareas"
+        page={searchResults.page}
+        pageCount={pageCount}
+        total={searchResults.total}
+        pageSize={searchResults.pageSize}
+        noun="tareas"
+        canNext={searchResults.page < pageCount}
+        onPage={(page) => setPosition({ key: searchKey, page })}
+        onPrevious={() =>
+          setPosition({ key: searchKey, page: searchResults.page - 1 })
+        }
+        onNext={() =>
+          setPosition({ key: searchKey, page: searchResults.page + 1 })
+        }
+      />
+    ) : null;
 
   const content = (
     <>
-      {!embedded ? <PageHeader
-        density="compact"
-        actions={
-          model.canCreate ? (
-            <Button
-              className="min-h-11 w-full sm:w-auto"
-              onClick={() => { setEditingActivity(null); setFormOpen(true); }}
-            >
-              <PlusIcon aria-hidden="true" />
-              {agendaMessages.actions.create}
-            </Button>
-          ) : null
-        }
-        description={agendaMessages.description}
-        eyebrow={agendaMessages.eyebrow}
-        meta={
-          isPersisting ? (
-            <span className="text-xs text-muted-foreground">Guardando…</span>
-          ) : null
-        }
-        title={agendaMessages.title}
-      /> : null}
+      {!embedded ? (
+        <PageHeader
+          density="compact"
+          actions={
+            model.canCreate ? (
+              <Button
+                className="min-h-11 w-full sm:w-auto"
+                onClick={() => {
+                  setEditingActivity(null);
+                  setFormOpen(true);
+                }}
+              >
+                <PlusIcon aria-hidden="true" />
+                {agendaMessages.actions.create}
+              </Button>
+            ) : null
+          }
+          description={agendaMessages.description}
+          eyebrow={agendaMessages.eyebrow}
+          meta={
+            isPersisting ? (
+              <span className="text-xs text-muted-foreground">Guardando…</span>
+            ) : null
+          }
+          title={agendaMessages.title}
+        />
+      ) : null}
 
       {leadingContent}
 
       {!embedded ? (
-        <div aria-label="Filtros rápidos" className="flex min-w-0 flex-nowrap gap-2 overflow-x-auto pb-1">
-        {quickFilters.map((filter) => (
-          <Button
-            aria-pressed={quickFilter === filter.value}
-            className="min-h-11 shrink-0 rounded-full px-3 text-xs whitespace-nowrap xl:min-h-8 aria-pressed:bg-primary/15 aria-pressed:text-(--brand-ink)"
-            key={filter.value}
-            onClick={() => updateFilters({ quickFilter: quickFilter === filter.value ? "all" : filter.value })}
-            variant={quickFilter === filter.value ? "secondary" : "ghost"}
-          >
-            {filter.label} <span className="tabular-nums">{filter.count}</span>
-          </Button>
-        ))}
-      </div>
+        <div
+          aria-label="Filtros rápidos"
+          className="flex min-w-0 flex-nowrap gap-2 overflow-x-auto pb-1"
+        >
+          {quickFilters.map((filter) => (
+            <Button
+              aria-pressed={quickFilter === filter.value}
+              className="min-h-11 shrink-0 rounded-full px-3 text-xs whitespace-nowrap xl:min-h-8 aria-pressed:bg-primary/15 aria-pressed:text-(--brand-ink)"
+              key={filter.value}
+              onClick={() =>
+                updateFilters({
+                  quickFilter:
+                    quickFilter === filter.value ? "all" : filter.value,
+                })
+              }
+              variant={quickFilter === filter.value ? "secondary" : "ghost"}
+            >
+              {filter.label}{" "}
+              <span className="tabular-nums">{filter.count}</span>
+            </Button>
+          ))}
+        </div>
       ) : null}
 
       <Tabs
@@ -899,94 +1265,247 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
         value={view}
       >
         {embedded ? (
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2" role="group" aria-label="Herramientas de agenda">
-            <div className="relative min-w-0">
-              <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input disabled={!searchReady} aria-label="Buscar agenda" className="min-h-11 pr-10 pl-9 xl:min-h-9" maxLength={160} onChange={(event) => updateFilters({ query: event.target.value })} placeholder="Buscar agenda" value={query} />
-              {query ? <Button aria-label="Borrar búsqueda" className="absolute inset-y-0 right-0 z-10 my-auto size-11" onClick={() => updateFilters({ query: "" })} size="icon-sm" variant="ghost"><XIcon aria-hidden="true" /></Button> : null}
-            </div>
-            <FilterBar activeCount={activeFilterCount + Number(quickFilter !== "all")} label="Filtros" title="Opciones de Agenda" onReset={clearFilters} progressive>
-              <fieldset className="min-w-0 space-y-2">
-                <legend className="mb-1 text-sm font-semibold">Filtros rápidos</legend>
-                <div className="grid min-w-0 grid-cols-2 gap-1 rounded-xl bg-muted/65 p-1">
-        {quickFilters.map((filter) => (
-          <Button
-            aria-pressed={quickFilter === filter.value}
-            className="min-h-11 min-w-0 justify-between rounded-full px-3 text-xs whitespace-normal xl:min-h-8 aria-pressed:bg-primary/15 aria-pressed:text-(--brand-ink)"
-            key={filter.value}
-            onClick={() => updateFilters({ quickFilter: quickFilter === filter.value ? "all" : filter.value })}
-            variant={quickFilter === filter.value ? "secondary" : "ghost"}
+          <div
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2"
+            role="group"
+            aria-label="Herramientas de agenda"
           >
-            {filter.label} <span className="tabular-nums">{filter.count}</span>
-          </Button>
-        ))}
-      </div>
-              </fieldset>
+            <div className="relative min-w-0">
+              <SearchIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                disabled={!searchReady}
+                aria-label="Buscar agenda"
+                className="min-h-11 pr-10 pl-9 xl:min-h-9"
+                maxLength={160}
+                onChange={(event) =>
+                  updateFilters({ query: event.target.value })
+                }
+                placeholder="Buscar agenda"
+                value={query}
+              />
+              {query ? (
+                <Button
+                  aria-label="Borrar búsqueda"
+                  className="absolute inset-y-0 right-0 z-10 my-auto size-11"
+                  onClick={() => updateFilters({ query: "" })}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <XIcon aria-hidden="true" />
+                </Button>
+              ) : null}
+            </div>
+            <FilterBar
+              activeCount={
+                activeFilterCount +
+                Number(quickFilter !== (personalAgenda ? "mine" : "all"))
+              }
+              label="Filtros"
+              title="Opciones de Agenda"
+              onReset={clearFilters}
+              progressive
+            >
+              {!personalAgenda && (
+                <fieldset className="min-w-0 space-y-2">
+                  <legend className="mb-1 text-sm font-semibold">
+                    Filtros rápidos
+                  </legend>
+                  <div className="grid min-w-0 grid-cols-2 gap-1 rounded-xl bg-muted/65 p-1">
+                    {quickFilters.map((filter) => (
+                      <Button
+                        aria-pressed={quickFilter === filter.value}
+                        className="min-h-11 min-w-0 justify-between rounded-full px-3 text-xs whitespace-normal xl:min-h-8 aria-pressed:bg-primary/15 aria-pressed:text-(--brand-ink)"
+                        key={filter.value}
+                        onClick={() =>
+                          updateFilters({
+                            quickFilter:
+                              quickFilter === filter.value
+                                ? "all"
+                                : filter.value,
+                          })
+                        }
+                        variant={
+                          quickFilter === filter.value ? "secondary" : "ghost"
+                        }
+                      >
+                        {filter.label}{" "}
+                        <span className="tabular-nums">{filter.count}</span>
+                      </Button>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
               {filterControls}
             </FilterBar>
-            <TabsList aria-label="Vista de resultados" className="col-span-2 justify-self-start border-b px-0" variant="line">
-              <TabsTrigger className="min-h-9 min-w-max whitespace-nowrap" value="list">Lista</TabsTrigger>
-              <TabsTrigger className="min-h-9 min-w-max whitespace-nowrap" value="kanban">Por estado</TabsTrigger>
+            <TabsList
+              aria-label="Vista de resultados"
+              className="col-span-2 justify-self-start border-b px-0"
+              variant="line"
+            >
+              <TabsTrigger
+                className="min-h-9 min-w-max whitespace-nowrap"
+                value="list"
+              >
+                Lista
+              </TabsTrigger>
+              <TabsTrigger
+                className="min-h-9 min-w-max whitespace-nowrap"
+                value="kanban"
+              >
+                Por estado
+              </TabsTrigger>
             </TabsList>
           </div>
         ) : (
-        <OperationalToolbar
-          controlsClassName="grid grid-cols-[minmax(0,1fr)_auto] items-center sm:grid sm:grid-cols-[minmax(0,1fr)_auto]"
-          context={
-            <div className="flex min-w-0 items-center justify-between gap-2">
-              <TabsList aria-label={agendaMessages.views.label}>
-                <TabsTrigger className="min-h-11 px-3 xl:min-h-8" value="list">
-                  <ListIcon aria-hidden="true" />
-                  {agendaMessages.views.list}
-                </TabsTrigger>
-                <TabsTrigger aria-label="Por estado" className="min-h-11 px-3 xl:min-h-8" value="kanban">
-                  <ClipboardListIcon aria-hidden="true" />
-                  Estado
-                </TabsTrigger>
-              </TabsList>
-              <p aria-live="polite" className="shrink-0 text-xs whitespace-nowrap text-muted-foreground" role="status">
-                {filteredActivities.length} actividades
-              </p>
+          <OperationalToolbar
+            controlsClassName="grid grid-cols-[minmax(0,1fr)_auto] items-center sm:grid sm:grid-cols-[minmax(0,1fr)_auto]"
+            context={
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <TabsList aria-label={agendaMessages.views.label}>
+                  <TabsTrigger
+                    className="min-h-11 px-3 xl:min-h-8"
+                    value="list"
+                  >
+                    <ListIcon aria-hidden="true" />
+                    {agendaMessages.views.list}
+                  </TabsTrigger>
+                  <TabsTrigger
+                    aria-label="Por estado"
+                    className="min-h-11 px-3 xl:min-h-8"
+                    value="kanban"
+                  >
+                    <ClipboardListIcon aria-hidden="true" />
+                    Estado
+                  </TabsTrigger>
+                </TabsList>
+                <p
+                  aria-live="polite"
+                  className="shrink-0 text-xs whitespace-nowrap text-muted-foreground"
+                  role="status"
+                >
+                  {filteredActivities.length} tareas
+                </p>
+              </div>
+            }
+            label="Herramientas de agenda"
+          >
+            <div className="agenda-filter-search relative w-full min-w-0">
+              <SearchIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                disabled={!searchReady}
+                aria-label="Buscar agenda"
+                className="min-h-11 pr-11 pl-9 xl:min-h-9"
+                maxLength={160}
+                onChange={(event) =>
+                  updateFilters({ query: event.target.value })
+                }
+                placeholder={agendaMessages.filters.searchPlaceholder}
+                value={query}
+              />
+              {query ? (
+                <Button
+                  aria-label="Borrar búsqueda"
+                  className="absolute inset-y-0 right-0 z-10 my-auto size-11 xl:size-9"
+                  onClick={() => updateFilters({ query: "" })}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <XIcon aria-hidden="true" />
+                </Button>
+              ) : null}
             </div>
-          }
-          label="Herramientas de agenda"
-        >
-          <div className="agenda-filter-search relative w-full min-w-0">
-            <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input disabled={!searchReady} aria-label="Buscar agenda" className="min-h-11 pr-11 pl-9 xl:min-h-9" maxLength={160} onChange={(event) => updateFilters({ query: event.target.value })} placeholder={agendaMessages.filters.searchPlaceholder} value={query} />
-            {query ? <Button aria-label="Borrar búsqueda" className="absolute inset-y-0 right-0 z-10 my-auto size-11 xl:size-9" onClick={() => updateFilters({ query: "" })} size="icon-sm" variant="ghost"><XIcon aria-hidden="true" /></Button> : null}
+            <FilterBar
+              activeCount={activeFilterCount + Number(quickFilter !== "all")}
+              label="Filtros"
+              title="Filtros de Agenda"
+              onReset={clearFilters}
+              progressive
+            >
+              {filterControls}
+            </FilterBar>
+          </OperationalToolbar>
+        )}
+        {embedded && personalAgenda && (
+          <div
+            className="flex flex-wrap gap-1"
+            role="group"
+            aria-label="Tareas visibles"
+          >
+            <Button
+              aria-pressed={quickFilter === "mine"}
+              size="sm"
+              variant={quickFilter === "mine" ? "secondary" : "ghost"}
+              onClick={() => updateFilters({ quickFilter: "mine" })}
+            >
+              Mis tareas
+            </Button>
+            <Button
+              aria-pressed={quickFilter === "all"}
+              size="sm"
+              variant={quickFilter === "all" ? "secondary" : "ghost"}
+              onClick={() => updateFilters({ quickFilter: "all" })}
+            >
+              Todas las tareas
+            </Button>
           </div>
-          <FilterBar activeCount={activeFilterCount + Number(quickFilter !== "all")} label="Filtros" title="Filtros de Agenda" onReset={clearFilters} progressive>
-            {filterControls}
-          </FilterBar>
-        </OperationalToolbar>
         )}
         {embedded && filteredActivities.length && !searchPager ? (
-          <p className={hasFilters ? "text-xs text-muted-foreground" : "sr-only"} role="status">
-            {searchResults?.total ?? filteredActivities.length} {(searchResults?.total ?? filteredActivities.length) === 1 ? "actividad" : "actividades"}
+          <p
+            className={hasFilters ? "text-xs text-muted-foreground" : "sr-only"}
+            role="status"
+          >
+            {searchResults?.total ?? filteredActivities.length}{" "}
+            {(searchResults?.total ?? filteredActivities.length) === 1
+              ? "tarea"
+              : "tareas"}
           </p>
         ) : null}
-        {searchPending ? <p className="py-4 text-sm text-muted-foreground" role="status">Buscando actividades…</p> : globalSearch && matchingSearch?.success === false ? (
-          <p className="flex flex-wrap items-center gap-2 py-4 text-sm" role="status">
+        {searchPending ? (
+          <p className="py-4 text-sm text-muted-foreground" role="status">
+            Buscando tareas…
+          </p>
+        ) : globalSearch && matchingSearch?.success === false ? (
+          <p
+            className="flex flex-wrap items-center gap-2 py-4 text-sm"
+            role="status"
+          >
             No se pudo completar la búsqueda.
-            <Button variant="outline" onClick={() => retrySearch((revision) => revision + 1)}>Reintentar</Button>
+            <Button
+              variant="outline"
+              onClick={() => retrySearch((revision) => revision + 1)}
+            >
+              Reintentar
+            </Button>
           </p>
         ) : !filteredActivities.length ? (
           <EmptyState
-            action={model.canCreate || operationalActivities.length || hasFilters ? (
-              <Button
-                onClick={() =>
-                  operationalActivities.length || hasFilters
-                    ? updateFilters({ ...defaultAgendaFilters, from: undefined, to: undefined })
-                    : setFormOpen(true)
-                }
-                variant="outline"
-              >
-                {operationalActivities.length || hasFilters
-                  ? "Limpiar filtros"
-                  : "Nueva actividad"}
-              </Button>
-            ) : undefined}
+            action={
+              model.canCreate || operationalActivities.length || hasFilters ? (
+                <Button
+                  onClick={() =>
+                    operationalActivities.length || hasFilters
+                      ? updateFilters({
+                          ...defaultAgendaFilters,
+                          customer: undefined,
+                          from: undefined,
+                          to: undefined,
+                        })
+                      : setFormOpen(true)
+                  }
+                  variant="outline"
+                >
+                  {operationalActivities.length || hasFilters
+                    ? "Limpiar filtros"
+                    : "Agendar tarea"}
+                </Button>
+              ) : undefined
+            }
             description={emptyDescription}
             icon={<CalendarDaysIcon aria-hidden="true" />}
             title={emptyTitle}
@@ -995,9 +1514,33 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
           <>
             {searchPager}
             <TabsContent value="list">
-              {globalSearch ? <ActivityList timezone={timezone} activities={filteredActivities} newestFirst onMove={moveActivity} onOpen={openDetail} statuses={operationalStatuses} /> : <PagedCollection key={searchKey} items={filteredActivities} label="Páginas de actividades" pageSize={20}>
-                {visible => <ActivityList timezone={timezone} activities={[...visible]} onMove={moveActivity} onOpen={openDetail} statuses={operationalStatuses} />}
-              </PagedCollection>}
+              {globalSearch ? (
+                <ActivityList
+                  timezone={timezone}
+                  activities={filteredActivities}
+                  newestFirst={quickFilter !== "mine"}
+                  onMove={moveActivity}
+                  onOpen={openDetail}
+                  statuses={operationalStatuses}
+                />
+              ) : (
+                <PagedCollection
+                  key={searchKey}
+                  items={filteredActivities}
+                  label="Páginas de tareas"
+                  pageSize={20}
+                >
+                  {(visible) => (
+                    <ActivityList
+                      timezone={timezone}
+                      activities={[...visible]}
+                      onMove={moveActivity}
+                      onOpen={openDetail}
+                      statuses={operationalStatuses}
+                    />
+                  )}
+                </PagedCollection>
+              )}
             </TabsContent>
             {searchPager}
             <TabsContent value="kanban">
@@ -1034,5 +1577,11 @@ export function AgendaView({ embedded = false, initialActivityId, leadingContent
     </>
   );
 
-  return embedded ? <section aria-label="Agenda operativa" className="min-w-0 space-y-3">{content}</section> : <PageContainer>{content}</PageContainer>;
+  return embedded ? (
+    <section aria-label="Agenda operativa" className="min-w-0 space-y-3">
+      {content}
+    </section>
+  ) : (
+    <PageContainer>{content}</PageContainer>
+  );
 }

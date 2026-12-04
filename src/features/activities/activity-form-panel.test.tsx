@@ -32,24 +32,25 @@ describe("ActivityFormPanel", () => {
 
     expect(screen.queryByLabelText("Progreso del formulario")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Título" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Programación" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Asignación" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Cuándo" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Para quién" })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Descripción prevista (opcional)" })).toBeVisible();
 
-    expect(screen.getByRole("button", { name: "Guardar actividad" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Agendar tarea" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Siguiente" })).not.toBeInTheDocument();
-    expect(screen.getByText("Opciones")).toBeVisible();
+    expect(screen.getByText("Más opciones")).toBeVisible();
   });
 
   it("orders work, schedule, destination and responsibility before optional fields", () => {
     render(<ActivityFormPanel model={model} onOpenChange={() => undefined} open />);
     const work = screen.getByRole("textbox", { name: "Título" });
-    const schedule = screen.getByRole("heading", { name: "Programación" });
-    const destination = screen.getByRole("heading", { name: "Asignación" });
+    const schedule = screen.getByRole("heading", { name: "Cuándo" });
+    const destination = screen.getByRole("heading", { name: "Para quién" });
     expect(screen.getByRole("combobox", { name: "Tipo" })).toBeVisible();
-    expect(screen.getByRole("combobox", { name: "Prioridad" })).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Prioridad" }).closest("details")).not.toHaveAttribute("open");
     expect(work.compareDocumentPosition(schedule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(schedule.compareDocumentPosition(destination) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(destination.compareDocumentPosition(screen.getByText("Opciones")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(destination.compareDocumentPosition(screen.getByText("Más opciones")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("does not persist an implicit submit from a field", () => {
@@ -61,15 +62,13 @@ describe("ActivityFormPanel", () => {
     expect(mockedCreateActivity).not.toHaveBeenCalled();
   });
 
-  it("requires an active customer before allowing save when customers exist", async () => {
+  it("allows scheduling before the customer is known", async () => {
     const user = userEvent.setup();
     render(<ActivityFormPanel model={{ ...model, customers: [{ id: "customer-1", name: "Cliente demo", code: null, isActive: true }] }} onOpenChange={() => undefined} open />);
 
     await user.type(screen.getByRole("textbox", { name: "Título" }), "Visita técnica");
-    await user.click(screen.getByRole("combobox", { name: "Cliente" }));
-    await user.click(screen.getByText("Selecciona un cliente", { exact: true }));
-    expect(screen.getByRole("button", { name: "Guardar actividad" })).toBeDisabled();
-    expect(screen.getAllByText("Selecciona un cliente.")[0]).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Cliente" })).toHaveTextContent(/sin cliente/i);
+    expect(screen.getByRole("button", { name: "Agendar tarea" })).toBeEnabled();
   });
 
   it("confirms before discarding entered information", async () => {
@@ -87,9 +86,11 @@ describe("ActivityFormPanel", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("normalizes the legacy customer name in the visible selector", () => {
+  it("normalizes the legacy customer name in the visible selector", async () => {
+    const user = userEvent.setup();
     render(<ActivityFormPanel model={{ ...model, customers: [{ id: "imada", name: "IMADA — Control Horario", isActive: true }] }} onOpenChange={() => undefined} open />);
-    expect(screen.getByRole("combobox", { name: "Cliente" })).toHaveTextContent("IMADA");
+    await user.click(screen.getByRole("combobox", { name: "Cliente" }));
+    expect(await screen.findByRole("option", { name: "IMADA" })).toBeVisible();
     expect(screen.queryByText("IMADA — Control Horario")).not.toBeInTheDocument();
   });
 
@@ -104,9 +105,9 @@ describe("ActivityFormPanel", () => {
       ],
     }} onOpenChange={() => undefined} open />);
 
-    expect(screen.getByRole("combobox", { name: "País" })).not.toHaveTextContent("Panamá");
+    expect(screen.queryByRole("combobox", { name: "País" })).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Tipo" })).not.toHaveTextContent("Visita");
-    expect(screen.getByRole("combobox", { name: "Cliente" })).toHaveTextContent("Selecciona un cliente");
+    expect(screen.getByRole("combobox", { name: "Cliente" })).toHaveTextContent(/sin cliente/i);
   });
 
   it("reveals and focuses an optional description rejected by the action", async () => {
@@ -114,9 +115,9 @@ describe("ActivityFormPanel", () => {
     const user = userEvent.setup();
     render(<ActivityFormPanel model={model} onOpenChange={() => undefined} open />);
     await user.type(screen.getByRole("textbox", { name: "Título" }), "Revisión");
-    await user.click(screen.getByRole("button", { name: "Guardar actividad" }));
+    await user.click(screen.getByRole("button", { name: "Agendar tarea" }));
     expect(await screen.findByText("Revisa la descripción.")).toBeVisible();
-    await waitFor(() => expect(screen.getByLabelText("Descripción")).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Descripción prevista (opcional)" })).toHaveFocus());
   });
 
   it("keeps edit values and blocks a second save while the update is pending", async () => {
@@ -135,14 +136,14 @@ describe("ActivityFormPanel", () => {
     await user.type(screen.getByRole("textbox", { name: "Título" }), " borrador");
     rerender(<ActivityFormPanel activity={activity} model={model} onOpenChange={onOpenChange} open />);
     expect(screen.getByRole("textbox", { name: "Título" })).toHaveValue(activity.title);
-    expect(screen.getByLabelText("Descripción")).toHaveValue(activity.description);
+    expect(screen.getByRole("textbox", { name: "Descripción prevista (opcional)" })).toHaveValue(activity.description);
     expect(screen.getByRole("button", { name: "Hora de fin" })).toHaveTextContent("10:15 a. m.");
 
-    await user.click(screen.getByRole("button", { name: "Guardar actividad" }));
+    await user.click(screen.getByRole("button", { name: "Guardar tarea" }));
     expect(updateActivity).toHaveBeenCalledWith(expect.objectContaining({
       activityId: "activity-1", title: "Visita existente", endsAt: new Date(activity.endsAt),
     }));
-    expect(screen.getByRole("button", { name: "Guardando actividad…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Guardando tarea…" })).toBeDisabled();
     resolveUpdate({ success: true, activityId: "activity-1" });
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });

@@ -99,7 +99,7 @@ describe("work log lifecycle actions", () => {
     mocks.transaction.user.findUnique.mockResolvedValue(user);
     mocks.getControlHorarioConfig.mockReturnValue({ writesEnabled: false, databaseUrl: "" });
     mocks.requirePermission.mockResolvedValue(undefined);
-    mocks.getEffectivePermissions.mockResolvedValue({ can: (key: string) => key === "worklog:create" });
+    mocks.getEffectivePermissions.mockResolvedValue({ can: (key: string) => ["worklog:create", "activity:read"].includes(key) });
     mocks.transaction.legacyIdentity.findUnique.mockResolvedValue(null);
     mocks.transaction.country.findUnique.mockResolvedValue({ id: countryId });
     mocks.transaction.team.findFirst.mockResolvedValue({ id: teamId });

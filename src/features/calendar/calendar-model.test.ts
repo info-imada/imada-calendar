@@ -12,24 +12,7 @@ import {
   parseCalendarNavigation,
   storeCalendarNavigation,
   UNASSIGNED_RESOURCE_ID,
-  weeklyTimeBlocks,
 } from "@/features/calendar/calendar-model";
-
-it("packs intersecting events into one readable block and retains exact event times", () => {
-  const [base] = buildCalendarEvents(model, clearCalendarFilters());
-  const make = (id: string, sh: number, sm: number, eh: number, em: number) => ({
-    ...base, id, start: new Date(2026, 6, 13, sh, sm), end: new Date(2026, 6, 13, eh, em), allDay: false,
-  });
-  const first = make("first", 6, 58, 7, 2);
-  const second = make("second", 7, 1, 7, 25);
-  const adjacent = make("adjacent", 7, 25, 7, 28);
-  const invisible = make("night", 1, 0, 2, 5);
-  const groups = weeklyTimeBlocks([second, adjacent, first, invisible], new Date(2026, 6, 13), [7, 20]);
-  expect(groups).toHaveLength(2);
-  expect(groups[0]).toMatchObject({ start: new Date(2026, 6, 13, 7), end: second.end, occurrences: [first, second] });
-  expect(groups[1]).toMatchObject({ start: adjacent.start, end: adjacent.end, occurrences: undefined });
-  expect(weeklyTimeBlocks([invisible], new Date(2026, 6, 13))).toHaveLength(1);
-});
 
 const model: ActivityWorkspaceModel = {
   currentUserId: "tech-pa",

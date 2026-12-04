@@ -85,6 +85,7 @@ test.beforeAll(async () => {
   await prisma.userRoleAssignment.create({ data: {
     userId: admin.id, roleId: adminRole.id, scopeType: "GLOBAL", scopeKey: "GLOBAL", createdById: admin.id,
   } });
+  await prisma.user.updateMany({ where: { id: { in: [native.id, historical.id, recoverable.id, admin.id] } }, data: { defaultWorkScope: `COUNTRY:${country.id}` } });
   const readActivity = await prisma.permission.findUniqueOrThrow({ where: { key: "activity:read" } });
   await prisma.userPermissionOverride.create({ data: {
     userId: denied.id, permissionId: readActivity.id, effect: "DENY", scopeKey: "GLOBAL", createdById: admin.id,
@@ -219,10 +220,9 @@ test("a transferred technician recovers credentials in IMADA and starts an indep
     expect((await PDFDocument.load(await attachment.body())).getPageCount()).toBe(1);
   }
   await page.getByRole("tab", { name: "Registrar" }).click();
-  await page.locator("#work-log-territory").click();
-  await page.getByRole("option", { name: "Panamá", exact: true }).click();
-  await page.getByRole("button", { name: "Iniciar jornada", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Jornada activa" })).toBeVisible();
+  await expect(page.locator("#work-log-territory")).toHaveCount(0);
+  await page.getByRole("button", { name: "Marcar hora de inicio", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Tarea en curso" })).toBeVisible();
   expect(await prisma.workLog.count({ where: { userId: account.id, activeKey: account.id } })).toBe(1);
   expect(await prisma.$queryRaw`SELECT id FROM work_logs WHERE user_id = ${legacy.id}`).toHaveLength(1);
 });
@@ -250,17 +250,13 @@ test("native sign-in reaches Calendar and sign-out removes access", async ({ pag
 test("native technician completes an independent Calendar journey", async ({ page, browserName }) => {
   await login(page, "native");
   await expect(page).toHaveURL(/\/calendar/);
-  await page.getByRole("button", { name: "Registrar o continuar jornada", exact: true }).click();
+  await page.getByRole("button", { name: "Registrar o continuar tarea", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Registro de tarea" });
-  await dialog.locator("#work-log-territory").click();
-  await page.getByRole("option", { name: "Panamá", exact: true }).click();
   const parallel = await page.context().newPage();
   await parallel.goto("/work-logs");
-  await parallel.locator("#work-log-territory").click();
-  await parallel.getByRole("option", { name: "Panamá", exact: true }).click();
   await Promise.all([
-    dialog.getByRole("button", { name: "Iniciar jornada", exact: true }).click(),
-    parallel.getByRole("button", { name: "Iniciar jornada", exact: true }).click(),
+    dialog.getByRole("button", { name: "Marcar hora de inicio", exact: true }).click(),
+    parallel.getByRole("button", { name: "Marcar hora de inicio", exact: true }).click(),
   ]);
 
   const user = await prisma.user.findUniqueOrThrow({ where: { email: email("native") } });
@@ -268,11 +264,11 @@ test("native technician completes an independent Calendar journey", async ({ pag
   const record = await prisma.workLog.findFirstOrThrow({ where: { userId: user.id, activeKey: user.id } });
   await parallel.close();
   await page.getByRole("dialog", { name: "Registro de tarea" }).waitFor();
-  if (!await dialog.getByText("Jornada activa", { exact: true }).isVisible()) {
+  if (!await dialog.getByText("Tarea en curso", { exact: true }).isVisible()) {
     await page.reload();
-    await page.getByRole("button", { name: "Registrar o continuar jornada", exact: true }).click();
+    await page.getByRole("button", { name: "Registrar o continuar tarea", exact: true }).click();
   }
-  await expect(dialog.getByText("Jornada activa", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Tarea en curso", { exact: true })).toBeVisible();
   const captures = process.env.IMADA_UI_CAPTURES;
   if (captures) {
     await mkdir(captures, { recursive: true });
@@ -297,12 +293,12 @@ test("native technician completes an independent Calendar journey", async ({ pag
     await dialog.locator('input[type=file][multiple]').setInputFiles(photos);
     for (const photo of photos) await expect(dialog.getByText(photo.name, { exact: true })).toBeVisible();
   }
-  await dialog.getByRole("button", { name: "Guardar borrador" }).click();
+  await dialog.getByRole("button", { name: "Guardar como borrador" }).click();
   await expect(page.getByText("Borrador guardado", { exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "Marcar finalización" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Marcar finalización" }).click();
-  await expect(dialog.getByText("Jornada pendiente de completar", { exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "Completar registro" }).click();
+  await dialog.getByRole("button", { name: "Marcar hora de finalización" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Marcar hora de finalización" }).click();
+  await expect(dialog.getByText("Pendiente de completar", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Guardar registro de tarea" }).click();
   await expect.poll(async () => (await prisma.workLog.findUniqueOrThrow({ where: { id: record.id } })).status).toBe("COMPLETED");
   expect(new URL(page.url()).pathname).toBe("/calendar");
   // Wait for the UI result and use its client Link rather than interrupting the
@@ -320,7 +316,7 @@ test("native technician completes an independent Calendar journey", async ({ pag
   await expect(historyDetail).toBeHidden();
   await expect(page.getByRole("tab", { name: "Historial" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText(`DIRECT-${run}`, { exact: true }).first()).toBeVisible();
-  const pdf = await page.request.get(`/api/work-logs/${record.id}/pdf?source=CALENDAR`);
+  const pdf = await page.request.get(`/api/work-logs/${record.id}/pdf?source=CALENDAR`, { maxRetries: 1 });
   expect(pdf.ok()).toBe(true);
   const pdfBytes = await pdf.body();
   const downloaded = await PDFDocument.load(pdfBytes);
@@ -367,7 +363,6 @@ test("native technician completes an independent Calendar journey", async ({ pag
 async function selectActivityCatalogs(page: Page) {
   const kind = await prisma.activityType.findFirstOrThrow({ where: { isActive: true } });
   for (const [field, name] of [
-    ["country", "Panamá"],
     ["type", kind.name],
     ["customer", `Browser QA · BROWSER-${run}`],
   ]) {
@@ -379,13 +374,14 @@ async function selectActivityCatalogs(page: Page) {
 test("global administrator creates an activity in the UI and sees its detail", async ({ page }) => {
   await login(page, "admin");
   await expect(page).toHaveURL(/\/calendar/);
-  await page.getByRole("button", { name: "Nueva actividad" }).first().click();
+  await page.getByRole("button", { name: "Agendar tarea" }).first().click();
   const title = `[E2E CALENDAR IMADA] Admin UI ${run}`;
   await page.locator("#activity-title").fill(title);
   await selectActivityCatalogs(page);
+  await page.getByText("Más opciones", { exact: true }).click();
   await page.locator("#activity-timezone").click();
   await page.getByRole("option", { name: "España peninsular (Madrid)" }).click();
-  await page.getByRole("button", { name: "Guardar actividad" }).click();
+  await page.getByRole("dialog", { name: "Agendar tarea" }).getByRole("button", { name: "Agendar tarea", exact: true }).click();
   await expect.poll(async () => prisma.activity.findFirst({ where: { title }, select: { id: true, createdById: true } })).not.toBeNull();
   const created = await prisma.activity.findFirstOrThrow({
     where: { title },
@@ -394,17 +390,14 @@ test("global administrator creates an activity in the UI and sees its detail", a
   expect(created.schedulingTimezone).toBe("Europe/Madrid");
   const admin = await prisma.user.findUniqueOrThrow({ where: { email: email("admin") }, select: { id: true } });
   expect(created.createdById).toBe(admin.id);
-  await expect(page.getByRole("dialog", { name: "Nueva actividad" })).toBeHidden();
+  await expect(page.getByRole("dialog", { name: "Agendar tarea" })).toBeHidden();
   const search = page.getByRole("textbox", { name: "Buscar agenda" });
   await search.fill(title);
   await page.getByRole("button").filter({ has: page.getByText(title, { exact: true }) }).click();
-  await expect(page.getByRole("dialog", { name: "Detalle de actividad" })).toContainText(title);
-  await page.getByRole("link", { name: "Iniciar registro", exact: true }).click();
-  const registration = page.getByRole("dialog", { name: "Registro de tarea", exact: true });
-  await expect(registration.getByRole("combobox", { name: "Actividad para registrar" })).toContainText(title);
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Editar actividad" })).toBeVisible();
-  await page.getByRole("button", { name: "Editar actividad" }).click();
+  await expect(page.getByRole("dialog", { name: "Detalle de tarea" })).toContainText(title);
+  await expect(page.getByRole("button", { name: "Marcar hora de inicio", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Editar tarea" })).toBeVisible();
+  await page.getByRole("button", { name: "Editar tarea" }).click();
   const updatedTitle = `${title} editada`;
   // The historical technician already has a fixture on today's schedule.
   // Use an assignee with no bookings so this scenario is independent of the wall clock.
@@ -412,15 +405,15 @@ test("global administrator creates an activity in the UI and sees its detail", a
   await page.locator("#activity-title").fill(updatedTitle);
   await page.locator("#activity-technician").click();
   await page.getByRole("option", { name: `Fixture nativeRecovery ${run}` }).click();
-  await page.getByRole("button", { name: "Guardar actividad" }).click();
+  await page.getByRole("button", { name: "Guardar tarea" }).click();
   await expect.poll(async () => prisma.activity.findUnique({ where: { id: created.id }, select: { title: true, assignedToId: true } }))
     .toEqual({ title: updatedTitle, assignedToId: assignee.id });
   expect(await prisma.activity.findUniqueOrThrow({ where: { id: created.id }, select: { startsAt: true, endsAt: true, schedulingTimezone: true } }))
     .toEqual({ startsAt: created.startsAt, endsAt: created.endsAt, schedulingTimezone: "Europe/Madrid" });
-  await expect(page.getByRole("dialog", { name: "Editar actividad" })).toBeHidden();
+  await expect(page.getByRole("dialog", { name: "Editar tarea" })).toBeHidden();
   await search.fill(updatedTitle);
   await page.getByRole("button").filter({ has: page.getByText(updatedTitle, { exact: true }) }).click();
-  const detail = page.getByRole("dialog", { name: "Detalle de actividad" });
+  const detail = page.getByRole("dialog", { name: "Detalle de tarea" });
   await expect(detail).toContainText(updatedTitle);
   await detail.getByRole("tab", { name: "Comentarios" }).click();
   const comment = `Comentario sintético ${run}`;
@@ -431,14 +424,14 @@ test("global administrator creates an activity in the UI and sees its detail", a
   const actions = detail.getByRole("button", { name: "Más acciones" });
   await expect(actions).toBeEnabled();
   await actions.press("Enter");
-  const cancelItem = page.getByRole("menuitem", { name: "Cancelar actividad" });
+  const cancelItem = page.getByRole("menuitem", { name: "Cancelar tarea" });
   await expect(cancelItem).toBeFocused();
   await cancelItem.press("Enter");
   await page.getByRole("button", { name: "Confirmar cancelación" }).click();
   await expect.poll(async () => prisma.activity.findUnique({ where: { id: created.id }, select: { status: { select: { code: true } } } }))
     .toEqual({ status: { code: "CANCELLED" } });
   await page.goto(`/activities/${created.id}`);
-  await expect(detail.getByText("Actividad cerrada", { exact: true })).toBeVisible();
+  await expect(detail.getByText("Tarea cerrada", { exact: true })).toBeVisible();
 });
 
 test("release guards concurrent edits, expired browser sessions and permissions revoked before saving", async ({ page, browser }) => {
@@ -457,10 +450,10 @@ test("release guards concurrent edits, expired browser sessions and permissions 
   const second = await other.newPage();
   async function editor(target: Page) {
     await target.goto(`/activities/${fixture.id}`);
-    await target.getByRole("button", { name: "Editar actividad" }).click();
-    await expect(target.getByRole("dialog", { name: "Editar actividad" })).toBeVisible();
+    await target.getByRole("button", { name: "Editar tarea" }).click();
+    await expect(target.getByRole("dialog", { name: "Editar tarea" })).toBeVisible();
   }
-  const save = (target: Page) => target.getByRole("button", { name: "Guardar actividad" });
+  const save = (target: Page) => target.getByRole("button", { name: "Guardar tarea" });
   const countEdits = () => prisma.auditLog.count({ where: { entityId: fixture.id, action: "UPDATE_ACTIVITY" } });
   try {
     await Promise.all([login(page, "admin"), login(second, "admin")]);
@@ -470,7 +463,7 @@ test("release guards concurrent edits, expired browser sessions and permissions 
     await second.locator("#activity-title").fill("Edición de la segunda sesión");
     await Promise.all([page, second].map(target => expect(save(target)).toBeEnabled()));
     await Promise.all([save(page).click(), save(second).click()]);
-    const conflictMessage = "Otra sesión modificó esta actividad. Vuelve a abrirla antes de guardar.";
+    const conflictMessage = "Otra sesión modificó esta tarea. Vuelve a abrirla antes de guardar.";
     const stale = await Promise.any([page, second].map(async (target) => {
       await target.getByText(conflictMessage).waitFor({ timeout: 8_000 });
       return target;
@@ -522,16 +515,16 @@ test("release guards concurrent edits, expired browser sessions and permissions 
 
 test("global administrator creates a recurring activity from the UI", async ({ page }) => {
   await login(page, "admin");
-  await page.getByRole("button", { name: "Nueva actividad" }).first().click();
+  await page.getByRole("button", { name: "Agendar tarea" }).first().click();
   const title = `[E2E CALENDAR IMADA] Recurrence ${run}`;
   await page.locator("#activity-title").fill(title);
   await selectActivityCatalogs(page);
+  await page.getByText("Más opciones", { exact: true }).click();
   await page.locator("#activity-timezone").click();
   await page.getByRole("option", { name: "España peninsular (Madrid)" }).click();
   await page.getByRole("checkbox", { name: "Todo el día" }).click();
-  await page.getByText("Opciones", { exact: true }).click();
-  await page.getByRole("checkbox", { name: "Repetir actividad" }).click();
-  await page.getByRole("button", { name: "Guardar actividad" }).click();
+  await page.getByRole("checkbox", { name: "Repetir tarea" }).click();
+  await page.getByRole("dialog", { name: "Agendar tarea" }).getByRole("button", { name: "Agendar tarea", exact: true }).click();
   await expect.poll(async () => prisma.activity.count({ where: { title } })).toBeGreaterThan(1);
   const instances = await prisma.activity.findMany({ where: { title }, select: { allDay: true, schedulingTimezone: true } });
   expect(instances.every(activity => activity.allDay && activity.schedulingTimezone === "Europe/Madrid")).toBe(true);
@@ -851,6 +844,8 @@ test("an administrator invites a native user and the activation link works once"
   await form.getByLabel("Correo electrónico").fill(recipient);
   await form.getByRole("combobox", { name: "Zona horaria" }).click();
   await page.getByRole("option", { name: "España peninsular (Madrid)" }).click();
+  await form.getByRole("combobox", { name: "Alcance del acceso" }).click();
+  await page.getByRole("option", { name: "Global", exact: true }).click();
   await form.getByRole("button", { name: "Crear usuario", exact: true }).click();
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "el proveedor aceptó el correo" })).toBeVisible();
 
@@ -924,46 +919,9 @@ test("administrator maintains the synthetic catalog and revokes an effective rol
   await login(page, "admin");
   await expect(page).toHaveURL(/\/calendar/);
   await page.goto("/settings");
-  const usedCodes = new Set((await prisma.country.findMany({ select: { code: true } })).map(({ code }) => code));
-  const alphabet = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
-  const code = alphabet.flatMap(first => alphabet.map(second => `Q${first}${second}`))
-    .find(candidate => !usedCodes.has(candidate));
-  if (!code) throw new Error("No hay códigos de país libres para este fixture.");
-  const countryName = `Territorio QA ${run}`;
-  const teamName = `Equipo QA ${run}`;
-  await page.getByRole("button", { name: "Agregar país", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Territorios", exact: true })).toHaveCount(0);
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Código", { exact: true }).fill(code);
-  await dialog.getByLabel("Nombre", { exact: true }).fill(countryName);
-  await dialog.getByRole("button", { name: "Guardar", exact: true }).click();
-  const territory = page.getByRole("region", { name: countryName });
-  const toggle = territory.getByRole("button", { name: new RegExp(countryName) }).first();
-  await expect(toggle).toBeVisible();
-  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
-  await territory.getByRole("button", { name: `Agregar equipo en ${countryName}` }).click();
-  await dialog.getByLabel("Equipo", { exact: true }).fill(teamName);
-  await dialog.getByRole("button", { name: "Guardar", exact: true }).click();
-  await territory.getByRole("button", { name: `Editar equipo ${teamName}` }).click();
-  const renamedTeam = `${teamName} editado`;
-  await dialog.getByLabel("Equipo", { exact: true }).fill(renamedTeam);
-  await dialog.getByRole("button", { name: "Guardar cambios" }).click();
-  const remove = territory.getByRole("button", { name: `Eliminar equipo ${renamedTeam}` });
   const confirmation = page.getByRole("alertdialog");
-  await remove.click();
-  await confirmation.getByRole("button", { name: "Volver" }).click();
-  await expect(remove).toBeVisible();
-  await remove.click();
-  await confirmation.getByRole("button", { name: "Eliminar equipo" }).click();
-  await expect(remove).toHaveCount(0);
-  const country = await prisma.country.findUniqueOrThrow({ where: { code } });
-  expect(await prisma.team.count({ where: { countryId: country.id } })).toBe(0);
-  await territory.getByRole("button", { name: `Acciones de ${countryName}` }).click();
-  await page.getByRole("menuitem", { name: `Eliminar país ${countryName}` }).click();
-  const countryDeletion = page.waitForResponse((response) => new URL(response.url()).pathname === "/settings" && response.request().method() === "POST");
-  await confirmation.getByRole("button", { name: "Eliminar país", exact: true }).click();
-  expect((await countryDeletion).ok()).toBe(true);
-  await expect.poll(() => prisma.country.count({ where: { id: country.id } })).toBe(0);
-  await expect(territory).toHaveCount(0);
 
   await page.getByRole("tab", { name: "Clientes", exact: true }).click();
   await page.getByRole("button", { name: "Nuevo cliente", exact: true }).click();
@@ -985,6 +943,8 @@ test("administrator maintains the synthetic catalog and revokes an effective rol
   const location = `Ubicación QA ${run}`;
   await input.fill(location);
   await locations.getByRole("button", { name: "Añadir ubicación" }).click();
+  await expect(locations.getByText(location, { exact: true })).toBeVisible();
+  await locations.getByRole("button", { name: `Editar ubicación ${location}` }).click();
   await locations.getByRole("textbox", { name: `Nombre de ubicación ${location}` }).fill(`${location} editada`);
   await locations.getByRole("button", { name: `Guardar ubicación ${location}` }).click();
   await locations.getByRole("button", { name: `Desactivar ubicación ${location} editada` }).click();
@@ -999,25 +959,18 @@ test("administrator maintains the synthetic catalog and revokes an effective rol
 
   await page.getByRole("tab", { name: "Roles y permisos", exact: true }).click();
   await page.getByRole("button", { name: "Nuevo rol", exact: true }).click();
-  const roleKey = `QA_${run.replaceAll("-", "_").toUpperCase()}`;
   const roleName = `Rol QA ${run}`;
-  const priorities = new Set((await prisma.role.findMany({ select: { priority: true } })).map((role) => role.priority));
-  const priority = Array.from({ length: 99 }, (_, index) => index + 1).find((value) => !priorities.has(value));
-  expect(priority).toBeDefined();
-  await dialog.getByLabel("Clave").fill(roleKey);
   await dialog.getByLabel("Nombre").fill(roleName);
-  await dialog.getByLabel("Prioridad").fill(String(priority));
   await dialog.getByRole("button", { name: "Crear rol", exact: true }).click();
   await expect(dialog).toBeHidden();
   await page.getByRole("combobox", { name: "Rol de la matriz" }).click();
   await page.getByRole("option", { name: roleName, exact: true }).click();
-  const permission = await prisma.permission.findUniqueOrThrow({ where: { key: "activity:read" } });
-  const permissionControl = page.getByRole("checkbox", { name: `${permission.label} para ${roleName}` });
+  const permissionControl = page.getByRole("checkbox", { name: `Consultar tareas para ${roleName}` });
   await permissionControl.click();
   await confirmation.getByRole("button", { name: "Conceder permiso" }).click();
   await expect(permissionControl).toBeChecked();
   const [role, administrator] = await Promise.all([
-    prisma.role.findUniqueOrThrow({ where: { key: roleKey } }),
+    prisma.role.findFirstOrThrow({ where: { name: roleName } }),
     prisma.user.findUniqueOrThrow({ where: { email: email("admin") } }),
   ]);
   await prisma.user.create({ data: {
@@ -1041,6 +994,12 @@ test("administrator maintains the synthetic catalog and revokes an effective rol
     const revoked = await reader.goto(`/activities/${activityId}`);
     expect(revoked?.status()).toBe(403);
     await expect(reader.getByRole("heading", { name: "Acceso denegado" })).toBeVisible();
+    await page.reload();
+    await page.getByRole("combobox", { name: "Rol de la matriz" }).click();
+    await page.getByRole("option", { name: roleName, exact: true }).click();
+    await page.getByRole("link", { name: "1 usuario con este rol" }).click();
+    await expect(page).toHaveURL(new RegExp(`role=${role.id}`));
+    await expect(page.getByRole("row", { name: new RegExp(`Lector QA ${run}`) })).toBeVisible();
   } finally {
     await readerContext.close();
   }
@@ -1064,24 +1023,21 @@ test("a linked technician completes three IMADA activities while a PHP journey s
   await login(page, "historical");
   await expect(page).toHaveURL(/\/calendar/);
   await page.goto("/work-logs");
-  const territory = page.locator("#work-log-territory");
-  await territory.click();
-  await page.getByRole("option", { name: "Panamá", exact: true }).click();
-  await page.getByRole("button", { name: "Iniciar jornada", exact: true }).click();
-  const activities = page.getByRole("region", { name: /Actividades de la jornada/ });
+  await page.getByRole("button", { name: "Marcar hora de inicio", exact: true }).click();
+  const activities = page.getByRole("region", { name: /Trabajos registrados/ });
   await expect(activities).toBeVisible();
   await prisma.user.update({ where: { id: authority.id }, data: { timezone: "America/Panama" } });
   const titles = [1, 2, 3].map((index) => `Trabajo ${index} de QA ${run}`);
   const capture = process.env.IMADA_UI_CAPTURES;
   for (const [index, title] of titles.entries()) {
-    await activities.getByRole("button", { name: "Registrar actividad" }).click();
+    await activities.getByRole("button", { name: "Registrar tarea" }).click();
     const editor = activities.getByRole("form", { name: "Nuevo trabajo" });
     await editor.getByLabel("Título del trabajo").fill(title);
-    await editor.getByLabel("Cliente de la actividad").selectOption(customers[index % customers.length].id);
-    await editor.getByLabel("Referencia de la actividad").fill(`PH4-${run}-${index}`);
+    await editor.getByLabel("Cliente de la tarea").selectOption(customers[index % customers.length].id);
+    await editor.getByLabel("Referencia de la tarea").fill(`PH4-${run}-${index}`);
     await editor.getByLabel("Tipo", { exact: true }).selectOption({ index: 1 });
     await editor.getByLabel("Prioridad", { exact: true }).selectOption({ index: 1 });
-    await editor.getByLabel("Descripción de la actividad").fill(`Descripción independiente ${index + 1}`);
+    await editor.getByLabel("Descripción de la tarea").fill(`Descripción independiente ${index + 1}`);
     if (capture && index === 0) await page.screenshot({ path: path.join(capture, `${browserName}-jornada-nuevo-trabajo.png`) });
     if (index === 1) {
       // Simulate a response lost after the server commits. Retrying the same draft must return the same activity.
@@ -1098,7 +1054,7 @@ test("a linked technician completes three IMADA activities while a PHP journey s
     await editor.getByRole("button", { name: "Guardar trabajo" }).click();
     await expect(activities.getByText(title, { exact: true })).toBeVisible();
   }
-  await expect(activities).toHaveAccessibleName("Actividades de la jornada (3)");
+  await expect(activities).toHaveAccessibleName("Trabajos registrados (3)");
 
   const firstEntry = activities.locator("li").filter({ hasText: titles[0] });
   await firstEntry.getByText(titles[0], { exact: true }).click();
@@ -1110,7 +1066,7 @@ test("a linked technician completes three IMADA activities while a PHP journey s
   }
   await firstEntry.getByRole("button", { name: "Editar trabajo" }).click();
   const edit = activities.getByRole("form", { name: "Editar trabajo" });
-  await edit.getByLabel("Descripción de la actividad").fill("Solo se editó el primer trabajo.");
+  await edit.getByLabel("Descripción de la tarea").fill("Solo se editó el primer trabajo.");
   await edit.getByRole("button", { name: "Guardar trabajo" }).click();
   await expect(firstEntry.getByText("Solo se editó el primer trabajo.")).toBeVisible();
   const records = await prisma.activity.findMany({ where: { title: { in: titles } }, orderBy: { title: "asc" }, include: { journeyEvidence: true } });
@@ -1122,9 +1078,9 @@ test("a linked technician completes three IMADA activities while a PHP journey s
   expect(records.slice(1).every(({ journeyEvidence }) => !journeyEvidence.length)).toBe(true);
   if (capture) await page.screenshot({ path: path.join(capture, `${browserName}-jornada-tres-trabajos.png`) });
 
-  await page.getByRole("button", { name: "Marcar finalización", exact: true }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Marcar finalización" }).click();
-  await page.getByRole("button", { name: "Completar registro" }).click();
+  await page.getByRole("button", { name: "Marcar hora de finalización", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Marcar hora de finalización" }).click();
+  await page.getByRole("button", { name: "Guardar registro de tarea" }).click();
   const completed = page.getByRole("link", { name: "Ver registro completado" });
   await expect(completed).toBeVisible();
   await completed.click();
@@ -1190,9 +1146,7 @@ test("a linked technician completes three IMADA activities while a PHP journey s
   expect(nativeRecord.endedAt).toBeTruthy();
   expect(nativeRecord.durationMinutes).not.toBeNull();
   await page.goto("/work-logs");
-  await territory.click();
-  await page.getByRole("option", { name: "Panamá", exact: true }).click();
-  await page.getByRole("button", { name: "Iniciar jornada", exact: true }).click();
+  await page.getByRole("button", { name: "Marcar hora de inicio", exact: true }).click();
   await expect(activities).toBeVisible();
   const nextRecord = await prisma.workLog.findFirstOrThrow({ where: { userId: authority.id, status: "IN_PROGRESS" } });
   expect(nextRecord.timezone).toBe("America/Panama");

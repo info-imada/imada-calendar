@@ -1,5 +1,7 @@
 "use client";
 
+import { cn } from "@/lib/utils";
+
 import { useClientReady } from "@/hooks/use-client-ready";
 
 import {
@@ -78,10 +80,10 @@ import {
   type CalendarNavigationState,
   calendarEventsOnDay,
   isOutsideOperatingHours,
-  weeklyTimeBlocks,
   type CalendarEvent,
   type CalendarFilterState,
 } from "@/features/calendar/calendar-model";
+import { WeeklySchedule } from "@/features/calendar/weekly-schedule";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   formatWorkLogIndicator,
@@ -118,10 +120,10 @@ const messages = {
   allDay: "Todo el día",
   date: "Fecha",
   day: "Día",
-  event: "Actividad",
+  event: "Tarea",
   month: "Mes",
   next: "Siguiente",
-  noEventsInRange: "No hay actividades en este rango.",
+  noEventsInRange: "No hay tareas en este rango.",
   previous: "Anterior",
   showMore: (total: number) => `+${total} más`,
   time: "Hora",
@@ -156,13 +158,6 @@ function moveDate(date: Date, direction: -1 | 1, mode: Exclude<CalendarMode, "ag
 }
 
 function CalendarEventContent({ event }: EventProps<CalendarEvent>) {
-  if (event.occurrences) return <div className="min-w-0 leading-tight">
-    <div className="flex min-w-0 items-baseline justify-between gap-1">
-      <span className="shrink-0 font-semibold">{event.occurrences.length} en paralelo</span>
-      <span className="min-w-0 truncate text-[10px] tabular-nums">{format(event.start, "HH:mm")}</span>
-    </div>
-    <span className="sr-only">hasta las {format(event.end, "HH:mm")}</span>
-  </div>;
   const workLog = event.activity.workLog;
   const indicator = workLog
     ? formatWorkLogIndicator(workLog.status, workLog.sync.isOutOfSync)
@@ -177,6 +172,7 @@ function CalendarEventContent({ event }: EventProps<CalendarEvent>) {
         {workLog && indicator ? <Tooltip><TooltipTrigger render={<span role="img" aria-label={indicator.label} className={indicator.tone === "danger" ? "text-destructive" : indicator.tone === "success" ? "text-[var(--success)]" : indicator.tone === "warning" ? "text-[var(--warning)]" : "text-muted-foreground"}><ClipboardCheckIcon aria-hidden="true" className="size-3" /></span>} /><TooltipContent>{indicator.label}</TooltipContent></Tooltip> : null}
       </div>
       <p className="mt-0.5 truncate text-[10px] opacity-80">{!event.allDay && `${format(event.start, "HH:mm")} · `}{event.activity.status.name} · {event.activity.assignedTo?.name || "Sin asignar"}</p>
+      {event.activity.customer && <p className="truncate text-[10px] opacity-80">{normalizeCustomerDisplayName(event.activity.customer.name)}</p>}
     </div>
   );
 }
@@ -213,7 +209,7 @@ function CompactEventList({ events, onOpen, overlaps, groupedByTechnician, local
         const localTime = localZone && !event.allDay ? `${zonedTime(event.activity.startsAt, localZone)}–${zonedTime(event.activity.endsAt, localZone)} · ${timezoneLabel(localZone)}` : null;
         return (
         <Button
-          aria-label={normalizeActivityTitle(event.title) ?? "Actividad"}
+          aria-label={normalizeActivityTitle(event.title) ?? "Tarea"}
           aria-description={[
             event.allDay ? "Todo el día" : `${format(event.start, "HH:mm")} a ${format(event.end, "HH:mm")}`,
             event.activity.assignedTo?.name || event.activity.assignedTo?.email || "Sin asignar",
@@ -253,9 +249,9 @@ function CompactEventList({ events, onOpen, overlaps, groupedByTechnician, local
 
 function getCalendarEventProps(event: CalendarEvent) {
   return {
-    className: event.occurrences ? "calendar-event-overlap" : `calendar-event-status-${event.activity.status.code.toLocaleLowerCase().replaceAll("_", "-")}`,
+    className: `calendar-event-status-${event.activity.status.code.toLocaleLowerCase().replaceAll("_", "-")}`,
     style: {
-      borderLeftColor: event.occurrences ? "var(--brand)" : event.activity.priority.color,
+      borderLeftColor: event.activity.priority.color,
       color: "var(--foreground)",
     },
   };
@@ -308,9 +304,16 @@ export function CalendarWorkspace({
   const [initialInstant] = useState(() => initialDate ? new Date(initialDate) : getInitialDate(model));
   const fallbackDate = useMemo(() => zone ? new TZDate(initialInstant.getTime(), zone) : initialInstant, [initialInstant, zone]);
   const query = useSyncExternalStore(subscribeCalendarNavigation, calendarNavigationSnapshot, () => initialSearch);
-  const navigation = useMemo(() => parseCalendarNavigation(query, fallbackDate, initialMode, zone), [query, fallbackDate, initialMode, zone]);
+  const personalCalendar = model.showTechnicians === false;
+  const navigation = useMemo(() => {
+    const state = parseCalendarNavigation(query, fallbackDate, initialMode, zone);
+    if (personalCalendar && state.mode !== "technician" && !new URLSearchParams(query).has("technicianId")) {
+      state.filters.technicianId = model.currentUserId;
+    }
+    return state;
+  }, [query, fallbackDate, initialMode, zone, personalCalendar, model.currentUserId]);
   const { date, filters, mode } = navigation;
-  const { countryId, technicianId, search, statusId, priorityId } = filters;
+  const { countryId, technicianId, search, statusId, priorityId, customerId } = filters;
   const [showFullDay, setShowFullDay] = useState(false);
   const [showDailyList, setShowDailyList] = useState(false);
   const [compareTechnicians, setCompareTechnicians] = useState(false);
@@ -320,17 +323,6 @@ export function CalendarWorkspace({
   const [editingActivity, setEditingActivity] = useState<ActivityPresentation | null>(null);
   const [selectedActivity, setSelectedActivity] = useState<ActivityPresentation | null>(null);
   const [eventList, setEventList] = useState<{ title: string; events: CalendarEvent[] } | null>(null);
-  const calendarOverlays = useMemo(() => ({
-    ...calendarComponents,
-    showMore: function ShowMore({ slotDate, count, events }: ShowMoreProps<CalendarEvent>) {
-      const title = format(slotDate, "EEEE d 'de' MMMM", { locale: es });
-      return <Button className="rbc-button-link rbc-show-more h-auto min-h-7 justify-start px-1" size="xs" title={title} type="button" variant="ghost" onClick={event => {
-        event.stopPropagation();
-        event.currentTarget.focus({ preventScroll: true });
-        setEventList({ title, events: calendarEventsOnDay(events, slotDate) });
-      }}>+{count} más</Button>;
-    },
-  }), []);
   const [selectedSlot, setSelectedSlot] = useState<{ end: Date; start: Date } | null>(null);
   const periodRange = mode === "month"
     ? { start: startOfWeek(startOfMonth(date), { locale: es }), end: addWeeks(startOfWeek(endOfMonth(date), { locale: es }), 1) }
@@ -396,8 +388,16 @@ export function CalendarWorkspace({
     return events.filter(({ activity }) =>
       (!statusId || statusId === ALL_CALENDAR_FILTER || activity.status.id === statusId)
       && (!priorityId || priorityId === ALL_CALENDAR_FILTER || activity.priority.id === priorityId)
+      && (!customerId || customerId === ALL_CALENDAR_FILTER || activity.customer?.id === customerId)
       && matchesCalendarSearch(activity, search));
-  }, [events, priorityId, search, statusId]);
+  }, [events, priorityId, search, statusId, customerId]);
+  const customerOptions = useMemo(() => {
+    const customers = new Map<string, string>();
+    for (const { customer } of periodActivities) {
+      if (customer) customers.set(customer.id, customer.name);
+    }
+    return [...customers].map(([value, label]) => ({ label, value })).sort((a, b) => a.label.localeCompare(b.label, "es"));
+  }, [periodActivities]);
   const visibleEvents = useMemo(() => {
     if (mode === "agenda") return searchedEvents;
     if (compactSchedule || mode === "technician") return calendarEventsOnDay(searchedEvents, date);
@@ -408,11 +408,17 @@ export function CalendarWorkspace({
       .filter((event) => event.end > range.start && event.start < range.end)
       .sort((left, right) => left.start.getTime() - right.start.getTime());
   }, [date, searchedEvents, compactSchedule, mode]);
-  const weekBlocks = useMemo(() => {
-    if (mode !== "week" || compactSchedule) return visibleEvents;
-    const firstDay = startOfWeek(date, { locale: es });
-    return weeklyTimeBlocks(visibleEvents, firstDay, showFullDay ? undefined : [7, 20]);
-  }, [compactSchedule, date, mode, showFullDay, visibleEvents]);
+  const calendarOverlays = useMemo(() => ({
+    ...calendarComponents,
+    showMore: function ShowMore({ slotDate, count, events }: ShowMoreProps<CalendarEvent>) {
+      const title = format(slotDate, "EEEE d 'de' MMMM", { locale: es });
+      return <Button className="rbc-button-link rbc-show-more h-auto min-h-7 justify-start px-1" size="xs" title={title} type="button" variant="ghost" onClick={event => {
+        event.stopPropagation();
+        event.currentTarget.focus({ preventScroll: true });
+        setEventList({ title, events: calendarEventsOnDay(events, slotDate) });
+      }}>+{count} más</Button>;
+    },
+  }), []);
   const allResources = useMemo(() => buildTechnicianResources(model), [model]);
   const resources = useMemo(() => {
     if (technicianId === ALL_CALENDAR_FILTER) return allResources;
@@ -433,7 +439,9 @@ export function CalendarWorkspace({
   }, [mode, visibleEvents]);
   const clientReady = useClientReady();
   const activeFilterCount = countCalendarFilters(filters);
-  const secondaryFilterCount = countCalendarFilters({ ...filters, search: "" });
+  const secondaryFilterCount = countCalendarFilters({
+    ...filters, search: "", technicianId: personalCalendar ? ALL_CALENDAR_FILTER : technicianId,
+  });
   const outsideHoursCount = visibleEvents.filter(isOutsideOperatingHours).length;
   const technicianCount = resources.filter((resource) => resource.id !== UNASSIGNED_RESOURCE_ID && dayEventsByTechnician.has(resource.id)).length;
   const comparedEvents = useMemo(() => {
@@ -475,9 +483,9 @@ export function CalendarWorkspace({
       <header className="flex min-w-0 items-center justify-between gap-2">
         <div><h1 className="page-heading-compact">Calendario</h1>{zone && <p className="text-xs text-muted-foreground">Hora de {timezoneLabel(effectiveTimezone(zone))}</p>}</div>
         {model.canCreate ? (
-          <Button className="min-h-11 px-3" aria-label="Nueva actividad" disabled={noCatalog} onClick={() => openCreate()}>
+          <Button className="min-h-11 px-3" aria-label="Agendar tarea" disabled={noCatalog} onClick={() => openCreate()}>
             <PlusIcon aria-hidden="true" />
-            Nueva actividad
+            Agendar tarea
           </Button>
         ) : null}
       </header>
@@ -486,7 +494,7 @@ export function CalendarWorkspace({
         <Alert variant="destructive">
           <CalendarDaysIcon className="size-4" />
           <AlertTitle>Catálogos incompletos</AlertTitle>
-          <AlertDescription>Solicita a administración que complete los catálogos para programar actividades.</AlertDescription>
+          <AlertDescription>Solicita a administración que complete los catálogos para programar tareas.</AlertDescription>
         </Alert>
       ) : null}
 
@@ -497,11 +505,11 @@ export function CalendarWorkspace({
             onValueChange={changeMode}
             value={mode}
           >
-            <TabsList aria-label="Vista del calendario" variant="line" className="grid w-full grid-cols-4 gap-0 border-b border-border-subtle p-0 max-[429px]:[&_svg]:hidden md:inline-flex md:w-fit">
+            <TabsList aria-label="Vista del calendario" variant="line" className={cn("grid w-full gap-0 border-b border-border-subtle p-0 max-[429px]:[&_svg]:hidden md:inline-flex md:w-fit", personalCalendar && mode !== "technician" ? "grid-cols-3" : "grid-cols-4")}>
               <TabsTrigger className="min-h-11 rounded-none px-2 text-xs xl:min-h-9 data-active:border-transparent data-active:font-semibold after:bg-brand md:px-4 md:text-sm" value="agenda"><ClipboardCheckIcon aria-hidden="true" />Agenda</TabsTrigger>
               <TabsTrigger className="min-h-11 rounded-none px-2 text-xs xl:min-h-9 data-active:border-transparent data-active:font-semibold after:bg-brand md:px-4 md:text-sm" value="month"><CalendarDaysIcon aria-hidden="true" />Mes</TabsTrigger>
               <TabsTrigger className="min-h-11 rounded-none px-2 text-xs xl:min-h-9 data-active:border-transparent data-active:font-semibold after:bg-brand md:px-4 md:text-sm" value="week"><Clock3Icon aria-hidden="true" />Semana</TabsTrigger>
-              <TabsTrigger className="min-h-11 rounded-none px-2 text-xs xl:min-h-9 data-active:border-transparent data-active:font-semibold after:bg-brand md:px-4 md:text-sm" value="technician"><UsersIcon aria-hidden="true" />Técnicos</TabsTrigger>
+              {(!personalCalendar || mode === "technician") && <TabsTrigger className="min-h-11 rounded-none px-2 text-xs xl:min-h-9 data-active:border-transparent data-active:font-semibold after:bg-brand md:px-4 md:text-sm" value="technician"><UsersIcon aria-hidden="true" />Técnicos</TabsTrigger>}
             </TabsList>
           </Tabs>
         }
@@ -510,25 +518,16 @@ export function CalendarWorkspace({
         controlsClassName="grid grid-cols-[minmax(0,1fr)_auto] border-0 pt-0 md:flex md:flex-nowrap xl:w-[min(100%,28rem)]"
       >
         {mode !== "agenda" ? <>
-          <SearchInput disabled={!clientReady} aria-label="Buscar actividades" className="w-full md:w-auto md:flex-1 xl:max-w-sm" onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))} placeholder="Buscar actividad" type="search" value={search} />
+          <SearchInput disabled={!clientReady} aria-label="Buscar tareas" className="w-full md:w-auto md:flex-1 xl:max-w-sm" onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))} placeholder="Buscar tarea" type="search" value={search} />
           <FilterBar
           activeCount={secondaryFilterCount}
           triggerClassName="md:w-auto md:shrink-0"
           shortLabel="Filtros"
           label="Filtrar calendario"
-          onReset={() => setFilters((current) => ({ ...clearCalendarFilters(), search: current.search }))}
+          onReset={() => setFilters((current) => ({ ...clearCalendarFilters(), search: current.search, ...(personalCalendar && { technicianId: current.technicianId }) }))}
           progressive
         >
-          <FilterSelect
-            label="Filtrar calendario por país"
-            onValueChange={(value) => setFilters((current) => ({ ...current, countryId: value }))}
-            options={[
-              { label: "Todos los países", value: ALL_CALENDAR_FILTER },
-              ...model.countries.map((country) => ({ label: country.name, value: country.id })),
-            ]}
-            value={countryId}
-          />
-          <FilterSelect
+          {!personalCalendar && <FilterSelect
             label="Filtrar calendario por técnico"
             onValueChange={(value) => setFilters((current) => ({ ...current, technicianId: value }))}
             options={[
@@ -536,6 +535,12 @@ export function CalendarWorkspace({
               ...allResources.map((resource) => ({ label: resource.title, value: resource.id })),
             ]}
             value={technicianId}
+          />}
+          <FilterSelect
+            label="Filtrar calendario por cliente"
+            onValueChange={value => setFilters(current => ({ ...current, customerId: value }))}
+            options={[{ label: "Todos los clientes", value: ALL_CALENDAR_FILTER }, ...customerOptions]}
+            value={customerId ?? ALL_CALENDAR_FILTER}
           />
           <FilterSelect
             label="Filtrar calendario por estado"
@@ -551,10 +556,18 @@ export function CalendarWorkspace({
           />
         </FilterBar></> : null}
       </OperationalToolbar>
+      {mode !== "agenda" && personalCalendar && mode !== "technician" && (
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Tareas visibles">
+          <Button size="sm" aria-pressed={technicianId === model.currentUserId} variant={technicianId === model.currentUserId ? "secondary" : "ghost"}
+            onClick={() => setFilters(current => ({ ...current, technicianId: model.currentUserId }))}>Mis tareas</Button>
+          <Button size="sm" aria-pressed={technicianId === ALL_CALENDAR_FILTER} variant={technicianId === ALL_CALENDAR_FILTER ? "secondary" : "ghost"}
+            onClick={() => setFilters(current => ({ ...current, technicianId: ALL_CALENDAR_FILTER }))}>Todas las tareas</Button>
+        </div>
+      )}
       {mode !== "agenda" && secondaryFilterCount > 0 && <div className="flex flex-wrap items-center gap-1.5" aria-label="Filtros aplicados">
         {([
-          ["countryId", model.countries.find(country => country.id === countryId)?.name],
-          ["technicianId", allResources.find(technician => technician.id === technicianId)?.title],
+          ["technicianId", personalCalendar ? undefined : allResources.find(technician => technician.id === technicianId)?.title],
+          ["customerId", customerOptions.find(customer => customer.value === customerId)?.label ?? (customerId && customerId !== ALL_CALENDAR_FILTER ? "Cliente seleccionado" : undefined)],
           ["statusId", model.statuses.find(status => status.id === statusId)?.name],
           ["priorityId", model.priorities.find(priority => priority.id === priorityId)?.name],
         ] as const).map(([key, label]) => label && <Button key={key} aria-label={`Quitar filtro: ${label}`} className="h-auto min-h-8 rounded-full px-2.5" size="sm" type="button" variant="secondary" onClick={() => setFilters(current => ({ ...current, [key]: ALL_CALENDAR_FILTER }))}>{label}<XIcon aria-hidden="true" /></Button>)}
@@ -564,7 +577,7 @@ export function CalendarWorkspace({
         <AgendaView embedded initialActivityId={initialActivityId} model={model} />
       </div>
       {mode !== "agenda" ? (
-      <section aria-busy={remotePeriod && !currentPeriod} aria-label="Actividades del calendario" className="min-w-0 space-y-3">
+      <section aria-busy={remotePeriod && !currentPeriod} aria-label="Tareas del calendario" className="min-w-0 space-y-3">
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border-subtle pb-2 xl:flex xl:flex-wrap">
             <h2 className="min-w-0 flex-1 capitalize font-display text-sm font-semibold sm:text-base">
               {compactSchedule && mode === "week" ? format(date, "EEEE d 'de' MMMM", { locale: es }) : getCalendarTitle(date, mode)}
@@ -577,9 +590,9 @@ export function CalendarWorkspace({
             <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               {remotePeriod && !currentPeriod
                 ? <span className="text-xs text-muted-foreground">Actualizando periodo…</span>
-                : visibleEvents.length > 0 && <span className="text-xs tabular-nums text-muted-foreground">{visibleEvents.length} {visibleEvents.length === 1 ? "actividad" : "actividades"}</span>}
+                : visibleEvents.length > 0 && <span className="text-xs tabular-nums text-muted-foreground">{visibleEvents.length} {visibleEvents.length === 1 ? "tarea" : "tareas"}</span>}
               {mode === "technician" ? (
-                <Badge variant="outline">{technicianCount} {technicianCount === 1 ? "técnico con actividad" : "técnicos con actividad"}{dayEventsByTechnician.has(UNASSIGNED_RESOURCE_ID) ? " · Sin asignar" : ""}</Badge>
+                <Badge variant="outline">{technicianCount} {technicianCount === 1 ? "técnico con tarea" : "técnicos con tarea"}{dayEventsByTechnician.has(UNASSIGNED_RESOURCE_ID) ? " · Sin asignar" : ""}</Badge>
               ) : null}
               {mode === "technician" ? <Button aria-pressed={compareTechnicians} className="min-h-11 xl:min-h-9" onClick={() => setCompareTechnicians((current) => !current)} size="sm" variant="outline">Comparar horarios</Button> : null}
               {!isMobile && (mode === "month" || mode === "week") ? <Button aria-pressed={showDailyList} disabled={!clientReady} onClick={() => setShowDailyList((current) => !current)} size="sm" variant="outline">Lista diaria</Button> : null}
@@ -597,7 +610,7 @@ export function CalendarWorkspace({
           {outsideHoursCount > 0 && mode !== "month" ? (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" role="status">
               <Clock3Icon aria-hidden="true" className="size-4" />
-              {outsideHoursCount} {outsideHoursCount === 1 ? "actividad fuera" : "actividades fuera"} del horario operativo (07:00–20:00).
+              {outsideHoursCount} {outsideHoursCount === 1 ? "tarea fuera" : "tareas fuera"} del horario operativo (07:00–20:00).
               {!compactSchedule && mode === "week" && !showFullDay ? <span>Usa «Ver día completo» para ver todo el horario.</span> : null}
             </p>
           ) : null}
@@ -608,7 +621,7 @@ export function CalendarWorkspace({
             <div role="group" aria-label="Seleccionar día de la semana" className="grid grid-cols-7 gap-1">
               {Array.from({ length: 7 }, (_, index) => addDays(startOfWeek(date, { locale: es }), index)).map((day) => (
                 <Button
-                  aria-label={`${format(day, "EEEE d 'de' MMMM", { locale: es })}, ${calendarEventsOnDay(searchedEvents, day).length} actividades`}
+                  aria-label={`${format(day, "EEEE d 'de' MMMM", { locale: es })}, ${calendarEventsOnDay(searchedEvents, day).length} tareas`}
                   aria-pressed={isSameDay(day, date)}
                   className="h-auto min-h-14 min-w-0 flex-col gap-1 px-0 text-xs"
                   key={day.toISOString()}
@@ -630,7 +643,7 @@ export function CalendarWorkspace({
               className="w-full bg-transparent p-0 [--cell-size:2.5rem]"
               classNames={{ month_caption: "sr-only", month: "w-full space-y-1", day: "relative w-full p-0 text-center", week: "mt-0.5 flex w-full", day_button: "aspect-auto h-11 min-h-11 min-w-0 data-[selected-single=true]:bg-primary/15 data-[selected-single=true]:text-(--brand-ink) data-[selected-single=true]:font-semibold" }}
               hideNavigation
-              labels={{ labelDayButton: (day) => `${format(day, "EEEE d 'de' MMMM 'de' yyyy", { locale: es })}, ${calendarEventsOnDay(searchedEvents, day).length} actividades` }}
+              labels={{ labelDayButton: (day) => `${format(day, "EEEE d 'de' MMMM 'de' yyyy", { locale: es })}, ${calendarEventsOnDay(searchedEvents, day).length} tareas` }}
               locale={es}
               mode="single"
               modifiers={{ scheduled: (day) => calendarEventsOnDay(searchedEvents, day).length > 0 }}
@@ -648,7 +661,7 @@ export function CalendarWorkspace({
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-muted/55 px-3 py-2.5 text-sm" role="status">
               <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
                 {activeFilterCount > 0 ? <FilterIcon aria-hidden="true" className="size-4 shrink-0" /> : <CalendarDaysIcon aria-hidden="true" className="size-4 shrink-0" />}
-                {activeFilterCount > 0 ? "Sin actividades para estos filtros" : compactSchedule && mode === "month" ? "Sin actividades este día" : "Sin actividades en este periodo"}
+                {activeFilterCount > 0 ? "Sin tareas para estos filtros" : compactSchedule && mode === "month" ? "Sin tareas este día" : "Sin tareas en este periodo"}
               </span>
               {activeFilterCount > 0 && <Button className="min-h-11 xl:min-h-8" onClick={clearFilters} size="sm" variant="ghost">Limpiar filtros</Button>}
             </div>
@@ -660,7 +673,7 @@ export function CalendarWorkspace({
               <CompactEventList events={comparedEvents.events} overlaps={comparedEvents.overlaps} localZones={localZones} onOpen={openActivity} />
             </div>
           ) : mode === "technician" ? (
-              <div role="group" aria-label="Jornada por técnico" className="grid min-w-0 items-start gap-x-6 gap-y-5 lg:grid-cols-2">
+              <div role="group" aria-label="Tareas por técnico" className="grid min-w-0 items-start gap-x-6 gap-y-5 lg:grid-cols-2">
                 {resources.map((resource) => {
                   const resourceEvents = dayEventsByTechnician.get(resource.id);
                   if (!resourceEvents?.length) return null;
@@ -678,7 +691,7 @@ export function CalendarWorkspace({
               </div>
           ) : compactSchedule ? (
             <CompactEventList events={visibleEvents} onOpen={openActivity} />
-          ) : <div className="calendar-surface rounded-lg" data-mode={mode}>
+          ) : mode === "week" ? <WeeklySchedule date={date} events={visibleEvents} fullDay={showFullDay} onCreate={model.canCreate ? openCreate : undefined} onOpen={openActivity} onSelectDay={setDate} zone={zone} /> : <div className="calendar-surface rounded-lg" data-mode={mode}>
             <BigCalendar<CalendarEvent>
               components={calendarOverlays}
               culture="es"
@@ -686,8 +699,9 @@ export function CalendarWorkspace({
               dayLayoutAlgorithm="no-overlap"
               endAccessor="end"
               eventPropGetter={getCalendarEventProps}
-              events={mode === "week" ? weekBlocks : searchedEvents}
+              events={searchedEvents}
               formats={calendarFormats}
+              getDrilldownView={(_date, view) => view === "week" ? null : "week"}
               localizer={localizer}
               min={zone ? calendarCivilDay("2026-01-01", zone, showFullDay ? 0 : 7) : new Date(1970, 0, 1, showFullDay ? 0 : 7)}
               max={zone ? new TZDate(2026, 0, 1, showFullDay ? 23 : 19, 59, zone) : new Date(1970, 0, 1, showFullDay ? 23 : 19, 59)}
@@ -698,14 +712,7 @@ export function CalendarWorkspace({
                 updateNavigation({ date: nextDate, mode: "week" });
               }}
               onNavigate={setDate}
-              onSelectEvent={(event, interaction) => {
-                if (event.occurrences) {
-                  if (interaction.currentTarget instanceof HTMLElement) interaction.currentTarget.focus({ preventScroll: true });
-                  setEventList({ title: "Actividades simultáneas", events: event.occurrences });
-                } else {
-                  openActivity(event.activity);
-                }
-              }}
+              onSelectEvent={(event) => openActivity(event.activity)}
               onSelectSlot={(slot: SlotInfo) => {
                 if (model.canCreate) openCreate(slot.start, slot.end);
               }}
@@ -725,14 +732,13 @@ export function CalendarWorkspace({
       </section>
       ) : null}
 
-      <ResponsiveSheet open={Boolean(eventList)} onOpenChange={open => { if (!open) setEventList(null); }} title={eventList?.title ?? "Actividades del día"}>
+      <ResponsiveSheet open={Boolean(eventList)} onOpenChange={open => { if (!open) setEventList(null); }} title={eventList?.title ?? "Tareas del día"}>
         <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-4">
           <CompactEventList events={eventList?.events ?? []} onOpen={openActivity} />
         </div>
       </ResponsiveSheet>
       <ActivityFormPanel
         activity={editingActivity}
-        initialCountryId={model.countries.some(country => country.id === countryId) ? countryId : undefined}
         initialEndsAt={selectedSlot?.end}
         initialStartsAt={selectedSlot?.start}
         model={model}

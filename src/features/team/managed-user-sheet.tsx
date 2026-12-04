@@ -103,10 +103,9 @@ export function ManagedUserSheet({
   const currentAssignment = member?.assignments?.[0];
   const defaultRoleId = useMemo(
     () =>
-      model.roles.find((role) => role.key === "TECNICO")?.id ??
-      assignableRoles[0]?.id ??
+      assignableRoles.find((role) => role.key === "TECNICO")?.id ??
       "",
-    [assignableRoles, model.roles],
+    [assignableRoles],
   );
   const [name, setName] = useState(member?.name ?? "");
   const [email, setEmail] = useState(member?.email ?? "");
@@ -116,14 +115,14 @@ export function ManagedUserSheet({
   const [roleId, setRoleId] = useState(
     currentAssignment?.roleId ?? defaultRoleId,
   );
-  const [scopeType, setScopeType] = useState<ScopeType>(
-    currentAssignment?.scopeType ?? "GLOBAL",
+  const [scopeType, setScopeType] = useState<ScopeType | "">(
+    currentAssignment?.scopeType ?? "",
   );
   const [countryId, setCountryId] = useState(
-    currentAssignment?.countryId ?? model.countries[0]?.id ?? "",
+    currentAssignment?.countryId ?? "",
   );
   const [teamId, setTeamId] = useState(
-    currentAssignment?.teamId ?? model.countries[0]?.teams[0]?.id ?? "",
+    currentAssignment?.teamId ?? "",
   );
   const [timezone, setTimezone] = useState(() => effectiveTimezone(member?.timezone));
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(
@@ -154,10 +153,13 @@ export function ManagedUserSheet({
   function scopeInput() {
     if (scopeType === "COUNTRY") return { scopeType, countryId } as const;
     if (scopeType === "TEAM") return { scopeType, teamId } as const;
-    return { scopeType } as const;
+    if (scopeType === "GLOBAL") return { scopeType } as const;
+    return null;
   }
 
   function handleCreate() {
+    const scope = scopeInput();
+    if (!scope) return;
     setError(null);
     startTransition(async () => {
       const result = await createManagedUser({
@@ -166,7 +168,7 @@ export function ManagedUserSheet({
         timezone,
         name,
         roleId,
-        ...scopeInput(),
+        ...scope,
       });
       const message = resultMessage(result);
       if (message) {
@@ -355,7 +357,7 @@ export function ManagedUserSheet({
               className="border-b border-border-subtle pb-4"
               density="compact"
               surface="plain"
-              title="Rol y alcance inicial"
+              title={isEditing ? "Acceso" : "Acceso inicial"}
             >
               <div className="grid min-w-0 gap-4 md:grid-cols-2">
                 <div className="space-y-2">
@@ -392,25 +394,29 @@ export function ManagedUserSheet({
                   </Select>
                   <FieldError error={fieldErrors.roleId} id="managed-user-roleId-error" />
                 </div>
+              </div>
+              <details className="space-y-3" open={!isEditing || undefined}>
+                <summary className="cursor-pointer text-sm">Configuración de acceso</summary>
+                <div className="grid min-w-0 gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label htmlFor="managed-user-scope">{isEditing ? "Alcance" : "Alcance inicial"}</Label>
+                  <Label htmlFor="managed-user-scope">Alcance del acceso</Label>
                   <Select
                     onValueChange={(value) =>
-                      setScopeType((value ?? "GLOBAL") as ScopeType)
+                      setScopeType((value ?? "") as ScopeType | "")
                     }
                     value={scopeType}
                   >
                     <SelectTrigger
                       id="managed-user-scope"
-                      aria-label={isEditing ? "Alcance" : "Alcance inicial"}
+                      aria-label="Alcance del acceso"
                       className="w-full"
                     >
-                      <SelectValue>
+                      <SelectValue placeholder="Selecciona un alcance">
                         {scopeType === "GLOBAL"
                           ? "Global"
                           : scopeType === "COUNTRY"
                             ? "País"
-                            : "Equipo"}
+                            : scopeType === "TEAM" ? "Equipo" : undefined}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
@@ -420,17 +426,14 @@ export function ManagedUserSheet({
                     </SelectContent>
                   </Select>
                 </div>
-                {scopeType !== "GLOBAL" ? (
+                {scopeType === "COUNTRY" || scopeType === "TEAM" ? (
                   <div className="space-y-2">
                     <Label htmlFor="managed-user-country">País</Label>
                     <Select
                       onValueChange={(value) => {
                         const next = value ?? "";
                         setCountryId(next);
-                        setTeamId(
-                          model.countries.find((country) => country.id === next)
-                            ?.teams[0]?.id ?? "",
-                        );
+                        setTeamId("");
                       }}
                       value={countryId}
                     >
@@ -483,7 +486,8 @@ export function ManagedUserSheet({
                     </Select>
                   </div>
                 ) : null}
-              </div>
+                </div>
+              </details>
             </FormSection>
 
             {!isEditing ? (

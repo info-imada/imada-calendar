@@ -97,7 +97,7 @@ vi.mock("@/features/activities/activity-form-panel", () => ({
 }));
 vi.mock("@/features/activities/activity-detail-panel", () => ({
   ActivityDetailPanel: ({ activity, open }: { activity?: { id: string } | null; open: boolean }) =>
-    open ? <div aria-label="Detalle de actividad" role="dialog">detail:{activity?.id}</div> : null,
+    open ? <div aria-label="Detalle de tarea" role="dialog">detail:{activity?.id}</div> : null,
 }));
 vi.mock("@/features/agenda/agenda-view", () => ({
   AgendaView: ({ embedded, initialActivityId }: { embedded?: boolean; initialActivityId?: string }) => (
@@ -168,7 +168,7 @@ describe("CalendarWorkspace", () => {
     await user.click(screen.getByRole("button", { name: /jueves.*16 de julio de 2026/i }));
     expect(screen.queryByRole("button", { name: "Mantenimiento Panamá" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /jueves.*16.*julio/i })).toBeVisible();
-    await user.click(screen.getAllByRole("button", { name: "Nueva actividad" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "Agendar tarea" })[0]);
     expect(screen.getByRole("dialog", { name: "Formulario de actividad" })).toHaveTextContent("2026-07-16");
     expect(screen.getByRole("tab", { name: "Mes" })).toHaveAttribute("aria-selected", "true");
   });
@@ -185,9 +185,10 @@ describe("CalendarWorkspace", () => {
     const start = new Date(2026, 6, 15, 5);
     const end = new Date(2026, 6, 15, 6);
     render(<CalendarWorkspace initialMode="week" model={{ ...model, activities: [{ ...model.activities[0], startsAt: start.toISOString(), endsAt: end.toISOString() }] }} />);
-    expect(screen.getByRole("status")).toHaveTextContent("1 actividad fuera del horario operativo");
+    expect(screen.getByRole("status")).toHaveTextContent("1 tarea fuera del horario operativo");
     fireEvent.click(screen.getByRole("button", { name: "Mostrar día completo" }));
-    expect(screen.getByTestId("big-calendar")).toHaveAttribute("data-min-hour", "0");
+    expect(screen.getByRole("region", { name: "Horario semanal" })).toBeVisible();
+    expect(screen.getByText("00:00")).toBeVisible();
   });
 
   it("updates only the supported view query while retaining the activity link", () => {
@@ -206,12 +207,12 @@ describe("CalendarWorkspace", () => {
     const first = render(<CalendarWorkspace model={model} />);
     expect(screen.getByRole("tab", { name: "Mes" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("heading", { name: /jueves.*16.*julio/i })).toBeVisible();
-    expect(screen.getByRole("searchbox", { name: "Buscar actividades" })).toHaveValue("Mantenimiento");
+    expect(screen.getByRole("searchbox", { name: "Buscar tareas" })).toHaveValue("Mantenimiento");
     await user.click(screen.getByRole("button", { name: /miércoles.*15 de julio de 2026/i }));
     first.unmount();
     render(<CalendarWorkspace model={model} />);
     expect(screen.getByRole("button", { name: "Mantenimiento Panamá" })).toBeVisible();
-    expect(screen.getByRole("searchbox", { name: "Buscar actividades" })).toHaveValue("Mantenimiento");
+    expect(screen.getByRole("searchbox", { name: "Buscar tareas" })).toHaveValue("Mantenimiento");
     const query = new URLSearchParams(window.location.search);
     expect(query.get("date")).toBe("2026-07-15");
     expect(query.get("countryId")).toBe("country-pa");
@@ -224,10 +225,10 @@ describe("CalendarWorkspace", () => {
     const user = userEvent.setup();
     render(<CalendarWorkspace model={model} />);
     await user.click(screen.getByRole("tab", { name: "Mes" }));
-    expect(screen.getByRole("searchbox", { name: "Buscar actividades" })).toBeVisible();
+    expect(screen.getByRole("searchbox", { name: "Buscar tareas" })).toBeVisible();
     expect(screen.getByRole("button", { name: /filtrar calendario/i })).toBeVisible();
     expect(screen.queryByRole("combobox", { name: "Filtrar calendario por país" })).not.toBeInTheDocument();
-    await user.type(screen.getByRole("searchbox", { name: "Buscar actividades" }), "sin coincidencia");
+    await user.type(screen.getByRole("searchbox", { name: "Buscar tareas" }), "sin coincidencia");
     expect(screen.getByTestId("big-calendar")).toHaveAttribute("data-event-count", "0");
   });
 
@@ -242,7 +243,7 @@ describe("CalendarWorkspace", () => {
     ).toBeVisible();
     expect(screen.getByTestId("calendar-agenda")).toHaveAttribute("data-embedded", "true");
     expect(screen.getByTestId("calendar-agenda")).toHaveTextContent("activity-pa");
-    expect(screen.getAllByRole("button", { name: "Nueva actividad" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Agendar tarea" })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole("tab", { name: "Mes" }));
     expect(screen.getByTestId("big-calendar")).toHaveAttribute(
@@ -251,14 +252,11 @@ describe("CalendarWorkspace", () => {
     );
 
     fireEvent.click(screen.getByRole("tab", { name: "Semana" }));
-    expect(screen.getByTestId("big-calendar")).toHaveAttribute(
-      "data-view",
-      "week",
-    );
+    expect(screen.getByRole("region", { name: "Horario semanal" })).toBeVisible();
 
     fireEvent.click(screen.getByRole("tab", { name: "Técnicos" }));
     expect(screen.queryByTestId("big-calendar")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Jornada por técnico")).toBeVisible();
+    expect(screen.getByLabelText("Tareas por técnico")).toBeVisible();
     expect(screen.getByRole("button", { name: "Mantenimiento Panamá" })).toBeVisible();
   });
 
@@ -286,7 +284,7 @@ describe("CalendarWorkspace", () => {
     );
 
     expect(
-      screen.getByRole("dialog", { name: "Detalle de actividad" }),
+      screen.getByRole("dialog", { name: "Detalle de tarea" }),
     ).toHaveTextContent("detail:activity-pa");
   });
 
@@ -295,22 +293,22 @@ describe("CalendarWorkspace", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Abrir día" }));
 
-    expect(screen.getByTestId("big-calendar")).toHaveAttribute("data-view", "week");
+    expect(screen.getByRole("region", { name: "Horario semanal" })).toBeVisible();
     expect(screen.getByRole("tab", { name: "Semana" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("distinguishes an empty period from a search and keeps one creation action", () => {
     render(<CalendarWorkspace initialMode="month" model={{ ...model, activities: [] }} />);
 
-    expect(screen.getByText("Sin actividades en este periodo")).toBeVisible();
+    expect(screen.getByText("Sin tareas en este periodo")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Limpiar filtros" })).not.toBeInTheDocument();
     expect(screen.getByTestId("big-calendar")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Nueva actividad" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Agendar tarea" })).toBeEnabled();
 
-    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar actividades" }), { target: { value: "inspección" } });
-    expect(screen.getByText("Sin actividades para estos filtros")).toBeVisible();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar tareas" }), { target: { value: "inspección" } });
+    expect(screen.getByText("Sin tareas para estos filtros")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
-    expect(screen.getByText("Sin actividades en este periodo")).toBeVisible();
+    expect(screen.getByText("Sin tareas en este periodo")).toBeVisible();
   });
 
   it("does not repeat a permanent status legend", () => {
@@ -362,10 +360,23 @@ describe("CalendarWorkspace", () => {
     render(<CalendarWorkspace model={model} />);
     fireEvent.click(screen.getByRole("tab", { name: "Semana" }));
 
-    expect(screen.getByTestId("big-calendar")).toHaveAttribute("data-min-hour", "7");
-    expect(screen.getByTestId("big-calendar")).toHaveAttribute("data-max-hour", "19");
+    expect(screen.getByText("07:00")).toBeVisible();
+    expect(screen.getByText("19:00")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Mostrar día completo" }));
-    expect(screen.getByTestId("big-calendar")).toHaveAttribute("data-min-hour", "0");
-    expect(screen.getByTestId("big-calendar")).toHaveAttribute("data-max-hour", "23");
+    expect(screen.getByText("00:00")).toBeVisible();
+    expect(screen.getByText("23:00")).toBeVisible();
+  });
+
+  it.each([0, 1, 5, 20])("keeps %i simultaneous tasks individually available in the week", (count) => {
+    const activities = Array.from({ length: count }, (_, index) => ({ ...model.activities[0], id: `overlap-${index}`, title: `Tarea ${index + 1}` }));
+    render(<CalendarWorkspace initialDate="2026-07-15T13:00:00.000Z" initialMode="week" model={{ ...model, activities }} />);
+    const week = screen.getByRole("region", { name: "Horario semanal" });
+    expect(within(week).queryAllByRole("button", { name: /^Tarea \d+,/ })).toHaveLength(count);
+    expect(screen.getByRole("region", { name: "Tareas del día seleccionado" })).toHaveTextContent(`${count} ${count === 1 ? "tarea" : "tareas"}`);
+    if (count > 1) {
+      const items = within(week).getAllByRole("button", { name: /^Tarea \d+,/ });
+      expect(items[0]).toHaveStyle({ height: "128px" });
+      expect(Number.parseFloat(items[1].style.left)).toBeGreaterThan(100);
+    }
   });
 });

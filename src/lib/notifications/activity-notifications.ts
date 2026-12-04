@@ -138,13 +138,13 @@ export async function queueActivityNotification(
 
 function activityNotificationTitle(kind: ActivityNotificationPayload["kind"], title: string) {
   const prefix: Record<ActivityNotificationPayload["kind"], string> = {
-    ACTIVITY_CREATED: "Nueva actividad",
-    ACTIVITY_UPDATED: "Actividad actualizada",
-    ACTIVITY_REASSIGNED: "Actividad reasignada",
+    ACTIVITY_CREATED: "Tarea agendada",
+    ACTIVITY_UPDATED: "Tarea actualizada",
+    ACTIVITY_REASSIGNED: "Tarea reasignada",
     ACTIVITY_STATUS_CHANGED: "Estado actualizado",
-    ACTIVITY_CANCELLED: "Actividad cancelada",
+    ACTIVITY_CANCELLED: "Tarea cancelada",
     ACTIVITY_COMMENTED: "Nuevo comentario",
-    ACTIVITY_REMINDER: "Recordatorio de actividad",
+    ACTIVITY_REMINDER: "Recordatorio de tarea",
   };
   return `${prefix[kind]}: ${title}`;
 }
@@ -156,7 +156,7 @@ function activityNotificationBody(
   if (kind === "ACTIVITY_STATUS_CHANGED") return `El estado de “${activity.title}” cambió a ${activity.status.name}.`;
   if (kind === "ACTIVITY_CANCELLED") return `“${activity.title}” fue cancelada.`;
   if (kind === "ACTIVITY_COMMENTED") return `Hay un comentario nuevo en “${activity.title}”.`;
-  if (kind === "ACTIVITY_REMINDER") return `Tu actividad “${activity.title}” se acerca.`;
+  if (kind === "ACTIVITY_REMINDER") return `Tu tarea “${activity.title}” se acerca.`;
   return `Hay una actualización en “${activity.title}”.`;
 }
 

@@ -15,6 +15,7 @@ const territoryId = z.string().trim().min(1).max(191).regex(/^[a-zA-Z0-9_-]+$/);
 export const startWorkLogInputSchema = z.union([
   z.strictObject({ activityId: cuid }),
   z.strictObject({ countryId: territoryId, teamId: territoryId.optional() }),
+  z.strictObject({}),
 ]);
 
 const workLogFields = {
@@ -51,7 +52,11 @@ export const completeWorkLogInputSchema = z.object({
   }
 });
 
-export const finishWorkLogInputSchema = z.object({ workLogId: workLogIdentifier, source: workLogSource });
+export const finishWorkLogInputSchema = z.object({
+  workLogId: workLogIdentifier,
+  source: workLogSource,
+  draft: z.object(workLogFields).optional(),
+});
 export const resetWorkLogStartInputSchema = z.object({ workLogId: workLogIdentifier, source: workLogSource });
 export const deleteWorkLogInputSchema = z.object({ workLogId: workLogIdentifier });
 export const unlinkWorkLogInputSchema = z.object({ workLogId: workLogIdentifier });

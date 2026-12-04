@@ -38,7 +38,7 @@ import {
 
 function referenceLabel(item: WorkLogPresentation) {
   return item.machineReference ?? (item.recordedActivities?.length
-    ? `${item.recordedActivities.length + Number(Boolean(item.activity))} actividades` : null);
+    ? `${item.recordedActivities.length + Number(Boolean(item.activity))} tareas` : null);
 }
 
 function customerLabel(item: WorkLogPresentation) {

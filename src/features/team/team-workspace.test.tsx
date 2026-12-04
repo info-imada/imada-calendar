@@ -50,8 +50,8 @@ describe("TeamWorkspace", () => {
 
     expect(screen.getByRole("textbox", { name: "Buscar personas" })).toBeVisible();
     const ana = screen.getByRole("button", { name: /Ana Torres/ });
-    expect(ana.closest("tr")).toHaveTextContent("Panamá · Soporte técnico");
-    expect(ana.closest("tr")).toHaveTextContent("3 actividades");
+    expect(ana.closest("tr")).not.toHaveTextContent("Panamá · Soporte técnico");
+    expect(ana.closest("tr")).toHaveTextContent("3 tareas");
     const luis = screen.getByRole("button", { name: /Luis Mora/ });
     expect(luis.closest("tr")).toHaveTextContent("Ausencia 18 jul");
 
@@ -79,7 +79,7 @@ describe("TeamWorkspace", () => {
     render(<TeamWorkspace members={members} />);
 
     const toolbar = screen.getByRole("toolbar", {
-      name: "Herramientas del equipo",
+      name: "Herramientas de usuarios",
     });
     expect(toolbar).not.toHaveClass("card-enterprise");
 
@@ -106,6 +106,7 @@ describe("TeamWorkspace", () => {
     expect(person.closest("tr")).toHaveTextContent("Técnico, Auditor");
     expect(person.closest("tr")).not.toHaveTextContent("Global · Global");
     fireEvent.click(person);
+    fireEvent.click(screen.getByText("Ver asignaciones de acceso"));
     expect(screen.getByRole("button", { name: "Revocar Técnico" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Revocar Auditor" })).toBeVisible();
     expect(model.members[0].assignments?.[0].scopeLabel).toBe("Global · Global");

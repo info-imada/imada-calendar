@@ -21,7 +21,7 @@ export function WorkLogDetail({ workLog }: { workLog: WorkLogPresentation }) {
     <article className="min-w-0 space-y-4">
       <div data-testid="work-log-detail-header">
         <DetailHeader
-          description={`${workLog.machineReference ?? (recordedCount ? `${recordedCount + Number(Boolean(workLog.activity))} actividades` : "Sin referencia")} · ${formatDuration(workLog.durationMinutes) ?? "En curso"}`}
+          description={`${workLog.machineReference ?? (recordedCount ? `${recordedCount + Number(Boolean(workLog.activity))} tareas` : "Sin referencia")} · ${formatDuration(workLog.durationMinutes) ?? "En curso"}`}
           meta={(
             <>
               <StatusBadge
@@ -33,7 +33,7 @@ export function WorkLogDetail({ workLog }: { workLog: WorkLogPresentation }) {
           actions={workLog.status === "COMPLETED" ? (
             <DownloadButton filename="registro-de-tarea.pdf" href={`/api/work-logs/${encodeURIComponent(workLog.id)}/pdf?source=${workLog.source}`} />
           ) : undefined}
-          title={workLog.recordedActivities?.length ? "Jornada de trabajo" : normalizeCustomerDisplayName(workLog.customer?.name) ?? "Trabajo sin cliente"}
+          title={workLog.recordedActivities?.length ? "Registro de tarea" : normalizeCustomerDisplayName(workLog.customer?.name) ?? "Trabajo sin cliente"}
         />
       </div>
 
@@ -60,8 +60,8 @@ export function WorkLogDetail({ workLog }: { workLog: WorkLogPresentation }) {
       </section>
 
       {Boolean(workLog.recordedActivities?.length) && <JourneyActivities journey={workLog} />}
-      {workLog.activity && !workLog.recordedActivities?.length ? <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-w-0 max-w-full justify-start")} href={`/calendar?view=agenda&activityId=${workLog.activity.id}`}><span className="min-w-0 truncate">{normalizeActivityTitle(workLog.activity.title)}</span><ExternalLinkIcon aria-label="Abrir actividad" className="size-4 shrink-0" /></Link> : null}
-      {(!recordedCount || workLog.description) && <section className="border-t border-border pt-4"><h3 className="text-sm font-semibold">{recordedCount ? "Resumen de la jornada" : "Trabajo realizado"}</h3><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{workLog.description || "Sin descripción del trabajo."}</p></section>}
+      {workLog.activity && !workLog.recordedActivities?.length ? <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-w-0 max-w-full justify-start")} href={`/calendar?view=agenda&activityId=${workLog.activity.id}`}><span className="min-w-0 truncate">{normalizeActivityTitle(workLog.activity.title)}</span><ExternalLinkIcon aria-label="Abrir tarea" className="size-4 shrink-0" /></Link> : null}
+      {(!recordedCount || workLog.description) && <section className="border-t border-border pt-4"><h3 className="text-sm font-semibold">{recordedCount ? "Resumen del registro" : "Trabajo realizado"}</h3><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{workLog.description || "Sin descripción del trabajo."}</p></section>}
 
       {(!recordedCount || workLog.attachments.length > 0) && <section className="min-w-0 border-t border-border pt-4">
         <h3 className="mb-3 text-sm font-semibold">{recordedCount ? "Evidencia general" : "Evidencia"}</h3>

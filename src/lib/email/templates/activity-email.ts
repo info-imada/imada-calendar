@@ -4,13 +4,13 @@ import { buildBaseEmail, type EmailContent } from "@/lib/email/templates/base-em
 import { formatActivityStatus, formatDateTime, normalizeCustomerDisplayName } from "@/lib/presentation/formatters";
 
 const copy = {
-  ACTIVITY_CREATED: ["Nueva actividad", "Se ha creado una actividad en Registro de Tarea IMADA."],
-  ACTIVITY_UPDATED: ["Actividad actualizada", "Se actualizaron los datos de una actividad."],
-  ACTIVITY_REASSIGNED: ["Actividad reasignada", "Cambió la persona responsable de una actividad."],
-  ACTIVITY_STATUS_CHANGED: ["Estado actualizado", "Cambió el estado de una actividad."],
-  ACTIVITY_CANCELLED: ["Actividad cancelada", "Una actividad fue cancelada."],
-  ACTIVITY_COMMENTED: ["Nuevo comentario", "Se agregó un comentario a una actividad."],
-  ACTIVITY_REMINDER: ["Recordatorio de actividad", "Una actividad asignada está próxima a comenzar."],
+  ACTIVITY_CREATED: ["Agendar tarea", "Se ha creado una tarea en Registro de Tarea IMADA."],
+  ACTIVITY_UPDATED: ["Tarea actualizada", "Se actualizaron los datos de una tarea."],
+  ACTIVITY_REASSIGNED: ["Tarea reasignada", "Cambió la persona responsable de una tarea."],
+  ACTIVITY_STATUS_CHANGED: ["Estado actualizado", "Cambió el estado de una tarea."],
+  ACTIVITY_CANCELLED: ["Tarea cancelada", "Una tarea fue cancelada."],
+  ACTIVITY_COMMENTED: ["Nuevo comentario", "Se agregó un comentario a una tarea."],
+  ACTIVITY_REMINDER: ["Recordatorio de tarea", "Una tarea asignada está próxima a comenzar."],
 } as const;
 
 export function buildActivityEmail(
@@ -25,7 +25,7 @@ export function buildActivityEmail(
     title,
     intro,
     details: [
-      { label: "Actividad", value: payload.activity.title },
+      { label: "Tarea", value: payload.activity.title },
       { label: "Inicio", value: payload.activity.allDay ? formatCivilDate(civilDateAt(start, zone)) + " · Todo el día" : `${formatDateTime(start, zone)} (${formatUtcOffset(start, zone)})` },
       { label: "Zona horaria", value: `${timezoneLabel(zone)} · ${zone}` },
       { label: "Responsable", value: payload.activity.assignedToName },
@@ -41,7 +41,7 @@ export function buildActivityEmail(
       { label: "Ocurrencias", value: payload.occurrenceCount && payload.occurrenceCount > 1 ? String(payload.occurrenceCount) : null },
       { label: "Aviso", value: payload.reminderMinutes ? (payload.reminderMinutes === 60 ? "Comienza en 1 hora" : "Comienza en 24 horas") : null },
     ],
-    actionLabel: "Ver actividad",
+    actionLabel: "Ver tarea",
     actionUrl: url.toString(),
   });
   return { subject: `${title}: ${payload.activity.title}`, ...base };

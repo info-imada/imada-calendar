@@ -147,7 +147,7 @@ export async function buildWorkLogPdf(workLog: WorkLogPresentation | WorkLogDocu
   const reference = presentation ? workLog.machineReference : workLog.reference;
   drawSection("RESUMEN DE LA JORNADA");
   drawPair(["Técnico", technicianName], activities?.length && !customer
-    ? ["Actividades registradas", String(activities.length)] : ["Cliente", customer]);
+    ? ["Tareas registradas", String(activities.length)] : ["Cliente", customer]);
   drawPair(["Inicio", temporal.start], ["Finalización", temporal.end]);
   drawPair(["Zona horaria", temporal.timezone], ["Completado", temporal.completed]);
   drawPair(["Duración", temporal.duration], ["Territorio", [presentation ? workLog.country.name : workLog.country, presentation ? workLog.team?.name : workLog.team].filter(Boolean).join(" · ")]);
@@ -155,7 +155,7 @@ export async function buildWorkLogPdf(workLog: WorkLogPresentation | WorkLogDocu
   const primaryTitle = presentation ? workLog.activity?.title : workLog.primaryActivityTitle;
   if (!activities?.length || primaryTitle || location || reference || workLog.description) {
     drawSection("TRABAJO REALIZADO");
-    drawDetail("Actividad vinculada", primaryTitle);
+    drawDetail("Tarea vinculada", primaryTitle);
     drawDetail("Ubicación", location);
     drawDetail("Modelo / serie", reference);
     if (workLog.description || !activities?.length) {

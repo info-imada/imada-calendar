@@ -26,16 +26,37 @@ export default async function CalendarPage({
   const params = await searchParams;
   const { activityId, view } = params;
   const initialSearch = new URLSearchParams();
-  for (const key of ["view", "date", "countryId", "technicianId", "search", "statusId", "priorityId"]) {
+  for (const key of [
+    "view",
+    "date",
+    "countryId",
+    "technicianId",
+    "search",
+    "statusId",
+    "priorityId",
+    "customerId",
+  ]) {
     const value = params[key];
     if (typeof value === "string") initialSearch.set(key, value);
   }
-  const requestedId = typeof activityId === "string" && /^c[a-z0-9]{1,64}$/i.test(activityId) ? activityId : undefined;
+  const requestedId =
+    typeof activityId === "string" && /^c[a-z0-9]{1,64}$/i.test(activityId)
+      ? activityId
+      : undefined;
   const model = await getActivityWorkspaceModel(currentUser.id, requestedId);
-  const requestedActivity = model.activities.find(({ id }) => id === requestedId);
-  const initialActivityId = requestedActivity &&
-    (await getEffectivePermissions(currentUser.id, { countryId: requestedActivity.country.id, teamId: requestedActivity.team?.id })).can("activity:read")
-    ? requestedActivity.id : undefined;
+  const requestedActivity = model.activities.find(
+    ({ id }) => id === requestedId,
+  );
+  const initialActivityId =
+    requestedActivity &&
+    (
+      await getEffectivePermissions(currentUser.id, {
+        countryId: requestedActivity.country.id,
+        teamId: requestedActivity.team?.id,
+      })
+    ).can("activity:read")
+      ? requestedActivity.id
+      : undefined;
   const initialMode = calendarModes.find((mode) => mode === view) ?? "agenda";
   return (
     <CalendarWorkspace

@@ -49,16 +49,16 @@ export function JourneyActivities({ journey, catalog, customers = [], onRefresh 
         edit: Boolean(draft.activity), expectedUpdatedAt: draft.activity?.updatedAt,
       });
       if (!result.ok) {
-        setMessage({ text: result.reason === "FORBIDDEN" ? "No tienes permiso para guardar esta actividad."
-          : result.reason === "CONFLICT" ? "La jornada o la actividad ya cambió. Comprueba su estado."
+        setMessage({ text: result.reason === "FORBIDDEN" ? "No tienes permiso para guardar esta tarea."
+          : result.reason === "CONFLICT" ? "El registro cambió. Comprueba su estado."
           : "Revisa los datos y vuelve a intentar.", error: true });
         return;
       }
       setDraft(null);
-      setMessage({ text: draft.activity ? "Actividad actualizada." : "Actividad registrada. Ya puedes añadir evidencias." });
+      setMessage({ text: draft.activity ? "Tarea actualizada." : "Tarea registrada. Ya puedes añadir evidencias." });
       await refresh();
     } catch {
-      setMessage({ text: "Se perdió la conexión. Puedes reintentar sin crear otra actividad.", error: true });
+      setMessage({ text: "Se perdió la conexión. Puedes reintentar sin crear otra tarea.", error: true });
     } finally {
       inFlight.current = false;
       setPending(false);
@@ -69,21 +69,21 @@ export function JourneyActivities({ journey, catalog, customers = [], onRefresh 
   return (
     <section aria-labelledby={titleId} className="min-w-0 space-y-3 border-t border-border pt-4 xl:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={titleId} className="font-semibold">Actividades de la jornada <span className="text-muted-foreground">({count})</span></h3>
+        <h3 id={titleId} className="font-semibold">Trabajos registrados <span className="text-muted-foreground">({count})</span></h3>
         {catalog && !draft && <Button type="button" variant="outline" onClick={() => {
           setMessage(undefined);
           setDraft({ id: "c" + crypto.randomUUID().replaceAll("-", "") });
-        }}>Registrar actividad</Button>}
+        }}>Registrar tarea</Button>}
       </div>
       {catalog && draft ? (
         <form aria-busy={pending} className="grid min-w-0 gap-3 border-b border-border pb-4 sm:grid-cols-2" aria-label={draft.activity ? "Editar trabajo" : "Nuevo trabajo"} onSubmit={submit}>
           <fieldset className="contents" disabled={pending}>
             <label className="grid gap-1 sm:col-span-2"><span className="text-sm font-medium">Título del trabajo</span><Input autoComplete="off" ref={focusTitle} className="h-11" name="title" defaultValue={draft.activity?.title} required minLength={3} maxLength={160} /></label>
-            <label className="grid gap-1"><span className="text-sm font-medium" id={titleId + "-customerId"}>Cliente de la actividad</span><select className={fieldClass} name="customerId" aria-labelledby={titleId + "-customerId"} required defaultValue={draft.activity?.customer?.id ?? ""}><option value="">Elige un cliente</option>{customers.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-            <label className="grid gap-1"><span className="text-sm font-medium">Referencia de la actividad</span><Input className="h-11" name="partNumber" defaultValue={draft.activity?.partNumber ?? ""} required maxLength={120} /></label>
+            <label className="grid gap-1"><span className="text-sm font-medium" id={titleId + "-customerId"}>Cliente de la tarea</span><select className={fieldClass} name="customerId" aria-labelledby={titleId + "-customerId"} required defaultValue={draft.activity?.customer?.id ?? ""}><option value="">Elige un cliente</option>{customers.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+            <label className="grid gap-1"><span className="text-sm font-medium">Referencia de la tarea</span><Input className="h-11" name="partNumber" defaultValue={draft.activity?.partNumber ?? ""} required maxLength={120} /></label>
             <label className="grid gap-1"><span className="text-sm font-medium" id={titleId + "-typeId"}>Tipo</span><select className={fieldClass} name="typeId" aria-labelledby={titleId + "-typeId"} required defaultValue={draft.activity?.typeId ?? ""}><option value="">Elige un tipo</option>{catalog.types.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
             <label className="grid gap-1"><span className="text-sm font-medium" id={titleId + "-priorityId"}>Prioridad</span><select className={fieldClass} name="priorityId" aria-labelledby={titleId + "-priorityId"} required defaultValue={draft.activity?.priorityId ?? ""}><option value="">Elige una prioridad</option>{catalog.priorities.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-            <label className="grid gap-1 sm:col-span-2"><span className="text-sm font-medium">Descripción de la actividad</span><Textarea name="description" defaultValue={draft.activity?.description ?? ""} required maxLength={4000} /></label>
+            <label className="grid gap-1 sm:col-span-2"><span className="text-sm font-medium">Descripción de la tarea</span><Textarea name="description" defaultValue={draft.activity?.description ?? ""} required maxLength={4000} /></label>
             <div className="flex flex-wrap justify-end gap-2 border-t border-border-subtle pt-3 sm:col-span-2 [&>button]:min-h-11">
               <Button type="button" variant="ghost" onClick={() => setDraft(null)}>Cancelar edición</Button>
               <Button type="submit">{pending ? "Guardando…" : "Guardar trabajo"}</Button>
@@ -116,7 +116,7 @@ export function JourneyActivities({ journey, catalog, customers = [], onRefresh 
             </li>
           ))}
         </ul>
-      ) : count === 0 && !draft ? <p className="text-sm text-muted-foreground">Todavía no has registrado trabajos en esta jornada.</p> : null}
+      ) : count === 0 && !draft ? <p className="text-sm text-muted-foreground">Aún no hay trabajos adicionales.</p> : null}
     </section>
   );
 }

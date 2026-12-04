@@ -494,6 +494,10 @@
     min-width: 42rem;
   }
 
+  .calendar-surface[data-wide-week="true"] .rbc-calendar {
+    min-width: max(96rem, 1500px);
+  }
+
   .calendar-surface .rbc-month-view,
   .calendar-surface .rbc-time-view,
   .calendar-surface .rbc-time-header-content,
@@ -599,12 +603,6 @@
   .calendar-surface .rbc-event-label {
     font-family: var(--font-app-mono), monospace;
     font-size: 0.65rem;
-  }
-
-  .calendar-surface .calendar-event-overlap {
-    border-style: dashed;
-    border-left-style: solid;
-    background: var(--muted) !important;
   }
 
   .calendar-surface .rbc-month-view .rbc-event {
@@ -769,6 +767,103 @@
 .calendar-surface[data-mode="week"] .rbc-time-content .rbc-event-label {
   display: none;
 }
+
+/* The week keeps the true vertical time scale. Concurrent work gets its own
+   horizontal lane inside that day, and the selected day's list stays nearby. */
+.weekly-scroll {
+  max-height: min(62rem, 69dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-subtle);
+  border-radius: .75rem;
+  background: var(--background);
+}
+.weekly-layout { display: grid; min-width: 0; gap: .75rem; }
+.weekly-selected-day { min-width: 0; border-top: 1px solid var(--border-subtle); padding-top: .5rem; }
+.weekly-selected-list { max-height: 19rem; }
+@media (min-width: 1200px) {
+  .weekly-layout { grid-template-columns: minmax(0, 1fr) minmax(18rem, 21rem); align-items: start; }
+  .weekly-selected-day { max-height: min(62rem, 69dvh); border-top: 0; padding-top: 0; }
+  .weekly-selected-list { max-height: calc(min(62rem, 69dvh) - 2.5rem); }
+}
+.weekly-grid {
+  position: relative;
+  display: grid;
+  width: max-content;
+  min-width: 100%;
+}
+.weekly-corner, .weekly-day-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  min-height: 2.75rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+}
+.weekly-corner { left: 0; z-index: 6; }
+.weekly-day-head {
+  min-width: 0;
+  border-left: 1px solid var(--border-subtle);
+  padding: .125rem;
+}
+.weekly-times {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  grid-column: 1;
+  background: var(--background);
+}
+.weekly-times span {
+  position: absolute;
+  right: .35rem;
+  color: var(--muted-foreground);
+  font-size: .68rem;
+  font-variant-numeric: tabular-nums;
+  transform: translateY(-.45rem);
+}
+.weekly-day-viewport { min-width: 0; border-left: 1px solid var(--border-subtle); }
+.weekly-day-body {
+  position: relative;
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 63px, var(--border-subtle) 63px, var(--border-subtle) 64px);
+}
+.weekly-event {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  min-height: 0 !important;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: .1rem;
+  overflow: hidden;
+  border: 1px solid rgb(var(--info-rgb) / .35);
+  border-left: 3px solid var(--info);
+  border-radius: .25rem;
+  background: rgb(var(--info-rgb) / .12);
+  padding: .12rem .3rem;
+  text-align: left;
+  white-space: nowrap;
+  font-size: .72rem;
+  line-height: 1.2;
+}
+.weekly-event:hover, .weekly-event:focus-visible { z-index: 4; background: rgb(var(--info-rgb) / .24); }
+.weekly-event-short { padding: 0; }
+.weekly-event.calendar-event-status-in-progress { border-color: rgb(var(--warning-rgb) / .5); border-left-color: var(--warning); background: rgb(var(--warning-rgb) / .14); }
+.weekly-event.calendar-event-status-completed { border-color: rgb(var(--success-rgb) / .5); border-left-color: var(--success); background: rgb(var(--success-rgb) / .13); }
+.weekly-event.calendar-event-status-blocked, .weekly-event.calendar-event-status-cancelled { border-color: rgb(var(--danger-rgb) / .42); border-left-color: var(--danger); background: rgb(var(--danger-rgb) / .1); }
+.weekly-event.calendar-event-status-cancelled { opacity: .72; text-decoration: line-through; }
+.weekly-slot {
+  position: absolute;
+  left: 0;
+  z-index: 1;
+  width: 100%;
+  height: 64px;
+  border: 0;
+  background: transparent;
+}
+.weekly-slot:hover { background: rgb(var(--brand-rgb) / .06); }
+.weekly-slot:focus-visible { background: rgb(var(--brand-rgb) / .1); outline: 2px solid var(--brand); outline-offset: -2px; }
+.dark .weekly-scroll, .dark .weekly-corner, .dark .weekly-day-head, .dark .weekly-times { background: var(--background); }
 
 [data-imada-logo] [data-logo-theme="dark"],
 .dark [data-imada-logo] [data-logo-theme="light"] { display: none; }

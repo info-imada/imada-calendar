@@ -29,8 +29,13 @@ import { assertNotLastGlobalAdministrator } from "@/lib/authorization/global-adm
 import { getCurrentUser } from "@/lib/auth";
 import {
   getEffectivePermissions,
+  getPermissionContext,
   requireAdministrationAccess,
 } from "@/lib/permissions";
+import {
+  authorizedWorkContexts,
+  readWorkContextCatalog,
+} from "@/lib/authorization/work-context";
 import { hasImadaCredentialAuthority } from "@/lib/credential-authority/policy";
 import { getPrisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
@@ -176,7 +181,8 @@ function humanScopeLabel(
   if (scope.scopeType === "GLOBAL") return "Global";
   if (scope.scopeType === "COUNTRY") return labels.countryName ?? "País";
   return (
-    [labels.countryName, labels.teamName].filter(Boolean).join(" · ") || "Equipo"
+    [labels.countryName, labels.teamName].filter(Boolean).join(" · ") ||
+    "Equipo"
   );
 }
 
@@ -244,15 +250,31 @@ export async function createRole(
   try {
     const administrator = await globalAdministrator();
     if (!administrator) return { success: false, errorCode: "UNAUTHORIZED" };
-    assertCanCreateRole({
-      isGlobalAdmin: true,
-      actorPriority: await actorPriority(administrator.actor.id),
-      newPriority: parsed.data.priority,
-    });
-
     const role = await getPrisma().$transaction(async (transaction) => {
+      const ceiling = await actorPriority(administrator.actor.id);
+      let priority = parsed.data.priority;
+      if (priority === undefined) {
+        const roles = await transaction.role.findMany({
+          select: { priority: true },
+        });
+        const occupied = new Set(roles.map((role) => role.priority));
+        priority = 1;
+        while (occupied.has(priority) && priority < ceiling) priority++;
+      }
+      assertCanCreateRole({
+        isGlobalAdmin: true,
+        actorPriority: ceiling,
+        newPriority: priority,
+      });
       const created = await transaction.role.create({
-        data: { ...parsed.data, description: parsed.data.description || null },
+        data: {
+          ...parsed.data,
+          priority,
+          key:
+            parsed.data.key ??
+            `ROLE_${randomBytes(12).toString("hex").toUpperCase()}`,
+          description: parsed.data.description || null,
+        },
       });
       await transaction.auditLog.create({
         data: {
@@ -288,6 +310,7 @@ export async function updateRole(
         where: { id: parsed.data.roleId },
       });
       if (!existing) throw new Error("NOT_FOUND");
+      if (existing.priority >= priority) throw new AuthorizationError();
       assertSystemRoleMutation({
         isSystem: existing.isSystem,
         currentKey: existing.key,
@@ -380,35 +403,30 @@ export async function setRolePermission(
     const actor = await currentActor();
     if (!actor) return { success: false, errorCode: "UNAUTHORIZED" };
     await getPrisma().$transaction(async (transaction) => {
-      const [
-        actorPermissions,
-        role,
-        permission,
-        existing,
-        actorAssignment,
-      ] = await Promise.all([
-        requireAdministrationAccess(actor.id, transaction),
-        transaction.role.findUnique({ where: { id: parsed.data.roleId } }),
-        transaction.permission.findUnique({
-          where: { id: parsed.data.permissionId },
-        }),
-        transaction.rolePermission.findUnique({
-          where: {
-            roleId_permissionId: {
-              roleId: parsed.data.roleId,
-              permissionId: parsed.data.permissionId,
+      const [actorPermissions, role, permission, existing, actorAssignment] =
+        await Promise.all([
+          requireAdministrationAccess(actor.id, transaction),
+          transaction.role.findUnique({ where: { id: parsed.data.roleId } }),
+          transaction.permission.findUnique({
+            where: { id: parsed.data.permissionId },
+          }),
+          transaction.rolePermission.findUnique({
+            where: {
+              roleId_permissionId: {
+                roleId: parsed.data.roleId,
+                permissionId: parsed.data.permissionId,
+              },
             },
-          },
-        }),
-        transaction.userRoleAssignment.findFirst({
-          where: {
-            userId: actor.id,
-            scopeType: ScopeType.GLOBAL,
-          },
-          orderBy: { role: { priority: "desc" } },
-          select: { role: { select: { priority: true } } },
-        }),
-      ]);
+          }),
+          transaction.userRoleAssignment.findFirst({
+            where: {
+              userId: actor.id,
+              scopeType: ScopeType.GLOBAL,
+            },
+            orderBy: { role: { priority: "desc" } },
+            select: { role: { select: { priority: true } } },
+          }),
+        ]);
       if (!role || !permission) throw new Error("NOT_FOUND");
       if (!parsed.data.enabled) {
         await assertNotLastGlobalAdministrator(transaction, {
@@ -422,10 +440,7 @@ export async function setRolePermission(
         actorPriority: actorAssignment?.role.priority ?? 0,
         targetRolePriority: role.priority,
       });
-      if (
-        parsed.data.enabled &&
-        !actorPermissions.can(permission.key)
-      ) {
+      if (parsed.data.enabled && !actorPermissions.can(permission.key)) {
         throw new AuthorizationError();
       }
       if (parsed.data.enabled && !existing) {
@@ -468,28 +483,30 @@ export async function assignUserRole(
     const actor = await currentActor();
     if (!actor) return { success: false, errorCode: "UNAUTHORIZED" };
     const result = await getPrisma().$transaction(async (transaction) => {
-      const [target, role, team, country, actorAssignments] = await Promise.all([
-        transaction.user.findUnique({ where: { id: parsed.data.userId } }),
-        transaction.role.findUnique({ where: { id: parsed.data.roleId } }),
-        parsed.data.scopeType === "TEAM"
-          ? transaction.team.findUnique({
-              where: { id: parsed.data.teamId },
-              select: {
-                id: true,
-                name: true,
-                countryId: true,
-                country: { select: { name: true } },
-              },
-            })
-          : null,
-        parsed.data.scopeType === "COUNTRY"
-          ? transaction.country.findUnique({
-              where: { id: parsed.data.countryId },
-              select: { id: true, name: true },
-            })
-          : null,
-        loadActorAssignments(actor.id, transaction),
-      ]);
+      const [target, role, team, country, actorAssignments] = await Promise.all(
+        [
+          transaction.user.findUnique({ where: { id: parsed.data.userId } }),
+          transaction.role.findUnique({ where: { id: parsed.data.roleId } }),
+          parsed.data.scopeType === "TEAM"
+            ? transaction.team.findUnique({
+                where: { id: parsed.data.teamId },
+                select: {
+                  id: true,
+                  name: true,
+                  countryId: true,
+                  country: { select: { name: true } },
+                },
+              })
+            : null,
+          parsed.data.scopeType === "COUNTRY"
+            ? transaction.country.findUnique({
+                where: { id: parsed.data.countryId },
+                select: { id: true, name: true },
+              })
+            : null,
+          loadActorAssignments(actor.id, transaction),
+        ],
+      );
       if (
         !target ||
         !role ||
@@ -582,80 +599,82 @@ export async function revokeUserRole(
   try {
     const actor = await currentActor();
     if (!actor) return { success: false, errorCode: "UNAUTHORIZED" };
-    const notificationIds = await getPrisma().$transaction(async (transaction) => {
-      const existing = await transaction.userRoleAssignment.findUnique({
-        where: { id: parsed.data.assignmentId },
-        include: {
-          role: {
-            include: {
-              permissions: {
-                select: { permission: { select: { key: true } } },
+    const notificationIds = await getPrisma().$transaction(
+      async (transaction) => {
+        const existing = await transaction.userRoleAssignment.findUnique({
+          where: { id: parsed.data.assignmentId },
+          include: {
+            role: {
+              include: {
+                permissions: {
+                  select: { permission: { select: { key: true } } },
+                },
+              },
+            },
+            user: { select: { accessStatus: true } },
+            country: { select: { name: true } },
+            team: {
+              select: {
+                countryId: true,
+                name: true,
+                country: { select: { name: true } },
               },
             },
           },
-          user: { select: { accessStatus: true } },
-          country: { select: { name: true } },
-          team: {
-            select: {
-              countryId: true,
-              name: true,
-              country: { select: { name: true } },
-            },
+        });
+        if (!existing) throw new Error("NOT_FOUND");
+        const scope: AuthorizationScope = {
+          scopeType: existing.scopeType,
+          countryId: existing.countryId ?? existing.team?.countryId ?? null,
+          teamId: existing.teamId,
+        };
+        const [actorAssignments, effective] = await Promise.all([
+          loadActorAssignments(actor.id, transaction),
+          getEffectivePermissions(
+            actor.id,
+            permissionResource(scope),
+            transaction,
+          ),
+        ]);
+        assertCanAssignRole({
+          actorUserId: actor.id,
+          targetUserId: existing.userId,
+          actorAssignments,
+          actorCanManageTeam: effective.can("team:manage"),
+          targetRolePriority: existing.role.priority,
+          targetScope: scope,
+        });
+        await assertNotLastGlobalAdministrator(transaction, {
+          kind: "REVOKE_ASSIGNMENT",
+          assignment: existing,
+        });
+        await transaction.userRoleAssignment.delete({
+          where: { id: existing.id },
+        });
+        const audit = await transaction.auditLog.create({
+          data: {
+            actorId: actor.id,
+            entityType: "UserRoleAssignment",
+            entityId: existing.id,
+            action: "REVOKE_ROLE",
+            metadata: mutationMetadata(existing, null, scope),
           },
-        },
-      });
-      if (!existing) throw new Error("NOT_FOUND");
-      const scope: AuthorizationScope = {
-        scopeType: existing.scopeType,
-        countryId: existing.countryId ?? existing.team?.countryId ?? null,
-        teamId: existing.teamId,
-      };
-      const [actorAssignments, effective] = await Promise.all([
-        loadActorAssignments(actor.id, transaction),
-        getEffectivePermissions(
-          actor.id,
-          permissionResource(scope),
-          transaction,
-        ),
-      ]);
-      assertCanAssignRole({
-        actorUserId: actor.id,
-        targetUserId: existing.userId,
-        actorAssignments,
-        actorCanManageTeam: effective.can("team:manage"),
-        targetRolePriority: existing.role.priority,
-        targetScope: scope,
-      });
-      await assertNotLastGlobalAdministrator(transaction, {
-        kind: "REVOKE_ASSIGNMENT",
-        assignment: existing,
-      });
-      await transaction.userRoleAssignment.delete({
-        where: { id: existing.id },
-      });
-      const audit = await transaction.auditLog.create({
-        data: {
+          select: { id: true },
+        });
+        return queueAccountNotification(transaction, {
+          eventId: audit.id,
+          kind: "USER_ROLE_REVOKED",
+          userId: existing.userId,
           actorId: actor.id,
-          entityType: "UserRoleAssignment",
-          entityId: existing.id,
-          action: "REVOKE_ROLE",
-          metadata: mutationMetadata(existing, null, scope),
-        },
-        select: { id: true },
-      });
-      return queueAccountNotification(transaction, {
-        eventId: audit.id,
-        kind: "USER_ROLE_REVOKED",
-        userId: existing.userId,
-        actorId: actor.id,
-        roleName: existing.role.name,
-        scopeLabel: humanScopeLabel(scope, {
-          countryName: existing.country?.name ?? existing.team?.country?.name,
-          teamName: existing.team?.name,
-        }),
-        scope,
-      });
-    });
+          roleName: existing.role.name,
+          scopeLabel: humanScopeLabel(scope, {
+            countryName: existing.country?.name ?? existing.team?.country?.name,
+            teamName: existing.team?.name,
+          }),
+          scope,
+        });
+      },
+    );
     const emailStatus = await dispatchAccountBestEffort(notificationIds);
     revalidateAuthorization();
     return { success: true, emailStatus };
@@ -870,7 +889,13 @@ export async function createManagedUser(
           name: parsed.data.name,
           timezone: parsed.data.timezone,
         },
-        select: { accessStatus: true, email: true, id: true, name: true, timezone: true },
+        select: {
+          accessStatus: true,
+          email: true,
+          id: true,
+          name: true,
+          timezone: true,
+        },
       });
       const scopeKey = scopeKeyFor(scope);
       const assignment = await transaction.userRoleAssignment.create({
@@ -953,6 +978,79 @@ export async function createManagedUser(
   }
 }
 
+export async function setUserRegistrationContext(input: {
+  userId: string;
+  scope: string | null;
+}): Promise<AuthorizationActionResult> {
+  const parsed = z
+    .object({
+      userId: z.string().cuid(),
+      scope: z
+        .string()
+        .regex(/^(COUNTRY|TEAM):[a-zA-Z0-9_-]{1,191}$/)
+        .nullable(),
+    })
+    .safeParse(input);
+  if (!parsed.success) return { success: false, errorCode: "VALIDATION" };
+  const actor = await currentActor();
+  if (!actor) return { success: false, errorCode: "UNAUTHORIZED" };
+  const { userId, scope } = parsed.data;
+  try {
+    await getPrisma().$transaction(async (transaction) => {
+      await requireAdministrationAccess(actor.id, transaction);
+      await transaction.$queryRaw`SELECT id FROM calendar_users WHERE id = ${userId} FOR UPDATE`;
+      const [target, context, actorContext, catalog] = await Promise.all([
+        transaction.user.findUnique({
+          where: { id: userId },
+          select: { defaultWorkScope: true },
+        }),
+        getPermissionContext(userId, transaction),
+        getPermissionContext(actor.id, transaction),
+        readWorkContextCatalog(transaction),
+      ]);
+      if (!target) throw new Error("NOT_FOUND");
+      const maxPriority = (permissions: typeof context) =>
+        Math.max(
+          0,
+          ...permissions.assignments.map(
+            (assignment) => assignment.role.priority,
+          ),
+        );
+      if (maxPriority(context) > maxPriority(actorContext))
+        throw new AuthorizationError();
+      if (
+        scope &&
+        !["worklog:create", "activity:create"].some((permission) =>
+          authorizedWorkContexts(catalog, context, permission).some(
+            (candidate) => candidate.key === scope,
+          ),
+        )
+      )
+        throw new AuthorizationError();
+      if (target.defaultWorkScope === scope) return;
+      await transaction.user.update({
+        where: { id: userId },
+        data: { defaultWorkScope: scope },
+      });
+      await transaction.auditLog.create({
+        data: {
+          actorId: actor.id,
+          entityType: "User",
+          entityId: userId,
+          action: "UPDATE_USER_REGISTRATION_CONTEXT",
+          metadata: { from: target.defaultWorkScope, to: scope },
+        },
+      });
+    });
+    revalidateAuthorization();
+    revalidatePath("/work-logs");
+    revalidatePath("/calendar");
+    return { success: true, entityId: userId };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
 export async function updateManagedUser(
   input: ManagedUserUpdateInput,
 ): Promise<AuthorizationActionResult> {
@@ -1015,12 +1113,19 @@ export async function updateManagedUser(
       const isGlobalAdmin =
         administration.roles.includes("ADMIN") &&
         administration.can("catalog:manage");
-      if (targetPriority > actorPriority || (!isGlobalAdmin && targetPriority >= actorPriority)) {
+      if (
+        targetPriority > actorPriority ||
+        (!isGlobalAdmin && targetPriority >= actorPriority)
+      ) {
         throw new AuthorizationError();
       }
       const user = await transaction.user.update({
         where: { id: existing.id },
-        data: { email: parsed.data.email, name: parsed.data.name, timezone: parsed.data.timezone },
+        data: {
+          email: parsed.data.email,
+          name: parsed.data.name,
+          timezone: parsed.data.timezone,
+        },
         select: { email: true, id: true, name: true, timezone: true },
       });
 
@@ -1138,9 +1243,13 @@ export async function updateManagedUser(
           if (changed) {
             if (
               assignment.scopeType === ScopeType.GLOBAL &&
-              assignment.role.permissions.some(({ permission }) => permission.key === "catalog:manage") &&
+              assignment.role.permissions.some(
+                ({ permission }) => permission.key === "catalog:manage",
+              ) &&
               (scope.scopeType !== "GLOBAL" ||
-                !role.permissions.some(({ permission }) => permission.key === "catalog:manage"))
+                !role.permissions.some(
+                  ({ permission }) => permission.key === "catalog:manage",
+                ))
             ) {
               await assertNotLastGlobalAdministrator(transaction, {
                 kind: "REVOKE_ASSIGNMENT",
@@ -1164,7 +1273,11 @@ export async function updateManagedUser(
                 entityType: "UserRoleAssignment",
                 entityId: assignment.id,
                 action: "UPDATE_ROLE_ASSIGNMENT",
-                metadata: mutationMetadata(assignmentBefore, assignmentAfter, scope),
+                metadata: mutationMetadata(
+                  assignmentBefore,
+                  assignmentAfter,
+                  scope,
+                ),
               },
               select: { id: true },
             });
@@ -1221,15 +1334,27 @@ export async function updateManagedUser(
           entityId: user.id,
           action: "UPDATE_MANAGED_USER",
           metadata: mutationMetadata(
-            { email: existing.email, name: existing.name, timezone: existing.timezone, ...(assignmentBefore ? { assignment: assignmentBefore } : {}) },
-            { email: user.email, name: user.name, timezone: user.timezone, ...(assignmentAfter ? { assignment: assignmentAfter } : {}) },
+            {
+              email: existing.email,
+              name: existing.name,
+              timezone: existing.timezone,
+              ...(assignmentBefore ? { assignment: assignmentBefore } : {}),
+            },
+            {
+              email: user.email,
+              name: user.name,
+              timezone: user.timezone,
+              ...(assignmentAfter ? { assignment: assignmentAfter } : {}),
+            },
           ),
         },
       });
       return { user, notificationIds };
     });
 
-    const emailStatus = await dispatchAccountBestEffort(updated.notificationIds);
+    const emailStatus = await dispatchAccountBestEffort(
+      updated.notificationIds,
+    );
     revalidateAuthorization();
     return {
       success: true,
@@ -1253,35 +1378,37 @@ export async function setManagedUserStatus(
     if (administrator.actor.id === parsed.data.userId) {
       throw new AuthorizationError();
     }
-    const notificationIds = await getPrisma().$transaction(async (transaction) => {
-      const existing = await transaction.user.findUnique({
-        where: { id: parsed.data.userId },
-        select: { id: true, accessStatus: true },
-      });
-      if (!existing) throw new Error("NOT_FOUND");
-      const updated = await transaction.user.update({
-        where: { id: existing.id },
-        data: { accessStatus: parsed.data.accessStatus as AccessStatus },
-        select: { id: true, accessStatus: true },
-      });
-      const audit = await transaction.auditLog.create({
-        data: {
+    const notificationIds = await getPrisma().$transaction(
+      async (transaction) => {
+        const existing = await transaction.user.findUnique({
+          where: { id: parsed.data.userId },
+          select: { id: true, accessStatus: true },
+        });
+        if (!existing) throw new Error("NOT_FOUND");
+        const updated = await transaction.user.update({
+          where: { id: existing.id },
+          data: { accessStatus: parsed.data.accessStatus as AccessStatus },
+          select: { id: true, accessStatus: true },
+        });
+        const audit = await transaction.auditLog.create({
+          data: {
+            actorId: administrator.actor.id,
+            entityType: "User",
+            entityId: existing.id,
+            action: "SET_ACCESS_STATUS",
+            metadata: mutationMetadata(existing, updated),
+          },
+          select: { id: true },
+        });
+        return queueAccountNotification(transaction, {
+          eventId: audit.id,
+          kind: "USER_ACCESS_STATUS_CHANGED",
+          userId: existing.id,
           actorId: administrator.actor.id,
-          entityType: "User",
-          entityId: existing.id,
-          action: "SET_ACCESS_STATUS",
-          metadata: mutationMetadata(existing, updated),
-        },
-        select: { id: true },
-      });
-      return queueAccountNotification(transaction, {
-        eventId: audit.id,
-        kind: "USER_ACCESS_STATUS_CHANGED",
-        userId: existing.id,
-        actorId: administrator.actor.id,
-        accessStatus: updated.accessStatus,
-      });
-    });
+          accessStatus: updated.accessStatus,
+        });
+      },
+    );
     const emailStatus = await dispatchAccountBestEffort(notificationIds);
     revalidateAuthorization();
     return { success: true, emailStatus };
@@ -1305,10 +1432,14 @@ export async function resetTemporaryPassword(
     const reset = await getPrisma().$transaction(async (transaction) => {
       const target = await transaction.user.findUnique({
         where: { id: parsed.data.userId },
-        select: { credentialAuthority: true, legacyIdentity: { select: { source: true } } },
+        select: {
+          credentialAuthority: true,
+          legacyIdentity: { select: { source: true } },
+        },
       });
       if (!target) throw new Error("NOT_FOUND");
-      if (!hasImadaCredentialAuthority(target)) throw new Error("LEGACY_PASSWORD_MANAGED_EXTERNALLY");
+      if (!hasImadaCredentialAuthority(target))
+        throw new Error("LEGACY_PASSWORD_MANAGED_EXTERNALLY");
 
       const existing = await transaction.userCredential.findUnique({
         where: { userId: parsed.data.userId },
@@ -1359,10 +1490,20 @@ export async function resetTemporaryPassword(
         })
       : "FAILED";
     revalidateAuthorization();
-    return { success: true, temporaryPassword: reset.temporaryPassword, emailStatus };
+    return {
+      success: true,
+      temporaryPassword: reset.temporaryPassword,
+      emailStatus,
+    };
   } catch (error) {
-    if (error instanceof Error && error.message === "LEGACY_PASSWORD_MANAGED_EXTERNALLY") {
-      return { success: false, errorCode: "LEGACY_PASSWORD_MANAGED_EXTERNALLY" };
+    if (
+      error instanceof Error &&
+      error.message === "LEGACY_PASSWORD_MANAGED_EXTERNALLY"
+    ) {
+      return {
+        success: false,
+        errorCode: "LEGACY_PASSWORD_MANAGED_EXTERNALLY",
+      };
     }
     return actionError(error);
   }
@@ -1373,12 +1514,19 @@ export async function resetTemporaryPassword(
  * suspended. The caller is responsible for verifying the human identity
  * before invoking this administrator operation.
  */
-export async function reconcileHistoricalIdentity(input: unknown): Promise<AuthorizationActionResult> {
-  const parsed = z.object({
-    userId: z.string().cuid(),
-    legacyUserId: z.string().regex(/^[1-9]\d{0,19}$/)
-      .refine((id) => id.length < 20 || id <= "18446744073709551615").nullable(),
-  }).safeParse(input);
+export async function reconcileHistoricalIdentity(
+  input: unknown,
+): Promise<AuthorizationActionResult> {
+  const parsed = z
+    .object({
+      userId: z.string().cuid(),
+      legacyUserId: z
+        .string()
+        .regex(/^[1-9]\d{0,19}$/)
+        .refine((id) => id.length < 20 || id <= "18446744073709551615")
+        .nullable(),
+    })
+    .safeParse(input);
   if (!parsed.success) return { success: false, errorCode: "VALIDATION" };
 
   try {
@@ -1391,12 +1539,23 @@ export async function reconcileHistoricalIdentity(input: unknown): Promise<Autho
     await getPrisma().$transaction(async (tx) => {
       await requireAdministrationAccess(administrator.actor.id, tx);
       await tx.$queryRaw`SELECT id FROM calendar_users WHERE id = ${userId} FOR UPDATE`;
-      const user = await tx.user.findUnique({ where: { id: userId }, include: { legacyIdentity: true } });
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        include: { legacyIdentity: true },
+      });
       if (!user) throw new Error("NOT_FOUND");
-      if (user.accessStatus !== "SUSPENDED" || ["NATIVE", "IMADA_MIGRATED"].includes(user.credentialAuthority)) throw new AuthorizationError();
+      if (
+        user.accessStatus !== "SUSPENDED" ||
+        ["NATIVE", "IMADA_MIGRATED"].includes(user.credentialAuthority)
+      )
+        throw new AuthorizationError();
 
       const previous = user.legacyIdentity;
-      if (previous?.legacyUserId === legacyUserId || (!previous && !legacyUserId)) return;
+      if (
+        previous?.legacyUserId === legacyUserId ||
+        (!previous && !legacyUserId)
+      )
+        return;
       if (previous) await tx.legacyIdentity.delete({ where: { userId } });
       if (legacyUserId) {
         const [legacy] = await tx.$queryRaw<{ email: string }[]>`
@@ -1405,20 +1564,37 @@ export async function reconcileHistoricalIdentity(input: unknown): Promise<Autho
         if (!legacy?.email) throw new Error("NOT_FOUND");
         await tx.legacyIdentity.create({
           data: {
-            userId, source: "control_horario", legacyUserId,
+            userId,
+            source: "control_horario",
+            legacyUserId,
             legacyEmail: legacy.email.trim().toLowerCase(),
           },
         });
       }
-      await tx.user.update({ where: { id: userId }, data: { credentialAuthority: "CONTROL_HORARIO" } });
+      await tx.user.update({
+        where: { id: userId },
+        data: { credentialAuthority: "CONTROL_HORARIO" },
+      });
       // A local credential attests to the former bridge, even when both profiles use the same email.
-      await tx.userCredential.updateMany({ where: { userId, independentSince: { not: null } }, data: { independentSince: null } });
+      await tx.userCredential.updateMany({
+        where: { userId, independentSince: { not: null } },
+        data: { independentSince: null },
+      });
       await tx.passwordRecovery.deleteMany({ where: { userId } });
       await tx.auditLog.create({
         data: {
-          actorId: administrator.actor.id, entityType: "LegacyIdentity", entityId: userId,
-          action: !legacyUserId ? "UNLINK_HISTORICAL_IDENTITY" : previous ? "REASSIGN_HISTORICAL_IDENTITY" : "LINK_HISTORICAL_IDENTITY",
-          metadata: { previousLegacyUserId: previous?.legacyUserId ?? null, legacyUserId },
+          actorId: administrator.actor.id,
+          entityType: "LegacyIdentity",
+          entityId: userId,
+          action: !legacyUserId
+            ? "UNLINK_HISTORICAL_IDENTITY"
+            : previous
+              ? "REASSIGN_HISTORICAL_IDENTITY"
+              : "LINK_HISTORICAL_IDENTITY",
+          metadata: {
+            previousLegacyUserId: previous?.legacyUserId ?? null,
+            legacyUserId,
+          },
         },
       });
     });
@@ -1430,11 +1606,16 @@ export async function reconcileHistoricalIdentity(input: unknown): Promise<Autho
 }
 
 /** Classifies a suspended native account only from its positive Calendar creation audit. */
-export async function reconcileNativeCredentialAuthority(input: unknown): Promise<AuthorizationActionResult> {
-  const parsed = z.object({
-    userId: z.string().cuid(), expectedEmail: z.string().trim().toLowerCase().email(),
-    evidenceAuditId: z.string().cuid(),
-  }).safeParse(input);
+export async function reconcileNativeCredentialAuthority(
+  input: unknown,
+): Promise<AuthorizationActionResult> {
+  const parsed = z
+    .object({
+      userId: z.string().cuid(),
+      expectedEmail: z.string().trim().toLowerCase().email(),
+      evidenceAuditId: z.string().cuid(),
+    })
+    .safeParse(input);
   if (!parsed.success) return { success: false, errorCode: "VALIDATION" };
   try {
     const administrator = await globalAdministrator();
@@ -1444,15 +1625,22 @@ export async function reconcileNativeCredentialAuthority(input: unknown): Promis
     await getPrisma().$transaction(async (tx) => {
       await requireAdministrationAccess(administrator.actor.id, tx);
       await classifyVerifiedNativeAccount(tx, {
-        userId: parsed.data.userId, expectedEmail: parsed.data.expectedEmail,
+        userId: parsed.data.userId,
+        expectedEmail: parsed.data.expectedEmail,
         actorId: administrator.actor.id,
-        evidence: { kind: "CALENDAR_CREATION_AUDIT", auditId: parsed.data.evidenceAuditId },
+        evidence: {
+          kind: "CALENDAR_CREATION_AUDIT",
+          auditId: parsed.data.evidenceAuditId,
+        },
       });
     });
     revalidateAuthorization();
     return { success: true, entityId: parsed.data.userId };
   } catch (error) {
-    if (error instanceof Error && error.message === "NATIVE_CLASSIFICATION_FORBIDDEN") {
+    if (
+      error instanceof Error &&
+      error.message === "NATIVE_CLASSIFICATION_FORBIDDEN"
+    ) {
       return { success: false, errorCode: "FORBIDDEN" };
     }
     return actionError(error);

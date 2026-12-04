@@ -28,6 +28,7 @@ import {
   revokeUserRole,
   setManagedUserStatus,
   setUserPermissionOverride,
+  setUserRegistrationContext,
   type AuthorizationActionResult,
   type TemporaryPasswordResetActionResult,
 } from "@/app/actions/authorization";
@@ -65,6 +66,9 @@ export type TeamMember = {
   name: string;
   email: string;
   timezone?: string;
+  defaultWorkScope?: string | null;
+  registrationOptions?: { key: string; label: string }[];
+  registrationNeedsSetup?: boolean;
   accessStatus?: AccessStatus;
   hasLocalCredential?: boolean;
   activities: number;
@@ -103,6 +107,7 @@ export type TeamMember = {
 };
 
 export type TeamDirectory = {
+  roleId?: string;
   query: string;
   status: "ALL" | AccessStatus;
   order: "original" | "asc" | "desc";
@@ -162,6 +167,40 @@ function displayScope(label: string) {
   return /^(global\s*·\s*)+global$/i.test(label.trim()) ? "Global" : label;
 }
 
+function RegistrationPreference({ member }: { member: TeamMember }) {
+  const router = useRouter();
+  const [scope, setScope] = useState(
+    member.registrationOptions?.some(option => option.key === member.defaultWorkScope)
+      ? member.defaultWorkScope ?? "AUTO" : "AUTO",
+  );
+  const [pending, startTransition] = useTransition();
+  if (!member.registrationOptions?.length) return null;
+  return <details className="px-2 py-3 text-sm">
+    <summary className="cursor-pointer font-medium">
+      Configuración del registro
+      {member.registrationNeedsSetup && <span className="ml-2 text-xs text-muted-foreground">· Pendiente</span>}
+    </summary>
+    <div className="mt-3 max-w-sm space-y-2">
+      <Label htmlFor="user-registration-context">Lugar de trabajo habitual</Label>
+      <Select value={scope} onValueChange={value => setScope(value ?? "AUTO")}>
+        <SelectTrigger id="user-registration-context"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="AUTO">Asignación única, si existe</SelectItem>
+          {member.registrationOptions.map(option => <SelectItem key={option.key} value={option.key}>{option.label}</SelectItem>)}
+        </SelectContent>
+      </Select>
+      <p className="text-xs text-muted-foreground">{member.registrationNeedsSetup
+        ? "Elige un lugar autorizado para habilitar el inicio de registros sin una tarea agendada."
+        : "El inicio de registro utiliza este lugar cuando se requiere una preferencia."}</p>
+      <Button size="sm" disabled={pending || scope === (member.defaultWorkScope ?? "AUTO")} onClick={() => startTransition(async () => {
+        const result = await setUserRegistrationContext({ userId: member.id, scope: scope === "AUTO" ? null : scope });
+        if (result.success) { toast.success("Configuración guardada"); router.refresh(); }
+        else toast.error("No se pudo guardar la configuración");
+      })}>{pending ? "Guardando…" : "Guardar configuración"}</Button>
+    </div>
+  </details>;
+}
+
 function MemberDetail({
   member,
   model,
@@ -178,10 +217,10 @@ function MemberDetail({
     currentAssignment?.scopeType ?? "GLOBAL",
   );
   const [countryId, setCountryId] = useState(
-    currentAssignment?.countryId ?? model.countries[0]?.id ?? "",
+    currentAssignment?.countryId ?? "",
   );
   const [teamId, setTeamId] = useState(
-    currentAssignment?.teamId ?? model.countries[0]?.teams[0]?.id ?? "",
+    currentAssignment?.teamId ?? "",
   );
   const [roleId, setRoleId] = useState(
     currentAssignment?.roleId ??
@@ -264,7 +303,7 @@ function MemberDetail({
               <div>
                 <p className="text-xs text-muted-foreground">Carga próxima</p>
                 <p className="mt-1 text-sm font-medium">
-                  {member.activities} actividades
+                  {member.activities} {member.activities === 1 ? "tarea" : "tareas"}
                 </p>
               </div>
               <div>
@@ -280,11 +319,11 @@ function MemberDetail({
           <FormSection
             density="compact"
             surface="plain"
-            description="Roles asignados y territorio donde aplican."
-            title="Roles y alcance"
+            title="Acceso"
           >
             {member.assignments?.length ? (
-              <div className="space-y-2">
+              <details className="space-y-2">
+                <summary className="cursor-pointer text-sm font-medium">Ver asignaciones de acceso</summary>
                 {member.assignments.map((assignment) => (
                   <div
                     className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle py-3 last:border-0"
@@ -319,13 +358,14 @@ function MemberDetail({
                     ) : null}
                   </div>
                 ))}
-              </div>
+              </details>
             ) : (
               <p className="text-sm text-muted-foreground">
                 Este usuario no tiene roles asignados.
               </p>
             )}
           </FormSection>
+        {model.isGlobalAdmin && <RegistrationPreference key={`${member.id}:${member.defaultWorkScope ?? ""}`} member={member} />}
         </TabsContent>
 
         <TabsContent className="min-w-0 space-y-2 divide-y divide-border-subtle pt-3" value="permissions">
@@ -883,9 +923,11 @@ function MemberDetail({
 }
 
 export function TeamWorkspace({
+  embedded = false,
   members,
   model,
 }: {
+  embedded?: boolean;
   members?: TeamMember[];
   model?: TeamWorkspaceModel;
 }) {
@@ -920,8 +962,8 @@ export function TeamWorkspace({
   const status = directory?.status ?? localStatus;
   const order = directory?.order ?? localOrder;
 
-  const href = (next: { query: string; status: TeamDirectory["status"]; order: TeamDirectory["order"]; page: number }) =>
-    collectionHref("/team", { q: next.query.trim(), status: next.status === "ALL" ? undefined : next.status,
+  const href = (next: { query: string; status: TeamDirectory["status"]; order: TeamDirectory["order"]; page: number; clearRole?: boolean }) =>
+    collectionHref("/settings", { tab: "users", q: next.query.trim(), role: next.clearRole ? undefined : directory?.roleId, status: next.status === "ALL" ? undefined : next.status,
       order: next.order === "original" ? undefined : next.order, page: next.page > 1 ? next.page : undefined });
   const search = useCollectionSearch(directory?.query, (query) => href({ query, status, order, page: 1 }));
   const { query, setQuery, pending: navigating } = search;
@@ -966,11 +1008,12 @@ export function TeamWorkspace({
     else setPage(next);
   }
 
-  const pagination = pageCount > 1 ? <CollectionPagination label="Páginas del equipo" page={currentPage} pageCount={pageCount} pageSize={pageSize} total={total} noun="personas" pending={navigating}
+  const pagination = pageCount > 1 ? <CollectionPagination label="Páginas de usuarios" page={currentPage} pageCount={pageCount} pageSize={pageSize} total={total} noun="personas" pending={navigating}
     canNext={currentPage < pageCount} onPrevious={() => goToPage(currentPage - 1)} onNext={() => goToPage(currentPage + 1)} onPage={goToPage} /> : null;
 
   const statusOptions = [["ALL", "Todos"], ["ACTIVE", "Activos"], ["PENDING", "Pendientes"], ["SUSPENDED", "Suspendidos"]] as const;
-  const activeFilterCount = (query.trim() ? 1 : 0) + (status !== "ALL" ? 1 : 0);
+  const activeFilterCount = Number(Boolean(query.trim())) + Number(status !== "ALL") + Number(Boolean(directory?.roleId));
+  const roleFilter = workspace.roles.find(role => role.id === directory?.roleId);
 
   function executeConfirmation() {
     if (!confirmation) return;
@@ -993,12 +1036,14 @@ export function TeamWorkspace({
     });
   }
 
+  const Container = embedded ? "section" : PageContainer;
+  const Heading = embedded ? "h2" : "h1";
   return (
-    <PageContainer className="workspace-page w-full">
+    <Container className={embedded ? "min-w-0 space-y-3" : "workspace-page w-full"}>
       <header className="flex flex-wrap items-center justify-between gap-3 md:sticky md:top-0 md:z-10 md:bg-card md:py-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="page-heading-compact">Equipo y accesos</h1>
+            <Heading className={embedded ? "text-base font-semibold" : "page-heading-compact"}>Usuarios</Heading>
             <span className="rounded-md bg-muted px-2 py-1 text-xs tabular-nums text-muted-foreground">
               {overallTotal} {overallTotal === 1 ? "persona" : "personas"}
             </span>
@@ -1011,7 +1056,7 @@ export function TeamWorkspace({
         ) : null}
       </header>
       <div className="min-w-0">
-        <OperationalToolbar className="mb-3" controlsClassName="border-0 pt-0" label="Herramientas del equipo">
+        <OperationalToolbar className="mb-3" controlsClassName="border-0 pt-0" label="Herramientas de usuarios">
           <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-0.5 rounded-lg bg-muted/70 p-0.5" role="group" aria-label="Filtrar por estado">
               {statusOptions.map(([value, label]) => (
@@ -1021,7 +1066,7 @@ export function TeamWorkspace({
               ))}
             </div>
             <div className="flex w-full min-w-0 items-center gap-2 lg:w-auto">
-              <SearchInput aria-label="Buscar personas" className="flex-1 lg:w-72" disabled={!searchReady} placeholder="Nombre, correo o alcance" value={query} maxLength={160}
+              <SearchInput aria-label="Buscar personas" className="flex-1 lg:w-72" disabled={!searchReady} placeholder="Nombre o correo" value={query} maxLength={160}
                 onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
               <Select items={{ original: "Estado y nombre", asc: "Nombre A–Z", desc: "Nombre Z–A" }} value={order} onValueChange={(value) => { const next = value === "asc" || value === "desc" ? value : "original"; if (directory) navigate({ query, status, order: next, page: 1 }); else { setOrder(next); setPage(1); } }}>
                 <SelectTrigger aria-label="Ordenar personas" title="Ordenar personas" className="min-h-11 shrink-0 max-sm:size-11 max-sm:justify-center max-sm:p-0 max-sm:[&>svg:last-child]:hidden xl:min-h-9"><ArrowDownUpIcon aria-hidden="true" /><SelectValue className="max-sm:sr-only" /></SelectTrigger>
@@ -1037,28 +1082,24 @@ export function TeamWorkspace({
 
       {activeFilterCount ? (
         <p className="border-t px-4 py-2 text-xs text-muted-foreground" role="status">
-          {total} de {overallTotal} personas <Button size="sm" variant="ghost" onClick={() => { setQuery(""); if (directory) navigate({ query: "", status: "ALL", order, page: 1 }); else { setStatus("ALL"); setPage(1); } }}>Limpiar todo</Button>
+          {total} de {overallTotal} personas {roleFilter && <span>· {roleFilter.name}</span>}
+          <Button size="sm" variant="ghost" onClick={() => { setQuery(""); if (directory) navigate({ query: "", status: "ALL", order, page: 1, clearRole: true }); else { setStatus("ALL"); setPage(1); } }}>Limpiar todo</Button>
         </p>
       ) : null}
       {pagination}
-      <table aria-busy={navigating} aria-label="Personas del equipo" className="block w-full text-left md:table md:table-fixed">
+      <table aria-busy={navigating} aria-label="Usuarios" className="block w-full text-left md:table md:table-fixed">
         <thead className="sr-only md:not-sr-only">
           <tr className="border-y border-border-subtle bg-muted/55 text-sm font-semibold text-muted-foreground">
             <th className="w-[40%] px-2 py-3" scope="col">Persona</th>
             <th className="w-[15%] px-3 py-3" scope="col">Estado</th>
-            <th className="w-[25%] px-3 py-3" scope="col">Roles y alcance</th>
+            <th className="w-[25%] px-3 py-3" scope="col">Roles</th>
             <th className="w-[20%] px-3 py-3" scope="col">Planificación</th>
           </tr>
         </thead>
         <tbody className="block divide-y border-t md:table-row-group md:border-t-0">
           {visibleMembers.map((member) => {
             const accessStatus = member.accessStatus ?? "ACTIVE";
-            const rolesByScope = new Map<string, Set<string>>();
-            for (const assignment of member.assignments ?? []) {
-              const scope = displayScope(assignment.scopeLabel);
-              if (!rolesByScope.has(scope)) rolesByScope.set(scope, new Set());
-              rolesByScope.get(scope)?.add(assignment.roleName);
-            }
+            const roles = [...new Set(member.assignments?.map(assignment => assignment.roleName))];
             return (
               <tr key={member.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 px-3 py-3.5 transition-colors hover:bg-muted/35 md:table-row md:p-0">
                 <td className="min-w-0 md:px-3 md:py-2 md:pl-2">
@@ -1081,14 +1122,12 @@ export function TeamWorkspace({
                   <Badge className={statusClasses[accessStatus]} variant="outline">{statusLabels[accessStatus]}</Badge>
                 </td>
                 <td className="min-w-0 pl-[2.875rem] text-xs md:px-3 md:py-2 md:text-sm">
-                  {rolesByScope.size ? Array.from(rolesByScope, ([scope, roles]) => (
-                    <div key={scope}><span className="block wrap-anywhere font-medium">{Array.from(roles).join(", ")}</span><span className="block wrap-anywhere text-xs text-muted-foreground">{scope}</span></div>
-                  )) : <><span className="block">Sin rol</span><span className="text-muted-foreground">{displayScope(member.scope ?? "Sin alcance")}</span></>}
+                  <span className="block wrap-anywhere font-medium">{roles.join(", ") || "Sin rol"}</span>
                 </td>
                 <td className="col-span-2 min-w-0 pl-[2.875rem] text-xs text-muted-foreground md:px-3 md:py-2">
-                  {member.activities ? <span className="mr-1 md:mr-0 md:block">{member.activities} {member.activities === 1 ? "actividad" : "actividades"}</span> : null}
+                  {member.activities ? <span className="mr-1 md:mr-0 md:block">{member.activities} {member.activities === 1 ? "tarea" : "tareas"}</span> : null}
                   {member.nextAbsence ? <span>Ausencia {member.nextAbsence}</span> : null}
-                  {!member.activities && !member.nextAbsence ? <><span aria-hidden="true" className="hidden md:inline">—</span><span className="sr-only">Sin actividades próximas ni ausencias previstas</span></> : null}
+                  {!member.activities && !member.nextAbsence ? <><span aria-hidden="true" className="hidden md:inline">—</span><span className="sr-only">Sin tareas próximas ni ausencias previstas</span></> : null}
                 </td>
               </tr>
             );
@@ -1172,6 +1211,6 @@ export function TeamWorkspace({
         open={Boolean(confirmation) && !pending}
         title={confirmation?.title ?? "Confirmar cambio"}
       />
-    </PageContainer>
+    </Container>
   );
 }

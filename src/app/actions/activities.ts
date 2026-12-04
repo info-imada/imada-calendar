@@ -17,7 +17,15 @@ import {
   hasInternalScheduleOverlap,
   type OccurrenceWindow,
 } from "@/lib/activities/schedule";
-import { getEffectivePermissions, requirePermission } from "@/lib/permissions";
+import {
+  getEffectivePermissions,
+  getPermissionContext,
+  requirePermission,
+} from "@/lib/permissions";
+import {
+  readWorkContextCatalog,
+  resolveWorkContext,
+} from "@/lib/authorization/work-context";
 import { getPrisma } from "@/lib/prisma";
 import {
   queueActivityNotification,
@@ -47,6 +55,7 @@ type ActivityErrorCode =
   | "STALE_ACTIVITY"
   | "NOT_FOUND"
   | "RECURRENCE_LIMIT"
+  | "WORK_CONTEXT_REQUIRED"
   | "UNEXPECTED";
 type ActivityFieldErrors = Record<string, string[] | undefined>;
 
@@ -136,18 +145,18 @@ async function validateReferences(
     | "countryId"
     | "teamId"
     | "customerId"
+    | "customerLocationId"
     | "typeId"
     | "statusId"
     | "priorityId"
     | "assignedToId"
-  >,
-  options: { requireCustomer?: boolean } = {},
+  > & { countryId: string },
 ) {
   const [
     country,
     team,
     customer,
-    activeCustomerCount,
+    location,
     type,
     status,
     priority,
@@ -169,9 +178,16 @@ async function validateReferences(
           select: { id: true },
         })
       : Promise.resolve(null),
-    input.customerId
-      ? Promise.resolve(0)
-      : transaction.customer.count({ where: { isActive: true } }),
+    input.customerLocationId && input.customerId
+      ? transaction.customerLocation.findFirst({
+          where: {
+            id: input.customerLocationId,
+            customerId: input.customerId,
+            isActive: true,
+          },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
     transaction.activityType.findFirst({
       where: { id: input.typeId, isActive: true },
       select: { id: true },
@@ -205,7 +221,7 @@ async function validateReferences(
     !priority ||
     !technician ||
     (input.customerId && !customer) ||
-    (options.requireCustomer && !input.customerId && activeCustomerCount > 0)
+    (input.customerLocationId && !location)
   )
     throw new ActivityDomainError("NOT_FOUND");
 }
@@ -242,9 +258,6 @@ export async function createActivity(
     return validationFailure(parsedInput.error.flatten().fieldErrors);
 
   try {
-    await requirePermission(user.id, "activity:create", parsedInput.data);
-    if (parsedInput.data.assignedToId)
-      await requirePermission(user.id, "activity:assign", parsedInput.data);
     const zone = effectiveTimezone(
       parsedInput.data.schedulingTimezone ??
         parsedInput.data.recurrence?.timezone ??
@@ -258,15 +271,70 @@ export async function createActivity(
       throw new ActivityDomainError("CONFLICT");
 
     const result = await getPrisma().$transaction(async (transaction) => {
-      await validateReferences(transaction, parsedInput.data, {
-        requireCustomer: true,
-      });
+      const { recurrence, ...input } = parsedInput.data;
+      let countryId = input.countryId;
+      let teamId = input.teamId;
+      if (!countryId) {
+        const actor = await transaction.user.findUnique({
+          where: { id: user.id },
+          select: { defaultWorkScope: true },
+        });
+        const [countries, context] = await Promise.all([
+          readWorkContextCatalog(transaction),
+          getPermissionContext(user.id, transaction),
+        ]);
+        const assignee =
+          input.assignedToId && input.assignedToId !== user.id
+            ? await transaction.user.findUnique({
+                where: { id: input.assignedToId },
+                select: {
+                  id: true,
+                  defaultWorkScope: true,
+                  accessStatus: true,
+                },
+              })
+            : null;
+        const assigneeScope =
+          assignee?.accessStatus === "ACTIVE"
+            ? resolveWorkContext(
+                countries,
+                await getPermissionContext(assignee.id, transaction),
+                "activity:read",
+                assignee.defaultWorkScope,
+              )
+            : undefined;
+        const scope =
+          assigneeScope ??
+          resolveWorkContext(
+            countries,
+            context,
+            "activity:create",
+            actor?.defaultWorkScope,
+          );
+        countryId = scope?.countryId;
+        teamId = scope?.teamId;
+      }
+      if (!countryId) throw new ActivityDomainError("WORK_CONTEXT_REQUIRED");
+      const activityData = { ...input, countryId, teamId };
+      await requirePermission(
+        user.id,
+        "activity:create",
+        activityData,
+        transaction,
+      );
+      if (activityData.assignedToId)
+        await requirePermission(
+          user.id,
+          "activity:assign",
+          activityData,
+          transaction,
+        );
+      await validateReferences(transaction, activityData);
       await assertNoTechnicianConflict(
         transaction,
         parsedInput.data.assignedToId,
         windows,
       );
-      const { recurrence, ...activityData } = parsedInput.data;
       const series = recurrence
         ? await transaction.activitySeries.create({
             data: {
@@ -365,6 +433,7 @@ export async function updateActivity(
         countryId: true,
         teamId: true,
         assignedToId: true,
+        customerId: true,
         statusId: true,
         status: { select: { name: true } },
         workLog: { select: { id: true } },
@@ -373,7 +442,17 @@ export async function updateActivity(
     });
     if (!existing) throw new ActivityDomainError("NOT_FOUND");
     const nextAssignedToId = parsedInput.data.assignedToId ?? null;
-    const { activityId, expectedUpdatedAt, ...activityData } = parsedInput.data;
+    const { activityId, expectedUpdatedAt, ...fields } = parsedInput.data;
+    const activityData = {
+      ...fields,
+      countryId: fields.countryId ?? existing.countryId,
+      teamId: fields.countryId ? fields.teamId : (existing.teamId ?? undefined),
+      customerLocationId:
+        fields.customerLocationId === undefined &&
+        existing.customerId !== (fields.customerId ?? null)
+          ? null
+          : fields.customerLocationId,
+    };
     const version = new Date(expectedUpdatedAt);
     const notificationIds = await getPrisma().$transaction(
       async (transaction) => {
@@ -743,8 +822,9 @@ export async function cancelActivity(
 }
 
 const agendaSearchSchema = z.object({
-  query: z.string().trim().min(1).max(160),
+  query: z.string().trim().max(160),
   country: z.string().cuid().optional(),
+  customer: z.string().cuid().optional(),
   technician: z.string().cuid().optional(),
   status: z.string().cuid().optional(),
   priority: z.string().cuid().optional(),

@@ -23,7 +23,7 @@ describe("ManagedUserSheet", () => {
 
     expect(screen.queryByText(/Paso 1 de 3/)).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Identidad" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Rol y alcance inicial" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Acceso inicial" })).toBeVisible();
     expect(screen.getByRole("combobox", { name: "Estado inicial" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Crear usuario" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Siguiente" })).not.toBeInTheDocument();
@@ -63,6 +63,8 @@ describe("ManagedUserSheet", () => {
     render(<ManagedUserSheet model={model} onOpenChange={vi.fn()} onSaved={vi.fn()} open />);
     await user.type(screen.getByLabelText("Nombre completo"), "Ana Torres");
     await user.type(screen.getByLabelText("Correo electrónico"), "ana@example.com");
+    await user.click(screen.getByRole("combobox", { name: "Alcance del acceso" }));
+    await user.click(await screen.findByRole("option", { name: "Global" }));
     await user.click(screen.getByRole("button", { name: "Crear usuario" }));
     await waitFor(() => expect(mocks.createManagedUser).toHaveBeenCalledWith({ timezone: "America/Panama", accessStatus: "ACTIVE", email: "ana@example.com", name: "Ana Torres", roleId: "role-tech", scopeType: "GLOBAL" }));
     expect(await screen.findByText("Temporal9!")).toBeVisible();
@@ -77,10 +79,14 @@ describe("ManagedUserSheet", () => {
     render(<ManagedUserSheet model={model} onOpenChange={vi.fn()} onSaved={vi.fn()} open />);
     await user.type(screen.getByLabelText("Nombre completo"), "Ana Torres");
     await user.type(screen.getByLabelText("Correo electrónico"), "ana@example.com");
-    await user.click(screen.getByRole("combobox", { name: "Alcance inicial" }));
+    await user.click(screen.getByRole("combobox", { name: "Alcance del acceso" }));
     await user.click(await screen.findByRole("option", { name: label }));
-    expect(screen.getByRole("combobox", { name: "País inicial" })).toHaveTextContent("Panamá");
-    if (label === "Equipo") expect(screen.getByRole("combobox", { name: "Equipo inicial" })).toHaveTextContent("Soporte Panamá");
+    await user.click(screen.getByRole("combobox", { name: "País inicial" }));
+    await user.click(await screen.findByRole("option", { name: "Panamá" }));
+    if (label === "Equipo") {
+      await user.click(screen.getByRole("combobox", { name: "Equipo inicial" }));
+      await user.click(await screen.findByRole("option", { name: "Soporte Panamá" }));
+    }
     await user.click(screen.getByRole("button", { name: "Crear usuario" }));
     await waitFor(() => expect(mocks.createManagedUser).toHaveBeenCalledWith({
       timezone: "America/Panama",      accessStatus: "ACTIVE", email: "ana@example.com", name: "Ana Torres", roleId: "role-tech", ...scope,

@@ -11,9 +11,12 @@ const mocks = vi.hoisted(() => ({
   onEdit: vi.fn(),
   onOpenChange: vi.fn(),
   refresh: vi.fn(),
+  push: vi.fn(),
+  startWorkLog: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh, push: mocks.push }) }));
+vi.mock("@/app/actions/work-logs", () => ({ startWorkLog: mocks.startWorkLog }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/app/actions/activities", () => ({
   addActivityComment: mocks.addActivityComment,
@@ -82,6 +85,17 @@ const linkedActivity: ActivityPresentation = {
 };
 
 describe("ActivityDetailPanel", () => {
+  it("marks the start from the scheduled task before opening the record", async () => {
+    mocks.startWorkLog.mockResolvedValue({ success: true, workLogId: "work-log-1" });
+    render(<ActivityDetailPanel
+      activity={{ ...activity, capabilities: { ...activity.capabilities, canCreateWorkLog: true } }}
+      model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open
+    />);
+    fireEvent.click(screen.getByRole("button", { name: "Marcar hora de inicio" }));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/work-logs?activity=${activity.id}`));
+    expect(mocks.startWorkLog).toHaveBeenCalledWith({ activityId: activity.id });
+  });
+
   it("shows a single date and preserves both offsets during Madrid's clock change", () => {
     render(<ActivityDetailPanel activity={{
       ...activity,
@@ -90,7 +104,7 @@ describe("ActivityDetailPanel", () => {
       schedulingTimezone: "Europe/Madrid",
     }} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
 
-    const overview = screen.getByRole("region", { name: "Datos principales de la actividad" });
+    const overview = screen.getByRole("region", { name: "Datos principales de la tarea" });
     expect(within(overview).getByText(/02:15 \(UTC\+02:00\)–02:45 \(UTC\+01:00\)/)).toHaveTextContent(
       /^(25\/10\/2026).*España peninsular/,
     );
@@ -136,14 +150,14 @@ describe("ActivityDetailPanel", () => {
 
   it("keeps edit beside the overview instead of beneath secondary lifecycle details", () => {
     render(<ActivityDetailPanel activity={activity} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
-    const overview = screen.getByRole("region", { name: "Datos principales de la actividad" });
-    expect(within(overview).getByRole("button", { name: "Editar actividad" })).toBeVisible();
+    const overview = screen.getByRole("region", { name: "Datos principales de la tarea" });
+    expect(within(overview).getByRole("button", { name: "Editar tarea" })).toBeVisible();
   });
 
   it("does not infer an active journey from a linked record with unavailable status", () => {
     render(<ActivityDetailPanel activity={{ ...linkedActivity, workLog: { ...linkedActivity.workLog!, status: null, source: "CONTROL_HORARIO" } }} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
     expect(screen.getByText("Registro disponible")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Ver registro" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Ver registro de tarea" })).toBeVisible();
     expect(screen.queryByRole("link", { name: "Continuar registro" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Iniciar registro" })).not.toBeInTheDocument();
   });
@@ -158,7 +172,7 @@ describe("ActivityDetailPanel", () => {
       />,
     );
 
-    const editButton = screen.getByRole("button", { name: "Editar actividad" });
+    const editButton = screen.getByRole("button", { name: "Editar tarea" });
     expect(editButton).toBeVisible();
     fireEvent.click(editButton);
 
@@ -179,7 +193,7 @@ describe("ActivityDetailPanel", () => {
       />,
     );
 
-    expect(screen.getByRole("link", { name: "Ver registro" })).toHaveAttribute("href", "/work-logs?record=calendar%3Awork-log-1");
+    expect(screen.getByRole("link", { name: "Ver registro de tarea" })).toHaveAttribute("href", "/work-logs?record=calendar%3Awork-log-1");
     expect(error).not.toHaveBeenCalledWith(expect.stringContaining("Base UI: A component that acts as a button expected a native <button>"));
 
     error.mockRestore();
@@ -192,12 +206,12 @@ describe("ActivityDetailPanel", () => {
 
   it("opens a shared numeric work log using its explicit source", () => {
     render(<ActivityDetailPanel activity={{ ...linkedActivity, workLog: { ...linkedActivity.workLog!, id: "71", source: "CONTROL_HORARIO" } }} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
-    expect(screen.getByRole("link", { name: "Ver registro" })).toHaveAttribute("href", "/work-logs?record=control_horario%3A71");
+    expect(screen.getByRole("link", { name: "Ver registro de tarea" })).toHaveAttribute("href", "/work-logs?record=control_horario%3A71");
   });
 
   it("shows schedule, assignee and linked work log before secondary detail", () => {
     render(<ActivityDetailPanel activity={{ ...linkedActivity, customer: { id: "imada", name: "IMADA — Control Horario" } }} model={model} onEdit={mocks.onEdit} onOpenChange={mocks.onOpenChange} open />);
-    const overview = screen.getByRole("region", { name: "Datos principales de la actividad" });
+    const overview = screen.getByRole("region", { name: "Datos principales de la tarea" });
     expect(overview).toHaveTextContent("Planificada");
     expect(overview).toHaveTextContent("Sin técnico asignado");
     expect(overview).toHaveTextContent("Registro completado");

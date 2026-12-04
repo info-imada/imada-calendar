@@ -86,6 +86,7 @@ model User {
   image                      String?
   accessStatus               AccessStatus             @default(PENDING)
   timezone                   String                   @default("America/Panama") @db.VarChar(64)
+  defaultWorkScope           String?                  @db.VarChar(199)
   accounts                   Account[]
   sessions                   Session[]
   roleAssignments            UserRoleAssignment[]
@@ -254,6 +255,7 @@ model CustomerLocation {
   sortOrder    Int       @default(0)
   isActive     Boolean   @default(true)
   workLogs     WorkLog[]
+  scheduledActivities Activity[]
   legacySource String?
   legacyId     String?
   createdAt    DateTime  @default(now())
@@ -392,6 +394,9 @@ model Activity {
   team                      Team?                      @relation(fields: [teamId], references: [id])
   customerId                String?
   customer                  Customer?                  @relation(fields: [customerId], references: [id])
+  customerLocationId        String?
+  customerLocation          CustomerLocation?          @relation(fields: [customerLocationId], references: [id], onDelete: SetNull)
+  machineReference          String?                    @db.VarChar(255)
   typeId                    String
   type                      ActivityType               @relation(fields: [typeId], references: [id])
   statusId                  String

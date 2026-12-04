@@ -58,7 +58,7 @@ describe("ActivityCombobox", () => {
   it("marks only the linked activity when the active keyboard option changes", () => {
     const onValueChange = vi.fn();
     render(<ActivityCombobox activities={activities} onValueChange={onValueChange} value="activity-2" />);
-    fireEvent.click(screen.getByRole("combobox", { name: "Actividad para registrar" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Tarea para registrar" }));
     const first = screen.getByRole("option", { name: /Revisión de montacargas/ });
     const selected = screen.getByRole("option", { name: /Diagnóstico eléctrico/ });
     expect(first).toHaveAttribute("data-checked", "false");
@@ -71,8 +71,8 @@ describe("ActivityCombobox", () => {
     const onValueChange = vi.fn();
     render(<ActivityCombobox activities={activities} onValueChange={onValueChange} value="" />);
 
-    fireEvent.click(screen.getByRole("combobox", { name: "Actividad para registrar" }));
-    fireEvent.change(screen.getByPlaceholderText("Buscar por actividad, cliente o país"), {
+    fireEvent.click(screen.getByRole("combobox", { name: "Tarea para registrar" }));
+    fireEvent.change(screen.getByPlaceholderText("Buscar por tarea, cliente o referencia"), {
       target: { value: "eléctrico" },
     });
     expect(screen.getByText("Diagnóstico eléctrico")).toBeInTheDocument();
@@ -86,11 +86,11 @@ describe("ActivityCombobox", () => {
     const activity = activities[0]!;
     render(<ActivityCombobox activities={[{ ...activity, customer: { id: "customer-1", name: "IMADA — Control Horario", code: null, isActive: true } }]} onValueChange={vi.fn()} value="activity-1" />);
 
-    expect(screen.getByRole("combobox", { name: "Actividad para registrar" })).toHaveTextContent("IMADA");
-    expect(screen.getByRole("combobox", { name: "Actividad para registrar" })).not.toHaveTextContent("Control Horario");
-    fireEvent.click(screen.getByRole("combobox", { name: "Actividad para registrar" }));
-    expect(screen.getByText(/IMADA · Panamá/)).toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText("Buscar por actividad, cliente o país"), { target: { value: "Control Horario" } });
+    expect(screen.getByRole("combobox", { name: "Tarea para registrar" })).toHaveTextContent("IMADA");
+    expect(screen.getByRole("combobox", { name: "Tarea para registrar" })).not.toHaveTextContent("Control Horario");
+    fireEvent.click(screen.getByRole("combobox", { name: "Tarea para registrar" }));
+    expect(screen.getByText("IMADA", { exact: true })).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText("Buscar por tarea, cliente o referencia"), { target: { value: "Control Horario" } });
     expect(screen.getByText("Revisión de montacargas")).toBeInTheDocument();
   });
 });

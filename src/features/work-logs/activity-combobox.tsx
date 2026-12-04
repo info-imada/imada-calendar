@@ -32,7 +32,7 @@ import {
 function activityMeta(activity: WorkLogActivityOption) {
   return [
     normalizeCustomerDisplayName(activity.customer?.name),
-    activity.country.name,
+    activity.customerLocation?.name,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -81,14 +81,14 @@ export function ActivityCombobox({
   const selection = activities.find(activity => activity.id === value);
   const label = selection
     ? [normalizeActivityTitle(selection.title), normalizeCustomerDisplayName(selection.customer?.name)].filter(Boolean).join(" · ")
-    : "Selecciona una actividad";
+    : "Selecciona una tarea";
 
   function select(id: string) {
     onValueChange(id);
     setOpen(false);
   }
 
-  const trigger = <Button aria-expanded={open} aria-label="Actividad para registrar"
+  const trigger = <Button aria-expanded={open} aria-label="Tarea para registrar"
     className="min-h-11 w-full min-w-0 justify-between font-normal" disabled={disabled} id={id}
     role="combobox" type="button" variant="outline">
     <CalendarDaysIcon aria-hidden="true" className="shrink-0 text-muted-foreground" />
@@ -97,26 +97,26 @@ export function ActivityCombobox({
   </Button>;
 
   const options = <Command className="min-h-0">
-    <CommandInput aria-label="Buscar actividades programadas" className="text-base sm:text-sm" placeholder="Buscar por actividad, cliente o país" />
+    <CommandInput aria-label="Buscar tareas agendadas" className="text-base sm:text-sm" placeholder="Buscar por tarea, cliente o referencia" />
     <CommandList className="min-h-0 max-h-[min(24rem,55dvh)] overscroll-contain">
-      <CommandEmpty>No se encontraron actividades asignadas.</CommandEmpty>
+      <CommandEmpty>No se encontraron tareas agendadas.</CommandEmpty>
       {groups.map(([day, items]) => <CommandGroup heading={formatCivilDate(day)} key={day}>
         {items.map(({ activity, time }) => <CommandItem
           className="min-h-14 cursor-pointer items-start gap-3 rounded-lg px-2.5 py-2.5 data-[checked=true]:bg-primary/10 data-[selected=true]:ring-1 data-[selected=true]:ring-inset data-[selected=true]:ring-ring"
           data-checked={activity.id === value}
           key={activity.id}
-          keywords={[activity.title, activityMeta(activity), activity.customer?.name ?? "", activity.team?.name ?? "", activity.partNumber ?? "", activity.assignedTo?.name ?? "", day, time]}
+          keywords={[activity.title, activityMeta(activity), activity.customer?.name ?? "", activity.machineReference ?? "", activity.partNumber ?? "", activity.assignedTo?.name ?? "", day, time]}
           onSelect={() => select(activity.id)}
           value={activity.id}
         >
           <div className="min-w-0 flex-1">
             <p className="wrap-anywhere font-semibold">{normalizeActivityTitle(activity.title)}</p>
-            <p className="mt-0.5 wrap-anywhere text-xs text-muted-foreground">{activityMeta(activity)}{activity.team ? ` · ${activity.team.name}` : ""}</p>
+            {activityMeta(activity) && <p className="mt-0.5 wrap-anywhere text-xs text-muted-foreground">{activityMeta(activity)}</p>}
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
               <span className="tabular-nums">{time}</span>
               <Badge variant="secondary">{activity.status.name}</Badge>
               {["HIGH", "CRITICAL"].includes(activity.priority.code) && <span>Prioridad {activity.priority.name.toLocaleLowerCase("es")}</span>}
-              {activity.id === value && <span className="sr-only">Actividad vinculada</span>}
+              {activity.id === value && <span className="sr-only">Tarea vinculada</span>}
             </div>
           </div>
         </CommandItem>)}
@@ -128,9 +128,9 @@ export function ActivityCombobox({
     <DrawerTrigger render={trigger} />
     <DrawerContent>
       <DrawerHeader className="relative px-4 pb-2 pr-14">
-        <DrawerTitle>Actividades programadas</DrawerTitle>
-        <DrawerDescription>Elige la actividad que quieres vincular a esta jornada.</DrawerDescription>
-        <DrawerClose render={<Button aria-label="Cerrar selector de actividades" className="absolute right-2 top-2" size="icon" variant="ghost" />}><XIcon /></DrawerClose>
+        <DrawerTitle>Tareas agendadas</DrawerTitle>
+        <DrawerDescription>Elige la tarea cuyos datos quieres reutilizar.</DrawerDescription>
+        <DrawerClose render={<Button aria-label="Cerrar selector de tareas" className="absolute right-2 top-2" size="icon" variant="ghost" />}><XIcon /></DrawerClose>
       </DrawerHeader>
       <div className="min-h-0 px-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">{options}</div>
     </DrawerContent>
@@ -139,7 +139,7 @@ export function ActivityCombobox({
   return <Popover onOpenChange={setOpen} open={open}>
     <PopoverTrigger render={trigger} />
     <PopoverContent align="start" className="w-[min(30rem,calc(100vw-2rem))] p-0">
-      <PopoverHeader className="sr-only"><PopoverTitle>Actividades programadas</PopoverTitle></PopoverHeader>
+      <PopoverHeader className="sr-only"><PopoverTitle>Tareas agendadas</PopoverTitle></PopoverHeader>
       {options}
     </PopoverContent>
   </Popover>;

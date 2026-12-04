@@ -38,6 +38,7 @@ import {
   changeActivityStatus,
   resynchronizeActivityWithWorkLog,
 } from "@/app/actions/activities";
+import { startWorkLog } from "@/app/actions/work-logs";
 import { DetailField, DetailSection } from "@/components/product/details";
 import { MetadataRow } from "@/components/product/detail-header";
 import {
@@ -104,11 +105,11 @@ function statusClass(code: string) {
 const auditLabels: Record<string, string> = {
   SYNC_ACTIVITY_STATUS_FROM_WORK_LOG:
     "Estado actualizado desde el registro de tarea",
-  CREATE_ACTIVITY: "Actividad creada",
-  UPDATE_ACTIVITY: "Actividad actualizada",
+  CREATE_ACTIVITY: "Tarea creada",
+  UPDATE_ACTIVITY: "Tarea actualizada",
   REASSIGN_ACTIVITY: "Técnico reasignado",
   CHANGE_ACTIVITY_STATUS: "Estado actualizado",
-  CANCEL_ACTIVITY: "Actividad cancelada",
+  CANCEL_ACTIVITY: "Tarea cancelada",
   COMMENT_ACTIVITY: "Comentario agregado",
 };
 
@@ -146,6 +147,31 @@ export function ActivityDetailPanel({
       (status) =>
         status.code !== "CANCELLED" && status.id !== activity.status.id,
     );
+
+  function markStart() {
+    setError(null);
+    startTransition(async () => {
+      const result = await startWorkLog({ activityId }).catch(
+        () => ({ success: false, errorCode: "UNAVAILABLE" }) as const,
+      );
+      if (!result.success) {
+        setError(
+          result.errorCode === "CONFLICT"
+            ? "La tarea cambió o ya tienes un registro abierto. Revisa Registro de tarea."
+            : "No se pudo marcar la hora de inicio para esta tarea.",
+        );
+        router.refresh();
+        return;
+      }
+      toast.success("Hora de inicio marcada");
+      if (openQuickWorkLog) {
+        queuedRegistration.current = activityId;
+        onOpenChange(false);
+      } else {
+        router.push(`/work-logs?activity=${activityId}`);
+      }
+    });
+  }
 
   function updateStatus() {
     setError(null);
@@ -187,7 +213,7 @@ export function ActivityDetailPanel({
         return;
       }
       toast.success(
-        "La actividad volvió a sincronizarse con el Registro de tarea.",
+        "La tarea volvió a sincronizarse con el Registro de tarea.",
       );
       setResynchronizeOpen(false);
       router.refresh();
@@ -287,8 +313,8 @@ export function ActivityDetailPanel({
     <>
       <ResponsiveSheet
         ariaLabel={activityMessages.detail.title}
-        description={`${activity.type.name} · ${activity.country.name}`}
-        heading={normalizeActivityTitle(activity.title) ?? "Actividad"}
+        description={activity.type.name}
+        heading={normalizeActivityTitle(activity.title) ?? "Tarea"}
         onOpenChange={onOpenChange}
         onOpenChangeComplete={(visible) => {
           if (visible || !queuedRegistration.current) return;
@@ -308,7 +334,7 @@ export function ActivityDetailPanel({
               </Alert>
             ) : null}
             <section
-              aria-label="Datos principales de la actividad"
+              aria-label="Datos principales de la tarea"
               className="min-w-0 space-y-3 border-b border-border pb-4"
             >
               <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -356,24 +382,30 @@ export function ActivityDetailPanel({
                       "Sin técnico asignado",
                   },
                   {
-                    label: "Lugar",
-                    value: `${activity.country.name}${activity.team ? ` · ${activity.team.name}` : ""}`,
+                    label: "Cliente",
+                    value:
+                      normalizeCustomerDisplayName(activity.customer?.name) ??
+                      "Sin cliente",
                   },
+                  ...(activity.customerLocation
+                    ? [
+                        {
+                          label: "Ubicación",
+                          value: activity.customerLocation.name,
+                        },
+                      ]
+                    : []),
                 ]}
               />
               <div
-                aria-label="Acciones de la actividad"
+                aria-label="Acciones de la tarea"
                 className="flex flex-wrap items-center gap-2 pt-1"
               >
                 {activity.workLog && activity.capabilities.canOpenWorkLog ? (
                   <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
                     <Link
                       className={cn(
-                        buttonVariants({
-                          variant: activity.capabilities.canContinueWorkLog
-                            ? "default"
-                            : "outline",
-                        }),
+                        buttonVariants(),
                         "min-h-11 w-full md:w-auto",
                       )}
                       href={
@@ -384,7 +416,7 @@ export function ActivityDetailPanel({
                     >
                       {activity.capabilities.canContinueWorkLog
                         ? "Continuar registro"
-                        : "Ver registro"}
+                        : "Ver registro de tarea"}
                     </Link>
                     {activity.workLog.sync.gateActive &&
                     activity.capabilities.canResynchronizeWorkLog ? (
@@ -398,28 +430,14 @@ export function ActivityDetailPanel({
                     ) : null}
                   </div>
                 ) : activity.capabilities.canCreateWorkLog ? (
-                  <Link
-                    className={cn(
-                      buttonVariants(),
-                      "min-h-11 w-full md:w-auto",
-                    )}
-                    href={`/work-logs?activity=${activity.id}`}
-                    onClick={(event) => {
-                      if (
-                        !openQuickWorkLog ||
-                        event.metaKey ||
-                        event.ctrlKey ||
-                        event.shiftKey ||
-                        event.altKey
-                      )
-                        return;
-                      event.preventDefault();
-                      queuedRegistration.current = activity.id;
-                      onOpenChange(false);
-                    }}
+                  <Button
+                    className="min-h-11 w-full md:w-auto"
+                    disabled={pending}
+                    onClick={markStart}
+                    type="button"
                   >
-                    Iniciar registro
-                  </Link>
+                    Marcar hora de inicio
+                  </Button>
                 ) : null}
                 {canUpdate ? (
                   <Button
@@ -429,7 +447,12 @@ export function ActivityDetailPanel({
                       onEdit(activity);
                     }}
                     type="button"
-                    variant="ghost"
+                    variant={
+                      activity.capabilities.canOpenWorkLog ||
+                      activity.capabilities.canCreateWorkLog
+                        ? "ghost"
+                        : "default"
+                    }
                   >
                     <PencilIcon /> {activityMessages.actions.edit}
                   </Button>
@@ -451,19 +474,20 @@ export function ActivityDetailPanel({
                 ) : null}
               </TabsList>
               <TabsContent className="mt-4 space-y-3" value="summary">
-                <DetailSection title="Cliente y parte">
+                <DetailSection title="Equipo intervenido">
                   <div className="grid gap-4 min-[520px]:grid-cols-2">
-                    <DetailField
-                      label="Cliente"
-                      value={
-                        normalizeCustomerDisplayName(activity.customer?.name) ??
-                        "Sin cliente"
-                      }
-                    />
-                    <DetailField
-                      label="Número de parte"
-                      value={activity.partNumber ?? "Sin número de parte"}
-                    />
+                    {activity.machineReference ? (
+                      <DetailField
+                        label="Modelo o número de serie"
+                        value={activity.machineReference}
+                      />
+                    ) : null}
+                    {activity.partNumber ? (
+                      <DetailField
+                        label="Número de parte"
+                        value={activity.partNumber}
+                      />
+                    ) : null}
                   </div>
                   {activity.partUrl ? (
                     <a
@@ -510,13 +534,13 @@ export function ActivityDetailPanel({
 
                 <DetailSection
                   icon={ShieldCheckIcon}
-                  title={isCancelled ? "Actividad cerrada" : "Seguimiento"}
+                  title={isCancelled ? "Tarea cerrada" : "Seguimiento"}
                   tone={isCancelled ? "danger" : "default"}
                 >
                   {isCancelled ? (
                     <div className="space-y-1">
                       <p className="text-sm leading-6 text-muted-foreground">
-                        Esta actividad fue cancelada y ya no admite cambios
+                        Esta tarea fue cancelada y ya no admite cambios
                         operativos. Los comentarios y la auditoría permanecen
                         disponibles.
                       </p>
@@ -611,7 +635,7 @@ export function ActivityDetailPanel({
                     </>
                   ) : (
                     <p className="text-sm leading-6 text-muted-foreground">
-                      Tienes acceso de solo lectura a esta actividad.
+                      Tienes acceso de solo lectura a esta tarea.
                     </p>
                   )}
                   <p className="border-t border-border pt-3 text-xs text-muted-foreground">
@@ -708,18 +732,18 @@ export function ActivityDetailPanel({
       </ResponsiveSheet>
       <ConfirmActionDialog
         confirmLabel="Resincronizar"
-        description="Se quitará el override manual persistente y la actividad adoptará el estado actual de su Registro de tarea."
+        description="Se quitará el override manual persistente y la tarea adoptará el estado actual de su Registro de tarea."
         onConfirm={confirmResynchronization}
         onOpenChange={setResynchronizeOpen}
         open={resynchronizeOpen}
-        title="¿Resincronizar actividad?"
+        title="¿Resincronizar tarea?"
       />
       <Dialog onOpenChange={setCancelOpen} open={cancelOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>¿Cancelar esta actividad?</DialogTitle>
+            <DialogTitle>¿Cancelar esta tarea?</DialogTitle>
             <DialogDescription>
-              La actividad dejará de bloquear la agenda del técnico y el cambio
+              La tarea dejará de bloquear la agenda del técnico y el cambio
               quedará en auditoría.
             </DialogDescription>
           </DialogHeader>

@@ -3,7 +3,6 @@
 import { Clock3Icon, RotateCcwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 const RESET_WINDOW_MS = 2 * 60 * 1000;
@@ -51,15 +50,12 @@ export function WorkLogTimer({
   }, []);
 
   return (
-    <div className="space-y-3 py-2">
-      <div>
-        <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><Clock3Icon aria-hidden="true" className="size-4" /> Tiempo transcurrido</p>
-        <output aria-label="Tiempo transcurrido" aria-live="off" className="mt-1 block font-mono text-3xl font-semibold tabular-nums tracking-tight sm:text-4xl">{formatDuration(elapsed)}</output>
+    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+      <div className="flex items-center gap-2 text-sm">
+        <Clock3Icon aria-hidden="true" className="size-4 text-muted-foreground" />
+        <output aria-label="Tiempo transcurrido" aria-live="off" className="font-mono text-lg font-semibold tabular-nums tracking-tight">{formatDuration(elapsed)}</output>
       </div>
-      {allowReset && <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline">{startResetUsedAt ? "Reinicio ya utilizado" : canReset ? `Reinicio disponible · ${formatDuration(resetRemaining)}` : "El plazo para reiniciar venció"}</Badge>
-        {canReset && <Button disabled={disabled} onClick={onReset} size="sm" type="button" variant="ghost"><RotateCcwIcon /> Reiniciar inicio</Button>}
-      </div>}
+      {allowReset && canReset && <Button aria-label={`Reiniciar inicio, disponible durante ${formatDuration(resetRemaining)}`} disabled={disabled} onClick={onReset} size="sm" type="button" variant="ghost"><RotateCcwIcon /> Reiniciar inicio <span aria-hidden="true" className="font-mono text-xs text-muted-foreground">{formatDuration(resetRemaining)}</span></Button>}
     </div>
   );
 }

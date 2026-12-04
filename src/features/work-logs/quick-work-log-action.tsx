@@ -24,12 +24,12 @@ export function QuickWorkLogButton({ labeled = false }: { labeled?: boolean }) {
   const open = useQuickWorkLog();
   if (!open) return null;
   const button = (
-    <Button variant="ghost" size={labeled ? "sm" : "icon"} className={labeled ? "min-h-11 gap-1.5 px-2" : undefined} aria-label="Registrar o continuar jornada" onClick={() => open()}>
+    <Button variant="ghost" size={labeled ? "sm" : "icon"} className={labeled ? "min-h-11 gap-1.5 px-2" : undefined} aria-label="Registrar o continuar tarea" onClick={() => open()}>
       <PlayCircleIcon aria-hidden="true" />
       {labeled && <span>Registrar</span>}
     </Button>
   );
-  return labeled ? button : <Tooltip><TooltipTrigger render={button} /><TooltipContent>Registrar o continuar jornada</TooltipContent></Tooltip>;
+  return labeled ? button : <Tooltip><TooltipTrigger render={button} /><TooltipContent>Registrar o continuar tarea</TooltipContent></Tooltip>;
 }
 
 export function QuickWorkLogProvider({ children, enabled }: { children: ReactNode; enabled: boolean }) {
@@ -39,6 +39,7 @@ export function QuickWorkLogProvider({ children, enabled }: { children: ReactNod
   const [workspace, setWorkspace] = useState<WorkLogWorkspaceModel | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [confirmClose, setConfirmClose] = useState(false);
+  const [unsavedChanges, setUnsavedChanges] = useState(false);
 
   async function refresh(activityId?: string) {
     const current = ++generation.current;
@@ -56,8 +57,15 @@ export function QuickWorkLogProvider({ children, enabled }: { children: ReactNod
     setRequest({ activityId, restore });
     setIsOpen(true);
     setWorkspace(null);
+    setUnsavedChanges(false);
     setStatus("loading");
     void refresh(activityId);
+  }
+
+  function closeForNavigation() {
+    generation.current += 1;
+    setIsOpen(false);
+    setRequest(null);
   }
 
   return <WorkLogAction.Provider value={enabled ? open : null}>
@@ -69,18 +77,18 @@ export function QuickWorkLogProvider({ children, enabled }: { children: ReactNod
       request.restore?.();
     }} onOpenChange={(next) => {
       if (next) return;
-      if (workspace?.activeWorkLog) setConfirmClose(true);
+      if (unsavedChanges) setConfirmClose(true);
       else setIsOpen(false);
     }}>
       <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:p-6 sm:pb-28">
-        {status === "loading" ? <p role="status">Cargando jornada…</p>
-          : status === "error" ? <p role="alert">No se pudo consultar la jornada.</p>
-          : workspace ? <WorkLogForm contextual workspace={workspace} initialActivityId={request.activityId} onRefresh={() => refresh(request.activityId)} />
-          : <p role="status">Tu cuenta no dispone de una jornada activa ni de un territorio habilitado para iniciar.</p>}
+        {status === "loading" ? <p role="status">Cargando registro…</p>
+          : status === "error" ? <p role="alert">No se pudo consultar el registro.</p>
+          : workspace ? <WorkLogForm contextual workspace={workspace} initialActivityId={request.activityId} onRefresh={() => refresh(request.activityId)} onUnsavedChanges={setUnsavedChanges} onCompletionNavigate={closeForNavigation} />
+          : <p role="status">Pide a Administración que revise tu acceso al registro.</p>}
       </div>
     </ResponsiveSheet>}
     <ConfirmActionDialog open={confirmClose} onOpenChange={setConfirmClose}
-      title="Cerrar registro" description="La jornada seguirá disponible. Guarda el borrador antes de cerrar si quieres conservar los cambios pendientes."
+      title="Cerrar registro" description="Guarda el borrador para conservar los cambios pendientes. Podrás continuar el registro después."
       confirmLabel="Cerrar registro" onConfirm={() => { setConfirmClose(false); setIsOpen(false); }} />
   </WorkLogAction.Provider>;
 }

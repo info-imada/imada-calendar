@@ -7,7 +7,7 @@ import { formatWorkLogStatus, normalizeCustomerDisplayName } from "@/lib/present
 
 const copy = {
   WORK_LOG_DRAFT: ["Registro de tarea iniciado", "Se inició un registro de tarea."],
-  WORK_LOG_COMPLETED: ["Registro de tarea completado", "La jornada fue completada correctamente."],
+  WORK_LOG_COMPLETED: ["Registro de tarea completado", "El registro de tarea se completó correctamente."],
   WORK_LOG_ADMIN_UPDATED: ["Registro de tarea actualizado", "Un administrador actualizó un registro de trabajo."],
 } as const;
 

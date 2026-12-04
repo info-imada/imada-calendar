@@ -8,9 +8,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
 import { synchronizeActivityFromWorkLog } from "@/lib/activities/work-log-activity-sync";
 import { getActivityStatusRestoreDecision } from "@/lib/activities/work-log-status-sync";
-import {
-  assertControlHorarioTransactionCompatible,
-} from "@/lib/control-horario/connection";
+import { assertControlHorarioTransactionCompatible } from "@/lib/control-horario/connection";
 import {
   resolveControlHorarioCustomer,
   resolveControlHorarioLocation,
@@ -27,7 +25,15 @@ import {
   resetControlHorarioWorkLogStart,
   updateControlHorarioWorkLog,
 } from "@/lib/control-horario/work-log-writer";
-import { getEffectivePermissions, requirePermission } from "@/lib/permissions";
+import {
+  getEffectivePermissions,
+  getPermissionContext,
+  requirePermission,
+} from "@/lib/permissions";
+import {
+  readWorkContextCatalog,
+  resolveWorkContext,
+} from "@/lib/authorization/work-context";
 import { queueActivityNotification } from "@/lib/notifications/activity-notifications";
 import { dispatchNotificationIds } from "@/lib/notifications/dispatcher";
 import {
@@ -64,6 +70,7 @@ type WorkLogErrorCode =
   | "FORBIDDEN"
   | "VALIDATION"
   | "CONFLICT"
+  | "WORK_CONTEXT_REQUIRED"
   | "NOT_FOUND"
   | "UNEXPECTED";
 type WorkLogFieldErrors = Record<string, string[] | undefined>;
@@ -383,6 +390,7 @@ async function getWorkLogForMutation(
       id: true,
       userId: true,
       activityId: true,
+      customerId: true,
       countryId: true,
       teamId: true,
       status: true,
@@ -411,6 +419,31 @@ async function assertOwnerPermission(
   );
 }
 
+function draftChanges(
+  draft: Pick<
+    DraftWorkLogInput,
+    | "customerId"
+    | "customerLocationId"
+    | "machineReference"
+    | "location"
+    | "description"
+  >,
+  existingCustomerId: string | null,
+) {
+  return {
+    customerId: draft.customerId,
+    customerLocationId:
+      draft.customerLocationId ??
+      (draft.customerId && draft.customerId !== existingCustomerId
+        ? null
+        : undefined),
+    machineReference:
+      draft.machineReference === "" ? null : draft.machineReference,
+    location: draft.location === "" ? null : draft.location,
+    description: draft.description === "" ? null : draft.description,
+  };
+}
+
 export async function startWorkLog(
   input: StartWorkLogInput,
 ): Promise<WorkLogActionResult> {
@@ -422,54 +455,117 @@ export async function startWorkLog(
 
   const activitySelection = "activityId" in parsed.data ? parsed.data : null;
   const territorySelection = "countryId" in parsed.data ? parsed.data : null;
-  const now = new Date();
   try {
     const result = await getPrisma().$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT id FROM calendar_users WHERE id = ${user.id} FOR UPDATE`;
-      const current = await transaction.user.findUnique({ where: { id: user.id }, select: { accessStatus: true, timezone: true } });
-      if (!current || resolveWorkLogStartMode(current) !== "IMADA") throw new WorkLogDomainError("FORBIDDEN");
+      const current = await transaction.user.findUnique({
+        where: { id: user.id },
+        select: { accessStatus: true, timezone: true, defaultWorkScope: true },
+      });
+      if (!current || resolveWorkLogStartMode(current) !== "IMADA")
+        throw new WorkLogDomainError("FORBIDDEN");
       const timezone = effectiveTimezone(current.timezone);
 
-      if (activitySelection) await transaction.$queryRaw`SELECT id FROM calendar_activities WHERE id = ${activitySelection.activityId} FOR UPDATE`;
-      const activity = activitySelection ? await transaction.activity.findUnique({
-        where: { id: activitySelection.activityId },
-        select: {
-          id: true,
-          countryId: true,
-          teamId: true,
-          customerId: true,
-          partNumber: true,
-          createdById: true,
-          statusId: true,
-          status: { select: { code: true } },
-          journeyId: true,
-          workLog: { select: { id: true } },
-          controlHorarioWorkLogLink: { select: { id: true } },
-        },
-      }) : null;
-      if (activitySelection && !activity) throw new WorkLogDomainError("NOT_FOUND");
-      if (activity?.journeyId || activity?.workLog || activity?.controlHorarioWorkLogLink) throw new WorkLogDomainError("CONFLICT");
+      if (activitySelection)
+        await transaction.$queryRaw`SELECT id FROM calendar_activities WHERE id = ${activitySelection.activityId} FOR UPDATE`;
+      const activity = activitySelection
+        ? await transaction.activity.findUnique({
+            where: { id: activitySelection.activityId },
+            select: {
+              id: true,
+              countryId: true,
+              teamId: true,
+              customerId: true,
+              customerLocation: {
+                select: {
+                  id: true,
+                  customerId: true,
+                  name: true,
+                  isActive: true,
+                },
+              },
+              machineReference: true,
+              partNumber: true,
+              createdById: true,
+              assignedToId: true,
+              statusId: true,
+              status: { select: { code: true } },
+              journeyId: true,
+              workLog: { select: { id: true } },
+              controlHorarioWorkLogLink: { select: { id: true } },
+            },
+          })
+        : null;
+      if (activitySelection && !activity)
+        throw new WorkLogDomainError("NOT_FOUND");
+      if (activity?.assignedToId && activity.assignedToId !== user.id) {
+        throw new WorkLogDomainError("FORBIDDEN");
+      }
       if (
-        activity && ["COMPLETED", "CANCELLED", "BLOCKED"].includes(activity.status.code)
+        activity?.journeyId ||
+        activity?.workLog ||
+        activity?.controlHorarioWorkLogLink
+      )
+        throw new WorkLogDomainError("CONFLICT");
+      if (
+        activity &&
+        ["COMPLETED", "CANCELLED", "BLOCKED"].includes(activity.status.code)
       ) {
         throw new WorkLogDomainError("CONFLICT");
       }
-      const countryId = activity?.countryId ?? territorySelection?.countryId;
-      const teamId = activity?.teamId ?? territorySelection?.teamId ?? null;
-      if (!countryId) throw new WorkLogDomainError("NOT_FOUND");
+      const defaultScope =
+        !activity && !territorySelection
+          ? resolveWorkContext(
+              await readWorkContextCatalog(transaction),
+              await getPermissionContext(user.id, transaction),
+              "worklog:create",
+              current.defaultWorkScope,
+            )
+          : undefined;
+      const countryId =
+        activity?.countryId ??
+        territorySelection?.countryId ??
+        defaultScope?.countryId;
+      const teamId =
+        activity?.teamId ??
+        territorySelection?.teamId ??
+        defaultScope?.teamId ??
+        null;
+      if (!countryId) throw new WorkLogDomainError("WORK_CONTEXT_REQUIRED");
       if (territorySelection) {
         const territory = teamId
-          ? await transaction.team.findFirst({ where: { id: teamId, countryId }, select: { id: true } })
-          : await transaction.country.findUnique({ where: { id: countryId }, select: { id: true } });
+          ? await transaction.team.findFirst({
+              where: { id: teamId, countryId },
+              select: { id: true },
+            })
+          : await transaction.country.findUnique({
+              where: { id: countryId },
+              select: { id: true },
+            });
         if (!territory) throw new WorkLogDomainError("NOT_FOUND");
       }
-      const permissions = await getEffectivePermissions(user.id, resource(countryId, teamId), transaction);
-      if (!permissions.can("worklog:create")) throw new WorkLogDomainError("FORBIDDEN");
+      const permissions = await getEffectivePermissions(
+        user.id,
+        resource(countryId, teamId),
+        transaction,
+      );
+      if (
+        !permissions.can("worklog:create") ||
+        (activity && !permissions.can("activity:read"))
+      ) {
+        throw new WorkLogDomainError("FORBIDDEN");
+      }
       const active = await transaction.workLog.findFirst({
         where: { userId: user.id, activeKey: { not: null } },
         select: { id: true },
       });
       if (active) throw new WorkLogDomainError("CONFLICT");
+      const now = new Date();
+      const plannedLocation = activity?.customerLocation;
+      const location =
+        plannedLocation?.customerId === activity?.customerId
+          ? plannedLocation
+          : null;
       const created = await transaction.workLog.create({
         data: {
           userId: user.id,
@@ -477,11 +573,12 @@ export async function startWorkLog(
           countryId,
           teamId,
           customerId: activity?.customerId ?? null,
-          machineReference: activity?.partNumber ?? null,
+          customerLocationId: location?.isActive ? location.id : null,
+          location: location?.name ?? null,
+          machineReference:
+            activity?.machineReference ?? activity?.partNumber ?? null,
           activityStatusBeforeStartId: activity?.statusId ?? null,
-          workDate: dateOnlyUtc(
-            getWorkDate(now, timezone),
-          ),
+          workDate: dateOnlyUtc(getWorkDate(now, timezone)),
           timezone,
           startedAt: now,
           status: WorkLogStatus.IN_PROGRESS,
@@ -508,16 +605,17 @@ export async function startWorkLog(
             queueActivityNotification,
           })
         : null;
-      if (activity) await createWorkLogInAppNotification(transaction, {
-        eventId: `started:${created.id}`,
-        kind: "WORK_LOG_STARTED",
-        workLogId: created.id,
-        source: "CALENDAR",
-        actorId: user.id,
-        recipients: [activity.createdById],
-        title: "Registro de tarea iniciado",
-        body: "Se inició un registro de tarea para una actividad asignada.",
-      });
+      if (activity)
+        await createWorkLogInAppNotification(transaction, {
+          eventId: `started:${created.id}`,
+          kind: "WORK_LOG_STARTED",
+          workLogId: created.id,
+          source: "CALENDAR",
+          actorId: user.id,
+          recipients: [activity.createdById],
+          title: "Registro de tarea iniciado",
+          body: "Se inició un registro de tarea para una tarea asignada.",
+        });
       return {
         created,
         notificationIds: synchronization?.notificationIds ?? [],
@@ -652,23 +750,7 @@ export async function saveWorkLogDraft(
       );
       const updated = await transaction.workLog.update({
         where: { id: existing.id },
-        data: {
-          ...(parsed.data.customerId !== undefined
-            ? { customerId: parsed.data.customerId ?? null }
-            : {}),
-          ...(parsed.data.customerLocationId !== undefined
-            ? { customerLocationId: parsed.data.customerLocationId ?? null }
-            : {}),
-          ...(parsed.data.machineReference !== undefined
-            ? { machineReference: parsed.data.machineReference || null }
-            : {}),
-          ...(parsed.data.location !== undefined
-            ? { location: parsed.data.location || null }
-            : {}),
-          ...(parsed.data.description !== undefined
-            ? { description: parsed.data.description || null }
-            : {}),
-        },
+        data: draftChanges(parsed.data, existing.customerId),
         select: { id: true, status: true, activityId: true },
       });
       await transaction.auditLog.create({
@@ -819,6 +901,7 @@ export async function finishWorkLog(
   }
   try {
     if (isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
+      if (parsed.data.draft) return { success: false, errorCode: "VALIDATION" };
       assertControlHorarioTransactionCompatible();
       await assertControlHorarioWriteContract();
       const result = await getPrisma().$transaction(async (transaction) => {
@@ -899,6 +982,17 @@ export async function finishWorkLog(
       await assertOwnerPermission(user.id, existing, "worklog:finish");
       if (existing.status !== WorkLogStatus.IN_PROGRESS || !existing.activeKey)
         throw new WorkLogDomainError("CONFLICT");
+      const { draft } = parsed.data;
+      if (draft) {
+        await assertOwnerPermission(user.id, existing, "worklog:update");
+        await validateCustomerReferences(transaction, draft);
+        await validateAttachments(
+          transaction,
+          user.id,
+          existing.id,
+          draft.attachmentIds,
+        );
+      }
       const durationMinutes = Math.max(
         0,
         Math.floor((now.getTime() - existing.startedAt.getTime()) / 60_000),
@@ -910,6 +1004,7 @@ export async function finishWorkLog(
           durationMinutes,
           status: WorkLogStatus.COMPLETION_PENDING,
           activeKey: existing.activeKey,
+          ...(draft && draftChanges(draft, existing.customerId)),
         },
         select: {
           id: true,
@@ -924,7 +1019,7 @@ export async function finishWorkLog(
           entityType: "WorkLog",
           entityId: existing.id,
           action: "FINISH_WORK_LOG",
-          metadata: { durationMinutes },
+          metadata: { durationMinutes, savedDraft: Boolean(draft) },
         },
       });
       const synchronization = updated.activityId
@@ -957,16 +1052,20 @@ export async function finishWorkLog(
 }
 
 export async function completeWorkLog(
-  input: CompleteWorkLogInput | { workLogId: string; source: "CALENDAR"; useActivities: true },
+  input:
+    | CompleteWorkLogInput
+    | { workLogId: string; source: "CALENDAR"; useActivities: true },
 ): Promise<WorkLogActionResult> {
   const user = await getCurrentUser();
   if (!user) return { success: false, errorCode: "UNAUTHORIZED" };
-  const useActivities = (input as { useActivities?: unknown } | null)?.useActivities === true;
+  const useActivities =
+    (input as { useActivities?: unknown } | null)?.useActivities === true;
   const parsed = finishWorkLogInputSchema.safeParse(input);
   const details = completeWorkLogInputSchema.safeParse(input);
   if (!parsed.success)
     return validationFailure(parsed.error.flatten().fieldErrors);
-  if (!useActivities && !details.success) return validationFailure(details.error.flatten().fieldErrors);
+  if (!useActivities && !details.success)
+    return validationFailure(details.error.flatten().fieldErrors);
   if (
     parsed.data.source === "CONTROL_HORARIO" &&
     !isSharedControlHorarioWorkLogId(parsed.data.workLogId)
@@ -975,7 +1074,8 @@ export async function completeWorkLog(
   }
   try {
     if (isSharedControlHorarioWorkLogId(parsed.data.workLogId)) {
-      if (useActivities || !details.success) throw new WorkLogDomainError("FORBIDDEN");
+      if (useActivities || !details.success)
+        throw new WorkLogDomainError("FORBIDDEN");
       assertControlHorarioTransactionCompatible();
       await assertControlHorarioWriteContract();
       const result = await getPrisma().$transaction(async (transaction) => {
@@ -1108,21 +1208,31 @@ export async function completeWorkLog(
         const recorded = await transaction.activity.count({
           where: { journeyId: existing.id, status: { code: "COMPLETED" } },
         });
-        if (!recorded || existing.activityId) throw new WorkLogDomainError("CONFLICT");
+        if (!recorded || existing.activityId)
+          throw new WorkLogDomainError("CONFLICT");
       } else if (details.success) {
-        await validateCustomerReferences(transaction, details.data, { requireCustomer: true });
-        await validateAttachments(transaction, user.id, existing.id, details.data.attachmentIds);
+        await validateCustomerReferences(transaction, details.data, {
+          requireCustomer: true,
+        });
+        await validateAttachments(
+          transaction,
+          user.id,
+          existing.id,
+          details.data.attachmentIds,
+        );
       }
       const updated = await transaction.workLog.update({
         where: { id: existing.id },
         data: {
-          ...(!useActivities && details.success ? {
-            customerId: details.data.customerId,
-            customerLocationId: details.data.customerLocationId ?? null,
-            machineReference: details.data.machineReference,
-            location: details.data.location ?? null,
-            description: details.data.description,
-          } : {}),
+          ...(!useActivities && details.success
+            ? {
+                customerId: details.data.customerId,
+                customerLocationId: details.data.customerLocationId ?? null,
+                machineReference: details.data.machineReference,
+                location: details.data.location ?? null,
+                description: details.data.description,
+              }
+            : {}),
           status: WorkLogStatus.COMPLETED,
           completedAt: new Date(),
           activeKey: null,
@@ -1294,7 +1404,7 @@ export async function cancelWorkLog(
           actorId: user.id,
           recipients: [linkedActivity.createdById],
           title: "Registro de tarea cancelado",
-          body: "Se canceló el registro de tarea asociado a una actividad.",
+          body: "Se canceló el registro de tarea asociado a una tarea.",
         });
       }
       return updated;

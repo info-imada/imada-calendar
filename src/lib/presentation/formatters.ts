@@ -1,4 +1,19 @@
 import { effectiveTimezone } from "@/lib/dates/timezone";
+
+const permissionLabels: Record<string, { label: string; category: string }> = {
+  "activity:read": { label: "Consultar tareas", category: "Calendario" },
+  "activity:create": { label: "Agendar tareas", category: "Calendario" },
+  "activity:update": { label: "Editar tareas", category: "Calendario" },
+  "activity:assign": { label: "Asignar tareas", category: "Calendario" },
+  "activity:comment": { label: "Comentar tareas", category: "Calendario" },
+  "catalog:manage": { label: "Gestionar clientes y catálogo", category: "Clientes" },
+  "team:manage": { label: "Gestionar usuarios", category: "Usuarios" },
+};
+
+export function presentPermission<T extends { key: string; label: string; category: string }>(permission: T) {
+  return { ...permission, ...permissionLabels[permission.key] };
+}
+
 const activityStatusLabels: Record<string, string> = {
   PLANNED: "Planificada",
   IN_PROGRESS: "En progreso",

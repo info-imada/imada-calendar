@@ -11,6 +11,7 @@ import { saveJourneyActivity } from "@/app/actions/journey-activities";
 import { activateLegacyAccount } from "@/app/actions/legacy-activation";
 import { cancelWorkLog, completeWorkLog, finishWorkLog, resetWorkLogStart, saveWorkLogDraft, startWorkLog } from "@/app/actions/work-logs";
 import { createAuthOptions } from "@/lib/auth";
+import { readCalendarPeriod } from "@/lib/activities/read-model";
 import { classifyVerifiedNativeAccount } from "@/lib/credential-authority/reconcile";
 import { createControlHorarioWorkLog, createPrismaControlHorarioExecutor } from "@/lib/control-horario/work-log-writer";
 import { changeHistoricalPassword, hashHistoricalPassword, issueHistoricalRecovery, redeemHistoricalRecovery } from "@/lib/legacy-control-horario/password-management";
@@ -146,6 +147,60 @@ describe.skipIf(!enabled)("disposable MariaDB with synthetic Laravel contract", 
     await expect(login(email, password)).resolves.toBeNull();
     await prisma.$executeRaw`UPDATE users SET is_active = 1 WHERE id = ${legacyId}`;
   }, 30_000);
+
+  it("resolves direct registration securely and transfers the known fields from a planned task", async () => {
+    const planned = await prisma.activity.findUniqueOrThrow({ where: { id: activities[0].id } });
+    const plannedLocation = await prisma.customerLocation.create({
+      data: { customerId, name: `Taller ${run}`, isActive: true },
+    });
+    const activity = await prisma.activity.create({
+      data: {
+        title: `Registro agendado ${run}`, description: "Inspección prevista",
+        startsAt: new Date(Date.now() + 3_600_000), endsAt: new Date(Date.now() + 7_200_000),
+        countryId: planned.countryId, typeId: planned.typeId,
+        statusId: planned.statusId, priorityId: planned.priorityId,
+        customerId, customerLocationId: plannedLocation.id,
+        machineReference: "SERIE-QA-23", partNumber: "PARTE-QA-11",
+        assignedToId: nativeId, createdById: userId,
+      },
+    });
+    try {
+      await expect(startWorkLog({ activityId: activity.id })).resolves.toMatchObject({ success: false, errorCode: "FORBIDDEN" });
+      mocked.getServerSession.mockResolvedValue({ user: { id: nativeId, accessDecision: "ACTIVE" } });
+      await prisma.user.update({ where: { id: nativeId }, data: { defaultWorkScope: "COUNTRY:missing" } });
+      await expect(startWorkLog({})).resolves.toMatchObject({ success: false, errorCode: "WORK_CONTEXT_REQUIRED" });
+      await prisma.user.update({ where: { id: nativeId }, data: { defaultWorkScope: `COUNTRY:${planned.countryId}` } });
+      const direct = await startWorkLog({});
+      expect(direct).toMatchObject({ success: true, activityId: null });
+      if (!direct.success) throw new Error("Unable to create the direct fixture");
+      await prisma.workLog.update({ where: { id: direct.workLogId }, data: { status: "CANCELLED", activeKey: null } });
+
+      const before = Date.now();
+      const linked = await startWorkLog({ activityId: activity.id });
+      expect(linked).toMatchObject({ success: true, activityId: activity.id });
+      if (!linked.success) throw new Error("Unable to start the planned fixture");
+      const record = await prisma.workLog.findUniqueOrThrow({ where: { id: linked.workLogId } });
+      expect(record).toMatchObject({
+        customerId, customerLocationId: plannedLocation.id, machineReference: "SERIE-QA-23", description: null,
+      });
+      expect(record.startedAt.getTime()).toBeGreaterThanOrEqual(before - 1_000);
+      expect(record.startedAt.getTime()).toBeLessThan(activity.startsAt.getTime());
+      await expect(startWorkLog({ activityId: activity.id })).resolves.toMatchObject({ success: false, errorCode: "CONFLICT" });
+      await expect(finishWorkLog({
+        workLogId: linked.workLogId,
+        draft: { description: "Inspección realizada", attachmentIds: [] },
+      })).resolves.toMatchObject({ success: true, status: "COMPLETION_PENDING" });
+      expect(await prisma.workLog.findUniqueOrThrow({ where: { id: linked.workLogId } })).toMatchObject({
+        description: "Inspección realizada", machineReference: "SERIE-QA-23",
+      });
+      await expect(completeWorkLog({
+        workLogId: linked.workLogId, customerId, customerLocationId: plannedLocation.id,
+        machineReference: "SERIE-QA-23", description: "Inspección realizada", attachmentIds: [],
+      })).resolves.toMatchObject({ success: true, status: "COMPLETED" });
+    } finally {
+      mocked.getServerSession.mockResolvedValue({ user: { id: userId, accessDecision: "ACTIVE" } });
+    }
+  });
 
   it("keeps a historical PHP journey independent while IMADA serializes its own starts", async () => {
     const instant = new Date();
@@ -370,10 +425,20 @@ describe.skipIf(!enabled)("disposable MariaDB with synthetic Laravel contract", 
       VALUES (${legacyId},'2026-04-21','America/Panama','2026-04-21 10:00','2026-04-21 11:00',
         'completed',${run},'2026-04-21 10:00','2026-04-21 11:00')`;
     const [shared] = await prisma.$queryRaw<{ id: bigint }[]>`SELECT id FROM work_logs WHERE machine_reference = ${run}`;
-    await prisma.controlHorarioWorkLogLink.create({ data: { activityId: activity.id, workLogId: shared.id } });
+    const sharedActivity = await prisma.activity.create({ data: {
+      title: `Shared schedule ${run}`,
+      startsAt: activity.startsAt, endsAt: activity.endsAt, countryId: activity.countryId,
+      typeId: activity.typeId, statusId: activity.statusId, priorityId: activity.priorityId,
+      createdById: userId, assignedToId: userId,
+    } });
+    await prisma.controlHorarioWorkLogLink.create({ data: { activityId: sharedActivity.id, workLogId: shared.id } });
     await prisma.userRoleAssignment.create({ data: {
       userId: nativeId, roleId: adminRole.id, scopeType: "GLOBAL", scopeKey: "GLOBAL", createdById: nativeId,
     } });
+    const period = await readCalendarPeriod(nativeId, activity.startsAt, activity.endsAt);
+    const scheduled = JSON.parse(JSON.stringify(period)).find((item: { id: string }) => item.id === sharedActivity.id);
+    expect(scheduled.workLog).toMatchObject({ id: String(shared.id), source: "CONTROL_HORARIO" });
+    expect(scheduled).not.toHaveProperty("controlHorarioWorkLogLink");
     await expect(getWorkLogHistoryModel(nativeId, filter)).resolves.toMatchObject({
       total: 2, items: expect.arrayContaining([expect.objectContaining({ id: local.id }),
         expect.objectContaining({ id: String(shared.id), source: "CONTROL_HORARIO" })]),

@@ -37,6 +37,7 @@ const activityInclude = {
     country: { select: { id: true, code: true, name: true } },
     team: { select: { id: true, name: true } },
     customer: { select: { id: true, name: true, code: true, isActive: true } },
+    customerLocation: { select: { id: true, name: true, isActive: true } },
     type: { select: { id: true, code: true, name: true, color: true } },
     status: { select: { id: true, code: true, name: true, color: true } },
     priority: { select: { id: true, code: true, name: true, color: true, level: true } },
@@ -129,7 +130,14 @@ export async function getActivityWorkspaceModel(userId: string, requestedActivit
     prisma.activityType.findMany({ where: { isActive: true }, select: { id: true, code: true, name: true, color: true }, orderBy: { sortOrder: "asc" } }),
     prisma.activityStatus.findMany({ where: { isActive: true }, select: { id: true, code: true, name: true, color: true }, orderBy: { sortOrder: "asc" } }),
     prisma.priority.findMany({ where: { isActive: true }, select: { id: true, code: true, name: true, color: true, level: true }, orderBy: { sortOrder: "asc" } }),
-    prisma.customer.findMany({ where: { isActive: true }, select: { id: true, name: true, code: true, isActive: true }, orderBy: { name: "asc" } }),
+    prisma.customer.findMany({
+      where: { isActive: true },
+      select: {
+        id: true, name: true, code: true, isActive: true,
+        locations: { where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } },
+      },
+      orderBy: { name: "asc" },
+    }),
     prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } }),
   ]);
   // Calendar's bounded overview must never prevent an authorized deep link.
@@ -167,6 +175,8 @@ export async function getActivityWorkspaceModel(userId: string, requestedActivit
     viewerTimezone: effectiveTimezone(viewer?.timezone),
     supportsServerSearch: true,
     canCreate: createResources.some((resource) => context.resolve(resource).can("activity:create")),
+    canAssign: createResources.some((resource) => context.resolve(resource).can("activity:assign")),
+    showTechnicians: createResources.some((resource) => context.resolve(resource).can("team:manage") || (hasGlobalScope && context.resolve(resource).can("activity:assign"))),
     countries,
     customers,
     technicians,
@@ -188,9 +198,9 @@ async function serializeActivities(userId: string, context: ActivityPermissions,
   } });
   const identity = user?.legacyIdentity;
   const mayStart = user && resolveWorkLogStartMode(user) === "IMADA";
-  return activities.map((activity) => {
+  return activities.map(({ controlHorarioWorkLogLink, ...activity }) => {
       const permissions = context.resolve({ countryId: activity.countryId, teamId: activity.teamId });
-      const sharedId = activity.controlHorarioWorkLogLink?.workLogId.toString();
+      const sharedId = controlHorarioWorkLogLink?.workLogId.toString();
       const sharedSummary = sharedId ? sharedSummaries.get(sharedId) : undefined;
       const calendarLog = activity.workLog ?? activity.journey;
       const hasWorkLog = Boolean(calendarLog || sharedId);
@@ -220,7 +230,9 @@ async function serializeActivities(userId: string, context: ActivityPermissions,
         canComment: permissions.can("activity:comment"),
         canReadAudit: permissions.can("audit:read"),
         canUpdate: permissions.can("activity:update"),
-        canCreateWorkLog: Boolean(mayStart) && permissions.can("worklog:create") && !hasWorkLog,
+        canCreateWorkLog: Boolean(mayStart) && permissions.can("worklog:create") && !hasWorkLog
+          && (!activity.assignedTo || activity.assignedTo.id === userId)
+          && !["COMPLETED", "CANCELLED", "BLOCKED"].includes(activity.status.code),
         canOpenWorkLog,
         canContinueWorkLog: isOwner && (calendarLog?.status === "IN_PROGRESS" || calendarLog?.status === "COMPLETION_PENDING"),
         canResynchronizeWorkLog: Boolean(activity.workLog)
@@ -252,6 +264,7 @@ async function serializeActivities(userId: string, context: ActivityPermissions,
 type AgendaSearchFilters = {
   query: string;
   country?: string;
+  customer?: string;
   technician?: string;
   status?: string;
   priority?: string;
@@ -264,7 +277,8 @@ type AgendaSearchFilters = {
 export async function searchAgendaActivities(userId: string, filters: AgendaSearchFilters) {
   const prisma = getPrisma();
   const context = await getPermissionContext(userId, prisma);
-  const { query, country, technician, status, priority, quickFilter, from, to } = filters;
+  const { query, country, customer, technician, status, priority, quickFilter, from, to } = filters;
+  const isPersonalUpcoming = quickFilter === "mine" && from === undefined && to === undefined && !query;
   const quickWhere: Prisma.ActivityWhereInput = {
     all: {},
     mine: { assignedToId: userId },
@@ -273,10 +287,13 @@ export async function searchAgendaActivities(userId: string, filters: AgendaSear
     today: {},
   }[quickFilter];
   const dateFilters: Prisma.ActivityWhereInput[] = [];
-  if (quickFilter === "today" || from !== undefined || to !== undefined) {
+  if (quickFilter === "today" || isPersonalUpcoming || from !== undefined || to !== undefined) {
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } });
     const viewerZone = effectiveTimezone(user?.timezone);
     const today = civilDateAt(new Date(), viewerZone);
+    if (isPersonalUpcoming) {
+      dateFilters.push({ endsAt: { gt: calendarCivilDay(today, viewerZone) }, status: { code: { not: "CANCELLED" } } });
+    }
     const firstDay = from === undefined ? undefined : civilDateAt(from, viewerZone);
     const lastDay = to === undefined ? undefined : civilDateAt(to, viewerZone);
     const lower = quickFilter === "today" && (!firstDay || firstDay < today) ? today : firstDay;
@@ -290,7 +307,7 @@ export async function searchAgendaActivities(userId: string, filters: AgendaSear
       distinct: ["schedulingTimezone"],
       select: { schedulingTimezone: true },
     });
-    dateFilters.push({ OR: [
+    if (lower || upper) dateFilters.push({ OR: [
       { OR: [{ allDay: false }, { schedulingTimezone: null }], startsAt: range(viewerZone) },
       ...allDayZones.map(({ schedulingTimezone }) => ({
         allDay: true, schedulingTimezone, startsAt: range(effectiveTimezone(schedulingTimezone)),
@@ -302,20 +319,21 @@ export async function searchAgendaActivities(userId: string, filters: AgendaSear
     authorizedActivityWhere(userId, context),
     quickWhere,
     ...dateFilters,
-    { countryId: country, assignedToId: technician, statusId: status, priorityId: priority,
+    { countryId: country, customerId: customer, assignedToId: technician, statusId: status, priorityId: priority,
     },
-    { OR: [
-      { title: match }, { description: match }, { partNumber: match },
-      { country: { OR: [{ name: match }, { code: match }] } },
+    query ? { OR: [
+      { title: match }, { description: match }, { partNumber: match }, { machineReference: match },
       { customer: { name: match } },
       { assignedTo: { OR: [{ name: match }, { email: match }] } },
-    ] },
+    ] } : {},
   ] };
   const pageSize = 20;
   const total = await prisma.activity.count({ where });
   const page = Math.min(filters.page, Math.max(1, Math.ceil(total / pageSize)));
   const rows = total ? await prisma.activity.findMany({
-    where, include: activityInclude, orderBy: activityOrder, skip: (page - 1) * pageSize, take: pageSize,
+    where, include: activityInclude,
+    orderBy: isPersonalUpcoming ? [{ startsAt: "asc" }, { id: "asc" }] : activityOrder,
+    skip: (page - 1) * pageSize, take: pageSize,
   }) : [];
   return { activities: await serializeActivities(userId, context, rows), total, page, pageSize };
 }

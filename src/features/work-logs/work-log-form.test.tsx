@@ -63,6 +63,7 @@ const workspace: WorkLogWorkspaceModel = {
   serverNow: "2026-09-03T10:00:00.000Z",
   currentUser: { id: "cmrl0x4sa000480o3h9q67awx", name: "Ana", email: "ana@example.com", timezone: "America/Panama" },
   activeWorkLog: null,
+  canStartDirectly: true,
   customers: [{ ...activity.customer, locations: [{ id: "cmrl0x4sa000580o3h9q67awx", name: "Taller", isActive: true }] }],
   activities: [activity],
   capabilities: { canRead: true, canCreate: true, canUpdate: true, canFinish: true, canComplete: true, canAdminUpdate: false, canDelete: false },
@@ -71,43 +72,44 @@ const workspace: WorkLogWorkspaceModel = {
 describe("WorkLogForm", () => {
   it("explains when no authorized start is available", () => {
     render(<WorkLogForm workspace={{ ...workspace, activities: [], capabilities: { ...workspace.capabilities, canCreate: false } }} />);
-    expect(screen.getByRole("heading", { name: "Inicio de jornada no disponible" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Inicio no disponible" })).toBeVisible();
     expect(screen.queryByRole("link", { name: "Ir al calendario" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Actividad para registrar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Tarea para registrar" })).not.toBeInTheDocument();
   });
   it("preselects the activity from a deep link and starts it without native selects", async () => {
     const user = userEvent.setup();
     mocks.startWorkLog.mockResolvedValue({ success: true, workLogId: "work-log-1", status: "IN_PROGRESS" });
     render(<WorkLogForm initialActivityId={activity.id} workspace={workspace} />);
 
-    expect(screen.getByRole("combobox", { name: "Actividad para registrar" })).toHaveTextContent(activity.title);
+    expect(screen.getByRole("combobox", { name: "Tarea para registrar" })).toHaveTextContent(activity.title);
     expect(document.querySelectorAll("select")).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: /iniciar jornada/i }));
+    await user.click(screen.getByRole("button", { name: /marcar hora de inicio/i }));
 
     await waitFor(() => expect(mocks.startWorkLog).toHaveBeenCalledWith({ activityId: activity.id }));
   });
 
-  it("starts a manual journey in a permitted territory even with an empty activity queue", async () => {
+  it("starts directly without a territory selector or a planned task", async () => {
     const user = userEvent.setup();
     mocks.startWorkLog.mockResolvedValue({ success: true });
     render(<WorkLogForm workspace={{
       ...workspace, activities: [],
-      manualTerritories: [{ countryId: "country-pa", label: "Panamá" }],
+      canStartDirectly: true,
     }} />);
-    await user.click(screen.getByRole("button", { name: /iniciar jornada/i }));
-    expect(mocks.startWorkLog).toHaveBeenCalledWith({ countryId: "country-pa", teamId: undefined });
+    await user.click(screen.getByRole("button", { name: /marcar hora de inicio/i }));
+    expect(mocks.startWorkLog).toHaveBeenCalledWith({});
   });
 
   it("shows only the activity choice before a journey starts", async () => {
     const user = userEvent.setup();
     render(<WorkLogForm workspace={workspace} />);
 
-    const start = screen.getByRole("button", { name: /iniciar jornada/i });
+    const start = screen.getByRole("button", { name: /marcar hora de inicio/i });
     expect(screen.queryByRole("heading", { name: "Datos y evidencia" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("combobox", { name: "Actividad para registrar" }));
+    await user.click(screen.getByRole("combobox", { name: "Tarea para registrar" }));
     await user.click(screen.getByText(activity.title));
-    expect(screen.getByRole("combobox", { name: "Actividad para registrar" })).toHaveTextContent(activity.title);
+    expect(screen.getByRole("combobox", { name: "Tarea para registrar" })).toHaveTextContent(activity.title);
     expect(start).toBeVisible();
+    expect(mocks.startWorkLog).not.toHaveBeenCalled();
   });
 
   it("keeps one finalization control in the footer and confirms server-time finalization", async () => {
@@ -131,22 +133,22 @@ describe("WorkLogForm", () => {
     };
     const view = render(<WorkLogForm workspace={activeWorkspace} />);
 
-    const nextAction = screen.getByText(/siguiente paso: marcar finalización/i);
+    const nextAction = screen.getByRole("heading", { name: "Tarea en curso" });
     const data = screen.getByRole("heading", { name: "Datos del trabajo" });
     expect(nextAction.compareDocumentPosition(data) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByLabelText("Tiempo transcurrido")).toBeVisible();
     await user.type(screen.getByLabelText("Modelo o número de serie"), "REF-123");
     view.rerender(<WorkLogForm workspace={{ ...activeWorkspace, serverNow: "2026-09-03T10:01:00.000Z" }} />);
     expect(screen.getByLabelText("Modelo o número de serie")).toHaveValue("REF-123");
-    const finalizationControls = screen.getAllByRole("button", { name: "Marcar finalización" });
+    const finalizationControls = screen.getAllByRole("button", { name: "Marcar hora de finalización" });
     expect(finalizationControls).toHaveLength(1);
     const primary = finalizationControls[0];
     expect(primary.closest('[data-slot="sticky-form-actions"]')).not.toBeNull();
     await user.click(primary);
     expect(mocks.finishWorkLog).not.toHaveBeenCalled();
     const confirmation = screen.getByRole("alertdialog");
-    await user.click(within(confirmation).getByRole("button", { name: "Marcar finalización" }));
-    await waitFor(() => expect(mocks.finishWorkLog).toHaveBeenCalledWith({ workLogId: "work-log-1", source: "CALENDAR" }));
+    await user.click(within(confirmation).getByRole("button", { name: "Marcar hora de finalización" }));
+    await waitFor(() => expect(mocks.finishWorkLog).toHaveBeenCalledWith({ workLogId: "work-log-1", source: "CALENDAR", draft: expect.objectContaining({ machineReference: "REF-123" }) }));
     expect(mocks.finishWorkLog).toHaveBeenCalledTimes(1);
   });
 
@@ -190,7 +192,7 @@ describe("WorkLogForm", () => {
       activities: [{ ...activity, customer: sharedCustomer }],
     }} />);
 
-    expect(screen.getByText("IMADA")).toBeInTheDocument();
+    expect(screen.getAllByText(/IMADA/)[0]).toBeInTheDocument();
     expect(screen.queryByText("IMADA — Control Horario")).not.toBeInTheDocument();
   });
 
@@ -216,10 +218,10 @@ describe("WorkLogForm", () => {
 
     expect(screen.getByText("Duración")).toBeVisible();
     expect(screen.queryByLabelText("Tiempo transcurrido")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /completar registro/i }));
+    await user.click(screen.getByRole("button", { name: /guardar registro de tarea/i }));
     await waitFor(() => expect(mocks.completeWorkLog).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole("link", { name: "Volver a la actividad" })).toHaveAttribute("href", `/calendar?activityId=${activity.id}`);
-    expect(screen.getByRole("link", { name: "Ver registro completado" })).toHaveAttribute("href", "/work-logs?record=control_horario%3A71");
+    expect(screen.getByRole("link", { name: "Volver a la tarea" })).toHaveAttribute("href", `/calendar?activityId=${activity.id}`);
+    expect(await screen.findByRole("link", { name: "Ver registro completado" })).toHaveAttribute("href", "/work-logs?record=control_horario%3A71");
   });
 
   it("requires a cancellation reason before preserving and cancelling an active work log", async () => {
@@ -263,10 +265,10 @@ describe("WorkLogForm", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: /cancelar jornada/i }));
-    expect(screen.getByRole("button", { name: "Cancelar jornada" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /cancelar registro/i }));
+    expect(screen.getByRole("button", { name: "Cancelar registro" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Motivo de cancelación"), { target: { value: "Inicio por error" } });
-    await user.click(screen.getByRole("button", { name: "Cancelar jornada" }));
+    await user.click(screen.getByRole("button", { name: "Cancelar registro" }));
 
     await waitFor(() => expect(mocks.cancelWorkLog).toHaveBeenCalledWith({
       workLogId: "work-log-1",

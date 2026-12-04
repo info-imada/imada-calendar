@@ -20,10 +20,10 @@ vi.mock("@/app/actions/activities", () => ({
   addActivityComment: vi.fn(),
 }));
 vi.mock("@/features/activities/activity-form-panel", () => ({
-  ActivityFormPanel: ({ open }: { open: boolean }) => open ? <div role="dialog">Nueva actividad</div> : null,
+  ActivityFormPanel: ({ open }: { open: boolean }) => open ? <div role="dialog">Agendar tarea</div> : null,
 }));
 vi.mock("@/features/activities/activity-detail-panel", () => ({
-  ActivityDetailPanel: ({ open }: { open: boolean }) => open ? <div role="dialog">Detalle de actividad</div> : null,
+  ActivityDetailPanel: ({ open }: { open: boolean }) => open ? <div role="dialog">Detalle de tarea</div> : null,
 }));
 
 import { AGENDA_VIEW_STORAGE_KEY } from "@/features/agenda/agenda-state";
@@ -91,11 +91,11 @@ describe("AgendaView", () => {
     const user = userEvent.setup();
     render(<AgendaView embedded model={model} />);
     expect(screen.getByRole("heading", { name: "miércoles, 15 de julio" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Mis actividades/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Mis tareas/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Filtros" }));
     const options = screen.getByRole("dialog", { name: "Opciones de Agenda" });
     expect(within(options).queryByText("Vista de resultados")).not.toBeInTheDocument();
-    expect(within(options).getByRole("button", { name: /Mis actividades/ })).toBeVisible();
+    expect(within(options).getByRole("button", { name: /Mis tareas/ })).toBeVisible();
     await user.click(within(options).getByRole("button", { name: "Ver resultados" }));
     await user.click(screen.getByRole("tab", { name: "Por estado" }));
     expect(screen.getByRole("combobox", { name: "Estado a mostrar" })).toBeVisible();
@@ -180,14 +180,14 @@ describe("AgendaView", () => {
   it("shows a functional empty state with creation still available", () => {
     render(<AgendaView model={{ ...model, activities: [] }} />);
 
-    expect(screen.getByText("Aún no hay actividades")).toBeVisible();
-    expect(screen.getAllByRole("button", { name: "Nueva actividad" })[0]).toBeEnabled();
+    expect(screen.getByText("Aún no hay tareas")).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Agendar tarea" })[0]).toBeEnabled();
   });
 
   it("keeps one page creation action and makes an empty search easy to reset", async () => {
     const user = userEvent.setup();
     render(<AgendaView model={model} />);
-    expect(screen.getAllByRole("button", { name: "Nueva actividad" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Agendar tarea" })).toHaveLength(1);
     await user.type(screen.getByRole("textbox", { name: "Buscar agenda" }), "sin coincidencia");
     await user.click(screen.getByRole("button", { name: "Borrar búsqueda" }));
     expect(screen.getByRole("textbox", { name: "Buscar agenda" })).toHaveValue("");
@@ -228,11 +228,11 @@ describe("AgendaView", () => {
     const user = userEvent.setup();
     render(<AgendaView model={model} />);
 
-    expect(screen.getByRole("button", { name: /Mis actividades 1/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Mis tareas 1/ })).toBeVisible();
     expect(screen.getByRole("button", { name: /Pendientes 1/ })).toBeVisible();
     expect(screen.queryByLabelText("Resumen operativo")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Mis actividades 1/ }));
-    expect(screen.getByRole("button", { name: /Mis actividades 1/ })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: /Mis tareas 1/ }));
+    expect(screen.getByRole("button", { name: /Mis tareas 1/ })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("uses a stable drag-and-drop accessibility id during hydration", async () => {
@@ -256,16 +256,16 @@ describe("AgendaView", () => {
     expect(screen.getByRole("textbox", { name: "Buscar agenda" })).toBeVisible();
     await user.click(screen.getByRole("tab", { name: "Por estado" }));
     expect(screen.getByRole("combobox", { name: "Estado a mostrar" })).toBeVisible();
-    expect(within(screen.getByRole("region", { name: "Actividades Planificada" })).getByText("Mantenimiento Panamá")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Tareas Planificada" })).getByText("Mantenimiento Panamá")).toBeVisible();
     await user.click(screen.getByRole("combobox", { name: "Estado a mostrar" }));
     await user.click(await screen.findByRole("option", { name: "En progreso" }));
-    expect(within(screen.getByRole("region", { name: "Actividades En progreso" })).queryByText("Mantenimiento Panamá")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Tareas En progreso" })).queryByText("Mantenimiento Panamá")).not.toBeInTheDocument();
   });
 
   it("does not offer movement or creation without effective capabilities", async () => {
     const user = userEvent.setup();
     render(<AgendaView model={{ ...model, canCreate: false, activities: [{ ...model.activities[0], capabilities: { canUpdate: false, canComment: false } }] }} />);
-    expect(screen.queryByRole("button", { name: "Nueva actividad" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Agendar tarea" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Por estado" }));
     expect(screen.queryByRole("button", { name: /Arrastrar/ })).not.toBeInTheDocument();
     await user.click(within(screen.getByTestId("status-column-PLANNED")).getByRole("button", { name: "Acciones de Mantenimiento Panamá" }));

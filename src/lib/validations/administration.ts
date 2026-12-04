@@ -70,19 +70,20 @@ export const userAccessStatusInputSchema = z.object({
   accessStatus: z.enum(["PENDING", "ACTIVE", "SUSPENDED"]),
 });
 
+const roleKey = z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9_]{2,39}$/);
+const rolePriority = z.number().int().min(1).max(999);
+
 export const roleCreateInputSchema = z.object({
-  key: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(/^[A-Z][A-Z0-9_]{2,39}$/),
+  key: roleKey.optional(),
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(240).optional(),
-  priority: z.number().int().min(1).max(999),
+  priority: rolePriority.optional(),
 });
 
 export const roleUpdateInputSchema = roleCreateInputSchema.extend({
+  key: roleKey,
   roleId: catalogReferenceId,
+  priority: rolePriority,
 });
 
 export const roleDeleteInputSchema = z.object({ roleId: catalogReferenceId });

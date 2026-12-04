@@ -13,6 +13,7 @@ import type {
 import { canDeleteWorkLog, resolveWorkLogStartMode } from "@/lib/work-logs/policy";
 import { compareHistoryRows, decodeHistoryCursor, encodeHistoryCursor, type HistoryBoundary } from "@/lib/work-logs/history-cursor";
 import { getPermissionContext, type EffectivePermissions } from "@/lib/permissions";
+import { authorizedWorkContexts, readWorkContextCatalog, resolveWorkContext } from "@/lib/authorization/work-context";
 import { getPrisma } from "@/lib/prisma";
 import {
   CONTROL_HORARIO_SOURCE,
@@ -127,7 +128,7 @@ export function serializeWorkLog(
     userId: workLog.userId,
     technician: workLog.user,
     activityId: workLog.activityId,
-    activity: workLog.activity,
+    activity: workLog.activity ? { id: workLog.activity.id, title: workLog.activity.title } : null,
     country: workLog.country,
     team: workLog.team,
     customer: workLog.customer,
@@ -202,7 +203,7 @@ function serializeLegacyWorkLog(workLog: LegacyWorkLog): WorkLogPresentation {
 
 const workLogInclude = {
   user: { select: { id: true, name: true, email: true } },
-  activity: { select: { id: true, title: true } },
+  activity: { select: { id: true, title: true, description: true, partNumber: true, countryId: true, teamId: true } },
   recordedActivities: { select: journeyActivitySelect, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
   country: { select: { id: true, code: true, name: true } },
   team: { select: { id: true, name: true } },
@@ -252,7 +253,7 @@ export async function getWorkLogWorkspaceModel(
 ): Promise<WorkLogWorkspaceModel> {
   const prisma = getPrisma();
   const [user, activeWorkLog] = await Promise.all([
-    prisma.user.findUnique({ select: { id: true, name: true, email: true, timezone: true, accessStatus: true }, where: { id: userId } }),
+    prisma.user.findUnique({ select: { id: true, name: true, email: true, timezone: true, accessStatus: true, defaultWorkScope: true }, where: { id: userId } }),
     prisma.workLog.findFirst({ where: { userId, activeKey: { not: null } }, include: workLogInclude, orderBy: { startedAt: "desc" } }),
   ]);
   if (!user) throw new Error("NOT_FOUND");
@@ -299,6 +300,8 @@ export async function getWorkLogWorkspaceModel(
         status: { select: { code: true, name: true, color: true } },
         priority: { select: { code: true, name: true, color: true, level: true } },
         partNumber: true,
+        machineReference: true,
+        customerLocation: { select: { name: true } },
       },
       orderBy: { startsAt: "asc" },
       take: 250,
@@ -307,7 +310,7 @@ export async function getWorkLogWorkspaceModel(
 
   const permittedActivities = activities.map((activity): WorkLogActivityOption | null => {
     const permissions = context.resolve({ countryId: activity.country.id, teamId: activity.team?.id });
-    if (!permissions.can("worklog:create")) return null;
+    if (!permissions.can("worklog:create") || !permissions.can("activity:read")) return null;
     return {
       ...activity,
       startsAt: activity.startsAt.toISOString(),
@@ -326,6 +329,8 @@ export async function getWorkLogWorkspaceModel(
         allDay: true,
         schedulingTimezone: true,
         partNumber: true,
+        machineReference: true,
+        customerLocation: { select: { name: true } },
         country: { select: { id: true, code: true, name: true } },
         team: { select: { id: true, name: true } },
         customer: { select: { id: true, name: true, code: true, isActive: true } },
@@ -339,6 +344,7 @@ export async function getWorkLogWorkspaceModel(
     });
     if (
       initialActivity &&
+      (!initialActivity.assignedTo || initialActivity.assignedTo.id === userId) &&
       !initialActivity.workLog &&
       !initialActivity.journeyId &&
       !initialActivity.controlHorarioWorkLogLink &&
@@ -348,7 +354,7 @@ export async function getWorkLogWorkspaceModel(
         countryId: initialActivity.country.id,
         teamId: initialActivity.team?.id,
       });
-      if (permissions.can("worklog:create")) {
+      if (permissions.can("worklog:create") && permissions.can("activity:read")) {
         permittedActivities.push({
           ...initialActivity,
           startsAt: initialActivity.startsAt.toISOString(),
@@ -368,24 +374,16 @@ export async function getWorkLogWorkspaceModel(
   const activePresentation = activeWorkLog && activePermissions
     ? serializeWorkLogRecord(userId, activeWorkLog, activePermissions)
     : null;
-  const manualTerritories: NonNullable<WorkLogWorkspaceModel["manualTerritories"]> = [];
-  const canStartFromActivity = startMode === "IMADA";
-  if (!activePresentation && startMode === "IMADA") {
-    const countries = await prisma.country.findMany({
-      select: { id: true, name: true, teams: { select: { id: true, name: true }, orderBy: { name: "asc" } } },
-      orderBy: { name: "asc" },
-    });
-    for (const country of countries) {
-      const candidates = [
-        { countryId: country.id, label: country.name },
-        ...country.teams.map((team) => ({ countryId: country.id, teamId: team.id, label: `${country.name} · ${team.name}` })),
-      ];
-      for (const candidate of candidates) {
-        const permissions = context.resolve(candidate);
-        if (permissions.can("worklog:create")) manualTerritories.push(candidate);
-      }
-    }
+  const planned = activeWorkLog?.activity;
+  if (activePresentation?.activity && planned && context.resolve(planned).can("activity:read")) {
+    activePresentation.activity = {
+      ...activePresentation.activity, description: planned.description, partNumber: planned.partNumber,
+    };
   }
+  const canStartFromActivity = startMode === "IMADA";
+  const countries = !activePresentation && canStartFromActivity ? await readWorkContextCatalog(prisma) : [];
+  const canStartDirectly = Boolean(resolveWorkContext(countries, context, "worklog:create", user.defaultWorkScope));
+  const canStartSomewhere = canStartDirectly || authorizedWorkContexts(countries, context, "worklog:create").length > 0;
 
   const journeyPermissions = activeWorkLog?.status === "IN_PROGRESS" && !activeWorkLog.legacySource
     ? activePermissions
@@ -402,17 +400,17 @@ export async function getWorkLogWorkspaceModel(
   return {
     journeyActivityCatalog,
     serverNow: now.toISOString(),
-    currentUser: user,
+    currentUser: { id: user.id, name: user.name, email: user.email, timezone: user.timezone },
     activeWorkLog: activePresentation,
     customers: customers.map(({ id, name, code, isActive, locations }) => ({
       id, name, code, isActive,
       locations: locations.map((location) => ({ id: location.id, name: location.name, isActive: location.isActive })),
     })),
     activities: canStartFromActivity ? permittedActivities : [],
-    manualTerritories,
+    canStartDirectly,
     capabilities: {
       canRead: globalPermissions.can("worklog:read"),
-      canCreate: (canStartFromActivity && permittedActivities.length > 0) || manualTerritories.length > 0,
+      canCreate: (canStartFromActivity && permittedActivities.length > 0) || canStartSomewhere,
       canUpdate: globalPermissions.can("worklog:update"),
       canFinish: globalPermissions.can("worklog:finish"),
       canComplete: globalPermissions.can("worklog:complete"),
